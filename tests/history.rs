@@ -257,7 +257,10 @@ fn seawater_injection_obeys_limits_and_shut_in() {
     let path = std::env::temp_dir().join(format!("sea-{}.DATA", std::process::id()));
     let text = include_str!("corner.DATA")
         .replace("METRIC", "METRIC\nSTART\n 6 NOV 1997 /")
-        .replace("PROPS", "PROPS\nSCALECRS\n YES /\nTRACER\n SEA WAT /\n/")
+        .replace(
+            "PROPS",
+            "PROPS\nSCALECRS\n YES /\nTRACER\n SEA WAT /\n HTO WAT /\n S36 WAT /\n/",
+        )
         .replace("50 0 /", "50 0.001 /")
         .replace(
             "SCHEDULE\nEND",
@@ -273,12 +276,17 @@ WCONINJE
 /
 WTRACER
  'I' SEA 0.25 1* /
+ 'I' HTO 1000 /
 /
 DATES
  7 NOV 1997 /
 /
 WCONINJE
  'I' WATER OPEN RATE 10 1* 51 /
+/
+WTRACER
+ 'I' HTO 0 /
+ 'I' S36 98 /
 /
 DATES
  8 NOV 1997 /
@@ -295,7 +303,12 @@ END",
     let run = |backend| {
         simulate(
             &path,
-            &Options::default(),
+            &Options {
+                cnv: 1e-9,
+                balance: 1e-11,
+                linear_tolerance: 1e-5,
+                ..Default::default()
+            },
             &HistoryOptions {
                 backend,
                 intervals: 3,
@@ -312,6 +325,18 @@ END",
     assert!(rows[1].injection[1] > 0. && rows[1].injection[1] < 10.);
     assert_eq!(rows[2].injection[1], 0.);
     assert_eq!(rows[2].sea.injected, rows[1].sea.injected);
+    assert_eq!(rows[0].sea.others.len(), 1);
+    let pulse = &rows[0].sea.others["HTO"];
+    assert!((pulse.injected - 100.).abs() < 1e-7);
+    assert!((pulse.max_concentration - rows[0].sea.max_concentration * 4000.).abs() < 1e-9);
+    for step in &rows[1..] {
+        let t = &step.sea.others;
+        assert_eq!(t["HTO"].injected, pulse.injected);
+        assert_eq!(t["HTO"].injection_rate, 0.);
+        assert!((t["HTO"].inventory - pulse.injected).abs() < 1e-9);
+        assert!((t["S36"].injected - 98. * (step.injected[1] - rows[0].injected[1])).abs() < 1e-8);
+        assert!(t.values().all(|s| s.balance_error < 1e-10));
+    }
     let mut day = 0.;
     for s in &cpu.steps {
         assert!(s.day - day <= 0.25 + 1e-12);
@@ -325,6 +350,18 @@ END",
         let gpu = run(Backend::GpuVerify);
         assert!(gpu.gpu_well_solves > 0);
         assert_eq!(gpu.gpu_tracer_steps, gpu.stats.accepted);
+        assert_eq!(gpu.steps.len(), cpu.steps.len());
+        for (a, b) in gpu.steps.iter().zip(&cpu.steps) {
+            assert_eq!(a.day, b.day);
+            for (name, t) in &b.sea.others {
+                let g = &a.sea.others[name];
+                assert!(
+                    (g.inventory - t.inventory).abs() < 1e-6,
+                    "{name} CPU {t:?} GPU {g:?}"
+                );
+                assert!((g.max_concentration - t.max_concentration).abs() < 1e-6);
+            }
+        }
         assert!(gpu.max_tracer_difference < 1e-9);
         assert_eq!(gpu.gpu_damping_updates, gpu.stats.newton);
         for (a, b) in cpu.cells.iter().zip(&gpu.cells) {

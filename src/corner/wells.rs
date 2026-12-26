@@ -3,15 +3,16 @@
 use super::properties::undersaturated_oil;
 use crate::fluid::{c, Fluid, Props, D};
 use crate::linear::{System, V};
+use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg(feature = "cuda")]
 pub(crate) mod device;
 mod schedule;
 #[cfg(test)]
 mod tests;
-pub use schedule::read_schedule;
+pub use schedule::{read_all_schedule, read_schedule, WellTest};
 
-#[derive(Default, Clone)]
+#[derive(Default, Clone, Debug)]
 pub struct Interval {
     /// End of the interval, as elapsed days from START.
     pub days: f64,
@@ -26,10 +27,13 @@ pub struct Interval {
     pub shut_wells: Vec<String>,
     start: f64,
     drsdt: Option<f64>,
-    sea_declared: bool,
+    tracers: BTreeSet<String>,
+    groups: schedule::Groups,
+    injection_tables: BTreeSet<usize>,
+    restart_requested: bool,
 }
 
-#[derive(Default, Clone, Copy, PartialEq)]
+#[derive(Default, Clone, Copy, PartialEq, Debug)]
 enum Control {
     #[default]
     Unspecified,
@@ -37,11 +41,27 @@ enum Control {
     Stopped,
     GasRate,
     WaterRate,
+    GroupProducer,
+    Rate(Production),
 }
 
-#[derive(Default, Clone)]
+/// Producer target basis. RESV uses reservoir volumes, all others use
+/// surface volumes. Discriminants are shared with cuda/metric_wells.cuh.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(i32)]
+pub enum Production {
+    Oil = -2,
+    Water = -3,
+    Gas = -4,
+    Liquid = -5,
+    Reservoir = -6,
+}
+
+#[derive(Default, Clone, Debug)]
 pub struct Well {
     pub name: String,
+    /// Direct group given by WELSPECS.
+    pub group: String,
     pub bhp: f64,
     pub q: [f64; 3],
     pub target: f64,
@@ -50,21 +70,25 @@ pub struct Well {
     datum: Option<f64>,
     recompleted: bool,
     shut: bool,
+    stop: bool,
+    group_rate: bool,
+    pub test: Option<WellTest>,
     control: Control,
     observed: [f64; 3],
     sea: f64,
-    perf: Vec<Perf>,
+    pub(super) tracers: BTreeMap<String, f64>,
+    pub(super) perf: Vec<Perf>,
     field: [f64; 3],
 }
 
-#[derive(Default, Clone)]
-struct Perf {
+#[derive(Default, Clone, Debug)]
+pub(super) struct Perf {
     cell: usize,
     shut: bool,
     wi: f64,
     depth: f64,
-    head: f64,
-    q: [f64; 3],
+    pub(super) head: f64,
+    pub(super) q: [f64; 3],
 }
 
 // Volume occupied by surface components at local reservoir conditions.
@@ -134,10 +158,22 @@ impl Well {
         }
     }
 
+    /// Concentration of a named passive tracer in the external water stream.
+    /// A concentration set by WTRACER persists across changes of phase.
+    pub fn tracer_concentration(&self, name: &str) -> f64 {
+        if name == "SEA" {
+            self.sea_concentration()
+        } else if self.water_injector() {
+            self.tracers.get(name).copied().unwrap_or_default()
+        } else {
+            0.
+        }
+    }
+
     /// A zero-target injector keeps its identity in the reported schedule
     /// but shares the zero-net-flow equation with stopped producers.
     fn equation(&self) -> Control {
-        if self.injector() && self.target == 0. {
+        if (self.injector() || matches!(self.control, Control::Rate(_))) && self.target == 0. {
             Control::Stopped
         } else {
             self.control
@@ -161,6 +197,9 @@ impl Well {
             if same_path {
                 for (p, previous) in self.perf.iter_mut().zip(&old.perf) {
                     p.head = previous.head;
+                    if old.stopped() {
+                        p.q = previous.q;
+                    }
                 }
             }
             return;
@@ -188,9 +227,9 @@ impl Well {
     /// Freeze conversion conditions and hydrostatic heads for one timestep.
     /// Use the previous accepted flow below each segment, including signed
     /// depth differences for deviated wells. A stopped well has no net flow.
-    pub fn prepare(&mut self, props: &[Props], f: &Fluid, pressure: f64, rs: f64, rv: f64) {
+    pub(super) fn prepare(&mut self, props: &[Props], f: &Fluid, pressure: f64, rs: f64, rv: f64) {
         self.field = [pressure, rs, rv];
-        if !self.injector() {
+        if !self.injector() && !matches!(self.control, Control::Rate(_)) {
             self.target = voidage(f, self.field, self.observed.map(c)).0;
         }
         self.heads(props, f);
@@ -198,6 +237,8 @@ impl Well {
 
     fn heads(&mut self, props: &[Props], f: &Fluid) {
         let mut flow = V::default();
+        let crossflow =
+            self.injector() && self.stopped() && self.perf.iter().any(|p| V(p.q).norm() > 1e-12);
         let cell_pressures = self.recompleted || self.bhp == 0.;
         self.recompleted = false;
         for j in (0..self.perf.len()).rev() {
@@ -208,7 +249,15 @@ impl Well {
                 (self.perf[j - 1].depth, self.perf[j - 1].head)
             };
             flow = flow + V(perf.q);
-            let rho = if self.injector() && (self.stopped() || flow.norm() < 1e-12) {
+            let rho = if j == 0 && crossflow {
+                // Net flow at the datum is zero. Inferring its composition
+                // from a cancellation residual is ill-conditioned. Use the
+                // adjacent cell's in-situ phase holdup for the stagnant leg.
+                // This common head shift changes BHP, not crossflow rates.
+                let v = &props[perf.cell];
+                let mass = (0..3).map(|k| v.mass[k].0 * f.rho[k]).sum::<f64>();
+                mass / volume(v.mass, v.b, v.rs, v.rv).0
+            } else if self.injector() && flow.norm() < 1e-12 {
                 let mut p = props[perf.cell].pressure[0];
                 if self.stopped() {
                     // The stagnant injection column retains its specified
@@ -238,7 +287,7 @@ impl Well {
                 } else {
                     f.rho[2] * f.gas_pvt(p, c(0.))[0].0
                 }
-            } else if self.stopped() || flow.norm() < 1e-12 {
+            } else if (self.stopped() && !self.injector()) || flow.norm() < 1e-12 {
                 local_density(&props[perf.cell])
             } else {
                 let p = c(self.bhp + (h + perf.head) * 0.5);
@@ -272,7 +321,7 @@ impl Well {
         // At the pressure ceiling the local unknown changes from BHP to
         // signed injection rate. The residual decreases with x in either mode.
         let component = if self.water_injector() { 1 } else { 2 };
-        let (b, stream) = if self.bhp_limited {
+        let (b, stream) = if self.bhp_limited && self.injector() {
             (c(self.limit), -x)
         } else if self.injector() {
             (x, c(self.target))
@@ -313,12 +362,35 @@ impl Well {
         if self.injector() && !self.stopped() {
             return mix[component] * fraction;
         }
-        let rate = if self.stopped() {
-            mix[0] + mix[1] + mix[2]
-        } else {
-            voidage(f, self.field, mix)
+        // At a binding producer floor the root is pressure itself. This
+        // keeps the flux Jacobian at constant BHP, including crossflow.
+        if self.bhp_limited {
+            return c(self.limit) - x;
+        }
+        let rate = match self.equation() {
+            Control::Stopped => mix[0] + mix[1] + mix[2],
+            Control::Rate(Production::Oil) => mix[0],
+            Control::Rate(Production::Water) => mix[1],
+            Control::Rate(Production::Gas) => mix[2],
+            Control::Rate(Production::Liquid) => mix[0] + mix[1],
+            Control::Rate(Production::Reservoir) | Control::Voidage => voidage(f, self.field, mix),
+            _ => unreachable!("schedule must resolve well controls before assembly"),
         };
         rate * fraction - c(self.target)
+    }
+
+    // The pressure cap and non-return constraint can bind together,
+    // especially when changing injection phase. Isolate the connections
+    // at this iterate. A zero slope signals an identically zero Jacobian.
+    // Never latch this state: the next assembly tests deliverability again.
+    fn no_delivery(&mut self) -> (f64, f64) {
+        self.bhp_limited = true;
+        self.bhp = self.limit;
+        self.q = [0.; 3];
+        for p in &mut self.perf {
+            p.q = self.q;
+        }
+        (0., 0.)
     }
 
     // Safeguard the BHP Newton solve across changes in flow direction.
@@ -337,24 +409,43 @@ impl Well {
         }
         self.bhp_limited = false;
         if self.injector() && !self.stopped() {
+            let max_pressure = hi;
             hi = self.limit;
             if self.rates(props, f, c(hi), None, q).0 > 0. {
                 self.bhp_limited = true;
+                if max_pressure > self.limit {
+                    // Test the zero external stream with all components.
+                    // The injected component alone may be absent in inflow.
+                    self.rates(props, f, c(0.), None, q);
+                    if q.iter().flatten().map(|v| v.0).sum::<f64>() >= 0. {
+                        return Ok(self.no_delivery());
+                    }
+                }
                 lo = -self.target;
                 hi = 0.;
             }
-        } else if self.control == Control::Voidage {
-            lo = 1.01325;
+        } else if matches!(self.equation(), Control::Rate(_) | Control::Voidage) {
+            lo = self.limit;
+            if hi <= lo {
+                return Ok(self.no_delivery());
+            }
+            if self.rates(props, f, c(lo), None, q).0 <= 0. {
+                self.bhp_limited = true;
+                hi = lo;
+            }
         }
         let mut x = (lo + hi) * 0.5;
         let mut iterations = 0;
         let slope = loop {
             let error = self.rates(props, f, D(x, V([1., 0., 0.])), None, q);
             let slope = error.1 .0[0];
-            if !error.0.is_finite() || !slope.is_finite() || slope >= 0. {
+            if !error.0.is_finite() || !slope.is_finite() {
                 return Err(format!("invalid productivity for {}", self.name));
             }
-            if error.0.abs() <= 1e-9 || (error.0 / slope).abs() < 1e-12 {
+            // Switching the direction of a completion also changes the
+            // mixed stream. The residual can rise locally away from a
+            // physical root. Keep the bracket and bisect on that branch.
+            if slope < 0. && (error.0.abs() <= 1e-9 || (error.0 / slope).abs() < 1e-12) {
                 break slope;
             }
             iterations += 1;
@@ -369,7 +460,11 @@ impl Well {
             } else {
                 hi = x;
             }
-            let next = x - error.0 / slope;
+            let next = if slope < 0. {
+                x - error.0 / slope
+            } else {
+                (lo + hi) * 0.5
+            };
             x = if lo < next && next < hi {
                 next
             } else {
@@ -386,6 +481,10 @@ impl Well {
         }
         if self.stopped() {
             self.q = [0.; 3];
+        } else if self.bhp_limited && !self.injector() {
+            if self.q.iter().any(|q| *q < -1e-8) {
+                return Ok(self.no_delivery());
+            }
         } else if self.bhp_limited {
             // When the limiting BHP cannot sustain injection, the signed
             // stream may approach zero without balancing crossflow. Reject
@@ -403,7 +502,12 @@ impl Well {
     }
 
     /// Eliminate BHP locally and differentiate the constraint implicitly.
-    pub fn assemble(&mut self, props: &[Props], f: &Fluid, sys: &mut System) -> Result<(), String> {
+    pub(super) fn assemble(
+        &mut self,
+        props: &[Props],
+        f: &Fluid,
+        sys: &mut System,
+    ) -> Result<(), String> {
         let mut q = vec![[c(0.); 3]; self.perf.len()];
         if self.bhp == 0. && !self.stopped() {
             // At startup there is no accepted column. Predict the flows
@@ -413,6 +517,9 @@ impl Well {
             self.heads(props, f);
         }
         let (x, slope) = self.solve(props, f, &mut q)?;
+        if slope == 0. {
+            return Ok(());
+        }
         for p in &self.perf {
             sys.rhs[p.cell] = sys.rhs[p.cell] + V(p.q);
         }

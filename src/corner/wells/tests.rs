@@ -5,6 +5,8 @@ use crate::corner::{
 };
 use crate::fluid::{Hydrocarbon, State};
 
+mod full_schedule;
+
 fn column() -> Reservoir {
     let mut input = layers();
     input.keywords.insert(
@@ -248,6 +250,12 @@ fn crossflow_conservation_and_voidage_jacobian() {
     for (mode, rate, limit) in [
         (Control::Stopped, 0., 0.),
         (Control::Voidage, 0., 0.),
+        (Control::Rate(Production::Oil), 0.2, 5.),
+        (Control::Rate(Production::Oil), 100., 42.),
+        (Control::Rate(Production::Water), 0.25, 5.),
+        (Control::Rate(Production::Gas), 2., 5.),
+        (Control::Rate(Production::Liquid), 5., 5.),
+        (Control::Rate(Production::Reservoir), 5., 5.),
         (Control::GasRate, 10., 100.),
         (Control::GasRate, 1000., 100.),
         (Control::GasRate, 1e4, 55.),
@@ -283,6 +291,21 @@ fn crossflow_conservation_and_voidage_jacobian() {
             if (rate == 10. && k == 2) || rate == 1. {
                 assert!(w.perf[0].q[0] > 0. && w.perf[1].q[0] < 0.);
             }
+        } else if let Control::Rate(basis) = mode {
+            let actual = match basis {
+                Production::Oil => w.q[0],
+                Production::Water => w.q[1],
+                Production::Gas => w.q[2],
+                Production::Liquid => w.q[0] + w.q[1],
+                Production::Reservoir => voidage(f, w.field, w.q.map(c)).0,
+            };
+            if rate == 100. {
+                assert!(w.bhp_limited && actual > 0. && actual < rate);
+                assert_eq!(w.bhp, limit);
+            } else {
+                assert!(!w.bhp_limited);
+                assert!((actual - rate).abs() < 1e-8);
+            }
         } else {
             // Observed GOR=40 has free gas. Produced GOR<20 has none.
             let target = 1. + (5. - 0.001 * 200. + 0.01 * 100.) / 0.98;
@@ -317,8 +340,17 @@ fn crossflow_conservation_and_voidage_jacobian() {
     }
     let mut w = well(Control::Voidage);
     w.observed[1] = 1e7;
+    w.limit = 1.01325;
     w.prepare(&props, f, 50., 20., 0.001);
-    assert!(w.assemble(&props, f, &mut system()).is_err());
+    w.assemble(&props, f, &mut system()).unwrap();
+    assert!(w.bhp_limited);
+    assert_eq!(w.bhp, 1.01325);
+    assert!(w.q[1] > 0. && w.q[1] < w.observed[1]);
+    // A lower target must release the pressure constraint.
+    w.observed = [1., 0., 0.];
+    w.prepare(&props, f, 50., 20., 0.001);
+    w.assemble(&props, f, &mut system()).unwrap();
+    assert!(!w.bhp_limited && w.bhp > w.limit);
 
     // A low pressure ceiling cannot turn the water injector into a producer
     // even when neither connection supplies water to the well.
@@ -327,7 +359,22 @@ fn crossflow_conservation_and_voidage_jacobian() {
     injector.limit = 40.;
     let dry = eval(states.map(|s| State { sw: 0., ..s }));
     injector.prepare(&dry, f, 50., 20., 0.001);
-    assert!(injector.assemble(&dry, f, &mut system()).is_err());
+    let mut sys = system();
+    injector.assemble(&dry, f, &mut sys).unwrap();
+    assert_eq!(injector.bhp, 40.);
+    assert_eq!(injector.q, [0.; 3]);
+    assert!(sys.rhs.iter().all(|r| r.norm() == 0.));
+    assert!(sys.a.iter().all(|b| b.0.iter().all(|v| v.norm() == 0.)));
+    // This is an active constraint, not a schedule change. A decrease
+    // in cell pressures at the next iterate must restore injection.
+    let relaxed = eval(states.map(|s| State {
+        p: s.p - 20.,
+        sw: 0.,
+        ..s
+    }));
+    injector.assemble(&relaxed, f, &mut sys).unwrap();
+    assert!(injector.q[1] < 0.);
+    assert!(injector.bhp <= injector.limit);
 }
 
 #[test]

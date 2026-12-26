@@ -12,6 +12,7 @@ pub(crate) mod wells;
 
 pub use geometry::{Cell, Grid};
 pub use input::Input;
+pub use wells::{read_all_schedule, Interval, Production, Well, WellTest};
 
 pub use connections::Connection;
 pub use equil::State;

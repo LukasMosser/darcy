@@ -25,6 +25,9 @@ rustc-ice-*.txt
 
 .DS_Store
 .data/
+# Native METRIC checkpoints contain reservoir and well state.
+*.dcr
+*.dcr.*.tmp
 build*/
 .env*
 __pycache__/

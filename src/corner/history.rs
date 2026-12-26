@@ -16,9 +16,10 @@ use crate::{
 };
 use std::{
     collections::HashMap,
-    path::Path,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
+mod restart;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Backend {
@@ -40,11 +41,21 @@ pub enum Backend {
 
 #[derive(Clone, Debug)]
 pub struct HistoryOptions {
-    /// Stop at this one-based DATES entry. Do not parse later controls.
+    /// Stop at this one-based DATES entry, or usize::MAX for the entire deck.
     pub intervals: usize,
+    /// Resume after a previous accepted report. The DATES index stays absolute.
+    pub restart: Option<PathBuf>,
+    /// Write the final accepted state to this native METRIC checkpoint.
+    pub checkpoint: Option<PathBuf>,
+    /// Optionally stop early, retaining the matrix graph for the full schedule.
+    pub checkpoint_at: Option<usize>,
+    /// Also refresh the checkpoint every N report dates.
+    pub checkpoint_every: Option<usize>,
     pub backend: Backend,
     /// Retain cell samples at each schedule date for accuracy studies.
     pub snapshots: bool,
+    /// Keep only report rows. Solver work counters still cover every step.
+    pub reports_only: bool,
     /// Optional ordered substep end times, including every schedule date.
     pub endpoints: Vec<f64>,
     /// For comparisons, restart at the deck's initial dt after every date.
@@ -61,8 +72,13 @@ impl Default for HistoryOptions {
     fn default() -> Self {
         Self {
             intervals: 1,
+            restart: None,
+            checkpoint: None,
+            checkpoint_at: None,
+            checkpoint_every: None,
             backend: Backend::Cpu,
             snapshots: false,
+            reports_only: false,
             endpoints: vec![],
             legacy_steps: false,
             newton_only: false,
@@ -169,7 +185,7 @@ fn thresholds(input: &Input) -> Result<HashMap<(usize, usize), f64>, String> {
 }
 
 fn system(
-    r: &Reservoir,
+    r: Reservoir,
     schedule: &[wells::Interval],
     gpu: bool,
 ) -> Result<(System, Vec<Face>), String> {
@@ -194,6 +210,10 @@ fn system(
             threshold,
         });
     }
+    // The faces now own all connection data needed by either backend.
+    // Release the logical arrays and corner geometry before allocating
+    // the matrix, AMG hierarchy and CUDA context.
+    drop(r);
     // Eliminating a common well pressure couples every open completion.
     for w in schedule.iter().flat_map(|s| &s.wells) {
         for i in w.cells() {
@@ -562,12 +582,12 @@ impl Model {
         }
         Ok(false)
     }
-    fn samples(&self, r: &Reservoir) -> Vec<Sample> {
+    fn samples(&self, globals: &[usize]) -> Vec<Sample> {
         self.state
             .iter()
             .enumerate()
             .map(|(i, s)| Sample {
-                global: r.grid.cells[i].global,
+                global: globals[i],
                 sea: self.tracer.concentration[i],
                 pressure: s.p,
                 sw: s.sw,
@@ -601,23 +621,26 @@ impl Model {
         schedule: Vec<wells::Interval>,
         opt: &Options,
         run: &HistoryOptions,
+        mut progress: restart::Progress,
         mut emit: impl FnMut(&Self, f64),
     ) -> Result<Vec<Step>, String> {
-        let mut day = 0.;
+        let mut day = progress.day;
         let mut reports = Vec::new();
-        let mut produced = V::default();
-        let mut injected = V::default();
         let mut old = vec![V::default(); self.props.len()];
-        let (initial, mut average) = self.accepted_totals(&mut old);
-        let mut ends = run.endpoints.iter().copied().peekable();
-        let mut proposal = None;
-        let mut plume = Breakthrough::default();
+        let (_, mut average) = self.accepted_totals(&mut old);
+        let next = run.endpoints.partition_point(|&t| t <= day);
+        let mut ends = run.endpoints[next..].iter().copied().peekable();
         // A long sequence of sub-day solves can accumulate material-balance
         // error even when every individual step passes the deck tolerance.
         // Keep the user's tolerance if it is already tighter.
         let mut transport_options = opt.clone();
         transport_options.balance = opt.balance.min(1e-9);
-        for mut interval in schedule {
+        for (i, mut interval) in schedule
+            .into_iter()
+            .take(progress.stop)
+            .enumerate()
+            .skip(progress.completed)
+        {
             // Transfer only accepted completion state. Use the freshly parsed
             // control and target even if a well keeps the same name.
             for w in &mut interval.wells {
@@ -625,26 +648,26 @@ impl Model {
                     w.inherit(old);
                 }
             }
-            self.wells = interval.wells;
+            self.wells = std::mem::take(&mut interval.wells);
             let injecting = self
                 .wells
                 .iter()
                 .any(|w| w.target > 0. && w.sea_concentration() > 0.);
             let max_dt = opt.max_dt.min(interval.max_dt);
-            let mut planned = proposal.unwrap_or(interval.initial_dt).min(max_dt);
+            let mut planned = progress.proposal.unwrap_or(interval.initial_dt).min(max_dt);
             let mut dt = interval.initial_dt;
             while day < interval.days {
                 let stop = ends.peek().copied().unwrap_or(interval.days);
                 let tracking = run.endpoints.is_empty()
                     && !run.legacy_steps
                     && !run.newton_only
-                    && (injecting || plume.dt.is_some());
+                    && (injecting || progress.plume.dt.is_some());
                 dt = if run.endpoints.is_empty() {
                     if run.legacy_steps {
                         dt.min(max_dt).min(stop - day)
                     } else {
                         let cap = if tracking {
-                            max_dt.min(plume.bound(run.tracer_max_dt, injecting))
+                            max_dt.min(progress.plume.bound(run.tracer_max_dt, injecting))
                         } else {
                             max_dt
                         };
@@ -671,6 +694,7 @@ impl Model {
                     let first = w.cells().next().ok_or("well has no active connections")?;
                     w.prepare(&self.props, self.laws.pvt(first), pressure, rs, rv);
                 }
+                interval.rebalance(&mut self.wells, &self.props, &self.laws)?;
                 let previous = self.state.clone();
                 let wells = self.wells.clone();
                 let mut start_newton = self.stats.newton;
@@ -709,21 +733,25 @@ impl Model {
                         rates = rates + V(w.q);
                     }
                 }
-                produced = produced + rates * dt;
-                injected = injected + injection * dt;
+                progress.produced = progress.produced + rates * dt;
+                progress.injected = progress.injected + injection * dt;
                 let (inventory, current_average) = self.accepted_totals(&mut old);
                 average = current_average;
-                let error = inventory + produced - injected - initial;
+                let error = inventory + progress.produced - progress.injected - progress.initial;
                 for k in 0..3 {
-                    self.stats.inventory_error[k] =
-                        self.stats.inventory_error[k].max(error.0[k].abs() / initial.0[k].max(1.));
+                    self.stats.inventory_error[k] = self.stats.inventory_error[k]
+                        .max(error.0[k].abs() / progress.initial.0[k].max(1.));
                 }
                 let report = day == interval.days;
                 if tracking {
                     if run.field_tracer {
-                        plume.accept(dt, &sea, rates.0[1], run.tracer_max_dt);
+                        progress
+                            .plume
+                            .accept(dt, &sea, rates.0[1], run.tracer_max_dt);
                     } else {
-                        plume.accept_wells(dt, &sea, &self.wells, run.tracer_max_dt);
+                        progress
+                            .plume
+                            .accept_wells(dt, &sea, &self.wells, run.tracer_max_dt);
                     }
                 }
                 if opt.verbose {
@@ -732,30 +760,32 @@ impl Model {
                 if report {
                     emit(self, day);
                 }
-                reports.push(Step {
-                    sea,
-                    day,
-                    report,
-                    pressure: average[0],
-                    rates: rates.0,
-                    produced: produced.0,
-                    injection: injection.0,
-                    injected: injected.0,
-                    inventory: inventory.0,
-                    shut_wells: interval.shut_wells.clone(),
-                    wells: self
-                        .wells
-                        .iter()
-                        .map(|w| WellReport {
-                            name: w.name.clone(),
-                            bhp: w.bhp,
-                            injector: w.injector(),
-                            water_injector: w.water_injector(),
-                            sea_concentration: w.sea_concentration(),
-                            rates: w.q,
-                        })
-                        .collect(),
-                });
+                if report || !run.reports_only {
+                    reports.push(Step {
+                        sea,
+                        day,
+                        report,
+                        pressure: average[0],
+                        rates: rates.0,
+                        produced: progress.produced.0,
+                        injection: injection.0,
+                        injected: progress.injected.0,
+                        inventory: inventory.0,
+                        shut_wells: interval.shut_wells.clone(),
+                        wells: self
+                            .wells
+                            .iter()
+                            .map(|w| WellReport {
+                                name: w.name.clone(),
+                                bhp: w.bhp,
+                                injector: w.injector(),
+                                water_injector: w.water_injector(),
+                                sea_concentration: w.sea_concentration(),
+                                rates: w.q,
+                            })
+                            .collect(),
+                    });
+                }
                 planned = next_dt(
                     planned,
                     dt,
@@ -766,7 +796,10 @@ impl Model {
                 .min(max_dt);
                 dt *= interval.growth;
             }
-            proposal = Some(planned);
+            progress.proposal = Some(planned);
+            progress.completed = i + 1;
+            progress.day = day;
+            progress.checkpoint(self, run)?;
         }
         Ok(reports)
     }
@@ -852,14 +885,14 @@ pub fn simulate(
     }
     let laws = Properties::new(&r.input, &r.grid, &init, first.vappars)?;
     let state: Vec<_> = init.iter().map(primary).collect();
-    let props = state
-        .iter()
-        .enumerate()
-        .map(|(i, &s)| laws.eval(i, s))
-        .collect();
-    let (sys, faces) = system(&r, &schedule, gpu)?;
-    let threshold_faces = faces.iter().filter(|f| f.threshold > 0.).count();
+    drop(init);
+    let active = state.len();
+    let ids = restart::fingerprints(&r.input, &schedule, run);
+    let [nx, ny, _] = r.grid.dims;
+    let globals: Vec<_> = r.grid.cells.iter().map(|c| c.global).collect();
     let pv: Vec<_> = r.grid.cells.iter().map(|c| c.pv).collect();
+    let (sys, faces) = system(r, &schedule, gpu)?;
+    let threshold_faces = faces.iter().filter(|f| f.threshold > 0.).count();
     #[cfg(feature = "cuda")]
     let device = if gpu {
         let mut d = crate::blackoil::linear::Solver::new(&sys, &faces)?;
@@ -870,8 +903,13 @@ pub fn simulate(
     } else {
         None
     };
+    let props = state
+        .iter()
+        .enumerate()
+        .map(|(i, &s)| laws.eval(i, s))
+        .collect();
     let mut model = Model {
-        tracer: Tracer::new(init.len()),
+        tracer: Tracer::new(active),
         transport: Duration::ZERO,
         sys,
         faces,
@@ -882,7 +920,7 @@ pub fn simulate(
         props,
         wells: vec![],
         stats: Stats {
-            active: init.len(),
+            active,
             ..Stats::default()
         },
         linear: Duration::ZERO,
@@ -892,22 +930,22 @@ pub fn simulate(
         #[cfg(feature = "cuda")]
         device,
     };
-    let initial = model.inventory().0;
+    let progress = restart::Progress::new(&mut model, ids, &schedule, run)?;
+    let initial = progress.initial.0;
     let setup = start.elapsed();
     let start = Instant::now();
     let mut snapshots = vec![];
-    let steps = model.advance(schedule, opt, run, |m, day| {
+    let steps = model.advance(schedule, opt, run, progress, |m, day| {
         if run.snapshots {
-            snapshots.push((day, m.samples(&r)))
+            snapshots.push((day, m.samples(&globals)))
         }
     })?;
     let simulation = start.elapsed();
-    let cells = model.samples(&r);
-    let [nx, ny, _] = r.grid.dims;
+    let cells = model.samples(&globals);
     let mut completions = Vec::new();
     for w in &model.wells {
         for (i, pressure, rates) in w.perforations() {
-            let g = r.grid.cells[i].global;
+            let g = globals[i];
             completions.push(Completion {
                 well: w.name.clone(),
                 ijk: [g % nx + 1, g / nx % ny + 1, g / (nx * ny) + 1],

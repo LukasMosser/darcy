@@ -10,7 +10,8 @@ use std::{
 };
 
 const USAGE: &str = concat!(
-    "darcy-history DECK.DATA [--intervals N] [--gpu | --gpu-host-wells | --gpu-host-tracer | --gpu-assembly | --gpu-linear | --verify-assembly] ",
+    "darcy-history DECK.DATA [--intervals N | --all] [--gpu | --gpu-host-wells | --gpu-host-tracer | --gpu-assembly | --gpu-linear | --verify-assembly] ",
+    "[--restart FILE] [--checkpoint FILE [--checkpoint-at N] [--checkpoint-every N]] [--reports-only] ",
     "[--max-dt DAYS] [--endpoints FILE | --legacy-steps | --newton-only | --field-tracer] [--tracer-max-dt DAYS] [--cells FILE] [--snapshots DIR] [--verbose] ",
     "[--cnv FLOAT] [--balance FLOAT] [--linear-tolerance FLOAT]"
 );
@@ -118,6 +119,35 @@ fn summary(result: &Solution) -> Result<(), String> {
             sea.max_concentration,
             sea.balance_error
         );
+        for (name, t) in &sea.others {
+            if !name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+            {
+                return Err("unsupported tracer name in JSON report".into());
+            }
+            print!(
+                r#","FTIR{name}":{},"FTIT{name}":{},"FTPR{name}":{},"FTPT{name}":{},"FTPC{name}":{},"{name}_in_place":{},"{name}_balance_error":{}"#,
+                t.injection_rate,
+                t.injected,
+                t.production_rate,
+                t.produced,
+                if w > 0. { t.production_rate / w } else { 0. },
+                t.inventory,
+                t.balance_error
+            );
+            for (well, c) in step.wells.iter().zip(&t.well_concentrations) {
+                if !well.injector {
+                    print!(
+                        r#","WTPC{name}_{}":{},"WTPR{name}_{}":{}"#,
+                        well.name,
+                        c,
+                        well.name,
+                        c * well.rates[1].max(0.)
+                    );
+                }
+            }
+        }
         for name in &step.shut_wells {
             print!(
                 r#","SHUT_{name}":true,"WWIR_{name}":0,"WGIR_{name}":0,"WTIRSEA_{name}":0,"WBHP_{name}":0,"WOPR_{name}":0,"WWPR_{name}":0,"WGPR_{name}":0"#
@@ -167,6 +197,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     let mut run = HistoryOptions::default();
+    let mut horizon = None;
     let mut snapshots = None;
     let mut tracer_cap = None;
     let mut cells = None;
@@ -187,7 +218,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     _ => Backend::GpuVerify,
                 };
             }
-            "--intervals" => run.intervals = args.next().ok_or(USAGE)?.parse()?,
+            "--intervals" if horizon.is_none() => {
+                horizon = Some(args.next().ok_or(USAGE)?.parse()?)
+            }
+            "--all" if horizon.is_none() => horizon = Some(usize::MAX),
+            "--reports-only" => run.reports_only = true,
+            "--restart" => run.restart = Some(PathBuf::from(args.next().ok_or(USAGE)?)),
+            "--checkpoint" => run.checkpoint = Some(PathBuf::from(args.next().ok_or(USAGE)?)),
+            "--checkpoint-at" => run.checkpoint_at = Some(args.next().ok_or(USAGE)?.parse()?),
+            "--checkpoint-every" => run.checkpoint_every = Some(args.next().ok_or(USAGE)?.parse()?),
             "--snapshots" => {
                 run.snapshots = true;
                 snapshots = Some(PathBuf::from(args.next().ok_or(USAGE)?));
@@ -209,6 +248,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--balance" => opt.balance = args.next().ok_or(USAGE)?.parse()?,
             "--linear-tolerance" => opt.linear_tolerance = args.next().ok_or(USAGE)?.parse()?,
             _ => return Err(USAGE.into()),
+        }
+    }
+    run.intervals = horizon.unwrap_or(1);
+    if let Some(path) = &cells {
+        if [run.restart.as_ref(), run.checkpoint.as_ref()]
+            .into_iter()
+            .flatten()
+            .any(|p| p == Path::new(path))
+        {
+            return Err("cell export and checkpoint paths must differ".into());
         }
     }
     if let Some(cap) = tracer_cap {

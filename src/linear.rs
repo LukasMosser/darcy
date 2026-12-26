@@ -101,6 +101,9 @@ struct Pressure {
     width: usize,
     threads: usize,
     amg: Option<Amg>,
+    // Opt in only for CPU checkpoint writers. The coefficients from
+    // hierarchy construction (not the last refresh) determine aggregates.
+    amg_seed: Option<Vec<f64>>,
     lu: Vec<f64>,
     x: Vec<f64>,
     residual: Vec<V>,
@@ -119,10 +122,14 @@ impl Pressure {
             }
             // The summed pressure block may cease to be elliptic. If
             // setup fails, fall back to block ILU for this linear solve.
+            let a: Vec<_> = (0..a.len()).map(coeff).collect();
+            if let Some(seed) = &mut self.amg_seed {
+                seed.clone_from(&a);
+            }
             self.amg = Amg::new(
                 row.to_vec(),
                 col.iter().map(|&j| j as u32).collect(),
-                (0..a.len()).map(coeff).collect(),
+                a,
                 self.threads,
             );
             return;
@@ -274,6 +281,37 @@ impl System {
         } else if let Ok(value) = std::env::var("DARCY_AMG_THREADS") {
             self.pressure.threads = value.parse::<usize>().unwrap_or(0).min(64);
         }
+    }
+
+    pub fn retain_amg_seed(&mut self) {
+        self.pressure.amg_seed = Some(Vec::new());
+    }
+
+    pub fn amg_seed(&self) -> Option<&[f64]> {
+        self.pressure.amg.as_ref()?;
+        self.pressure.amg_seed.as_deref()
+    }
+
+    pub fn restore_amg(&mut self, seed: Vec<f64>) -> Result<(), String> {
+        if self.pressure.threads == 0 {
+            return Ok(());
+        }
+        if seed.len() != self.col.len() {
+            return Err("wrong pressure matrix size for AMG restart".into());
+        }
+        if let Some(saved) = &mut self.pressure.amg_seed {
+            saved.clone_from(&seed);
+        }
+        self.pressure.amg = Some(
+            Amg::new(
+                self.row.clone(),
+                self.col.iter().map(|&i| i as u32).collect(),
+                seed,
+                self.pressure.threads,
+            )
+            .ok_or("invalid AMG checkpoint")?,
+        );
+        Ok(())
     }
 
     pub fn index(&self, i: usize, j: usize) -> usize {

@@ -1,8 +1,46 @@
-use super::{Control, Interval, Perf, Well};
+use super::{Control, Interval, Perf, Production, Well};
 use crate::corner::{Grid, Reservoir};
 use crate::deck::{calendar_day, num, Input};
 use std::collections::HashMap;
 use std::path::Path;
+
+mod groups;
+pub(super) use groups::Groups;
+
+/// WTEST policy for wells automatically closed on physical or economic
+/// grounds. Explicit SHUT and STOP instructions never trigger a well test.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WellTest {
+    pub interval: f64,
+    pub physical: bool,
+    pub economic: bool,
+    pub attempts: usize,
+    pub start: f64,
+}
+
+impl WellTest {
+    fn parse(r: &[&str]) -> Result<Self, String> {
+        let reasons = field(r, 2, "");
+        let interval = num(field(r, 1, ""))?;
+        let start = num(field(r, 4, "0"))?;
+        if interval <= 0.
+            || start < 0.
+            || !matches!(reasons, "P" | "E" | "PE" | "EP")
+            || r.iter().skip(5).any(|s| !s.is_empty())
+        {
+            return Err(format!("unsupported WTEST policy for {}", r[0]));
+        }
+        Ok(Self {
+            interval,
+            physical: reasons.contains('P'),
+            economic: reasons.contains('E'),
+            attempts: field(r, 3, "0")
+                .parse()
+                .map_err(|_| "invalid WTEST attempts")?,
+            start,
+        })
+    }
+}
 
 fn field<'a>(r: &[&'a str], n: usize, default: &'a str) -> &'a str {
     r.get(n)
@@ -28,14 +66,20 @@ fn shut(status: &str) -> Result<bool, String> {
 }
 
 impl Well {
+    fn status(&mut self, status: &str) -> Result<(), String> {
+        self.stop = status == "STOP";
+        self.shut = !self.stop && shut(status)?;
+        Ok(())
+    }
+
     fn welopen(&mut self, r: &[&str], grid: &Grid) -> Result<(), String> {
-        let closed = shut(field(r, 1, "OPEN"))?;
+        let status = field(r, 1, "OPEN");
         // Default selectors change the well, preserving individual states.
         // Explicit zero coordinates select *all* connections on Norne.
         if r.iter().skip(2).all(|s| s.is_empty()) {
-            self.shut = closed;
-            return Ok(());
+            return self.status(status);
         }
+        let closed = shut(status)?;
         let mut selector = [0usize; 5];
         for (n, value) in selector.iter_mut().enumerate() {
             *value = field(r, n + 2, "0")
@@ -65,7 +109,20 @@ impl Well {
 }
 
 impl Interval {
+    /// Declared passive water species, including those not yet injected.
+    pub fn tracer_names(&self) -> impl Iterator<Item = &str> {
+        self.tracers.iter().map(String::as_str)
+    }
+
+    /// Whether the deck requests restart output at this report date.
+    pub fn restart_requested(&self) -> bool {
+        self.restart_requested
+    }
+
     fn record(&mut self, key: &str, r: &[&str], grid: &Grid) -> Result<(), String> {
+        if matches!(key, "GRUPTREE" | "GCONINJE" | "GCONPROD") {
+            return self.groups.record(key, r);
+        }
         let name = r[0];
         let well = self.wells.iter_mut().find(|w| w.name == name);
         if key == "WELSPECS" {
@@ -74,6 +131,7 @@ impl Interval {
             }
             self.wells.push(Well {
                 name: name.to_owned(),
+                group: field(r, 1, "FIELD").to_owned(),
                 datum: r
                     .get(4)
                     .filter(|s| !s.is_empty())
@@ -87,27 +145,42 @@ impl Interval {
         if key == "WELOPEN" {
             return w.welopen(r, grid);
         }
-        if key == "WCONPROD" {
-            if field(r, 1, "") != "SHUT" || r.iter().skip(2).any(|s| !s.is_empty()) {
-                return Err(format!("only WCONPROD SHUT supported for {name}"));
-            }
-            w.shut = true;
+        if key == "WTEST" {
+            w.test = Some(WellTest::parse(r)?);
             return Ok(());
         }
+        if key == "WCONPROD" {
+            return w.production(r);
+        }
         if key == "WCONINJE" {
-            w.shut = shut(field(r, 2, "OPEN"))?;
+            w.status(field(r, 2, "OPEN"))?;
             w.control = match field(r, 1, "") {
                 "GAS" => Control::GasRate,
                 "WATER" | "WAT" => Control::WaterRate,
                 phase => return Err(format!("unsupported WCONINJE phase {phase} for {name}")),
             };
-            if field(r, 3, "") != "RATE"
-                || !field(r, 5, "").is_empty()
-                || r.iter().skip(7).any(|s| !s.is_empty())
-            {
-                return Err(format!("expected WCONINJE RATE and BHP limit for {name}"));
+            // A selected VFP table need not be evaluated unless THP is
+            // actually used. Reject active THP constraints explicitly.
+            if let Some(id) = r.get(8).filter(|s| !s.is_empty()) {
+                let table = id
+                    .parse::<usize>()
+                    .map_err(|_| "invalid WCONINJE VFP table")?;
+                if table != 0 && !self.injection_tables.contains(&table) {
+                    return Err(format!("unknown VFPINJ table {id} for {name}"));
+                }
             }
-            w.target = num(field(r, 4, ""))?;
+            w.group_rate = field(r, 3, "") == "GRUP";
+            if !field(r, 5, "").is_empty()
+                || !field(r, 7, "").is_empty()
+                || r.iter().skip(9).any(|s| !s.is_empty())
+            {
+                return Err(format!("unsupported WCONINJE constraint for {name}"));
+            }
+            w.target = match field(r, 3, "") {
+                "RATE" => num(field(r, 4, ""))?,
+                "GRUP" if field(r, 4, "").is_empty() => 0.,
+                _ => return Err(format!("expected WCONINJE RATE or GRUP for {name}")),
+            };
             w.limit = num(field(r, 6, "6895"))?;
             if w.target < 0. || w.limit <= 0. {
                 return Err(format!(
@@ -117,22 +190,29 @@ impl Interval {
             return Ok(());
         }
         if key == "WTRACER" {
-            if !self.sea_declared
-                || field(r, 1, "") != "SEA"
-                || r.iter().skip(3).any(|s| !s.is_empty())
-            {
+            let species = field(r, 1, "");
+            if !self.tracers.contains(species) || r.iter().skip(3).any(|s| !s.is_empty()) {
                 return Err(format!(
-                    "expected a declared SEA water tracer and explicit WTRACER concentration for {name}"
+                    "expected a declared water tracer and explicit WTRACER concentration for {name}"
                 ));
             }
-            w.sea = num(field(r, 2, ""))?;
-            if w.sea < 0. {
+            let value = num(field(r, 2, ""))?;
+            if value < 0. {
                 return Err(format!("negative WTRACER concentration for {name}"));
+            }
+            if species == "SEA" {
+                w.sea = value;
+            } else {
+                w.tracers.insert(species.to_owned(), value);
             }
             return Ok(());
         }
         if key == "WCONHIST" {
-            w.shut = shut(field(r, 1, "OPEN"))?;
+            // The historical BHP column is an observation. Rate-controlled
+            // METRIC producers default to one atmosphere as a safety floor.
+            w.limit = 1.01325;
+            w.status(field(r, 1, "OPEN"))?;
+            w.group_rate = false;
             w.observed = [
                 num(field(r, 3, "0"))?,
                 num(field(r, 4, "0"))?,
@@ -140,11 +220,16 @@ impl Interval {
             ];
             w.control = match field(r, 2, "") {
                 "RESV" => Control::Voidage,
-                "ORAT" if w.observed == [0.; 3] => Control::Stopped,
+                "ORAT" if w.observed[0] == 0. => Control::Stopped,
                 mode => return Err(format!("unsupported WCONHIST mode {mode} for {name}")),
             };
             if w.observed.iter().any(|&q| q < 0.) {
                 return Err(format!("negative historical production for {name}"));
+            }
+            if w.control == Control::Stopped {
+                // The non-controlling observed rates are historical data.
+                // They must not generate a RESV target for a stopped well.
+                w.observed = [0.; 3];
             }
             return Ok(());
         }
@@ -230,10 +315,17 @@ impl Interval {
                         count,
                     )?;
                 }
-                // No THP or group controls in this interval. Consume the
-                // unused VFP tables and group definitions without storing them.
+                // THP controls are rejected. Keep injection table IDs to
+                // validate inactive VFP references on rate-controlled wells.
                 "VFPPROD" | "VFPINJ" => {
-                    src.record()?;
+                    let header = src.record()?;
+                    if key == "VFPINJ" {
+                        self.injection_tables.insert(
+                            field(&header, 0, "")
+                                .parse()
+                                .map_err(|_| "invalid VFPINJ table ID")?,
+                        );
+                    }
                     src.record()?;
                     let mut rows = 1usize;
                     for _ in 0..if key == "VFPPROD" { 4 } else { 1 } {
@@ -246,15 +338,22 @@ impl Interval {
                     }
                 }
                 "WELSPECS" | "COMPDAT" | "WCONHIST" | "WCONINJE" | "WELOPEN" | "WCONPROD"
-                | "GRUPTREE" | "WRFTPLT" | "WTRACER" => loop {
+                | "GRUPTREE" | "GCONINJE" | "GCONPROD" | "WRFTPLT" | "WTRACER" | "WTEST" => loop {
                     let r = src.record()?;
                     if r.is_empty() {
                         break;
                     }
-                    if !matches!(key, "GRUPTREE" | "WRFTPLT") {
+                    if key != "WRFTPLT" {
                         self.record(key, &r, grid)?;
                     }
                 },
+                "RPTRST" => {
+                    self.restart_requested = match src.record()?.as_slice() {
+                        ["0"] => false,
+                        ["2"] => true,
+                        _ => return Err("expected legacy RPTRST mode 0 or 2".into()),
+                    };
+                }
                 "ZIPPY2" | "NETBALAN" | "WPAVE" | "RPTSCHED" => {
                     src.record()?;
                 }
@@ -323,6 +422,15 @@ impl Interval {
                 result.shut_wells.push(w.name.clone());
                 return false;
             }
+            if w.stop {
+                // STOP leaves the perforations live. Edit only the current
+                // snapshot, so a later WELOPEN restores the requested rate.
+                w.target = 0.;
+                w.observed = [0.; 3];
+                if !w.injector() {
+                    w.control = Control::Stopped;
+                }
+            }
             // Workovers can add a shallower interval to a vertical leg
             // before a lateral step (C-4H). Traverse columns in order of
             // first appearance and each leg from top to bottom. Only sort
@@ -340,6 +448,7 @@ impl Interval {
             });
             true
         });
+        result.groups.allocate(&mut result.wells)?;
         Ok(result)
     }
 }
@@ -361,7 +470,7 @@ pub fn read_schedule(
         .ok_or("missing START")?;
     let mut interval = Interval {
         start: calendar_day(&start.iter().map(String::as_str).collect::<Vec<_>>())?,
-        sea_declared: reservoir.input.water_tracers()?,
+        tracers: reservoir.input.water_tracers()?,
         initial_dt: 1.,
         max_dt: 365.,
         growth: 3.,
@@ -369,11 +478,19 @@ pub fn read_schedule(
     };
     let mut schedule = Vec::new();
     interval.parse(path.as_ref(), &reservoir.grid, 0, &mut schedule, count)?;
-    if schedule.len() != count {
+    if schedule.is_empty() || (count != usize::MAX && schedule.len() != count) {
         return Err(format!(
             "requested {count} report dates, found {}",
             schedule.len()
         ));
     }
     Ok(schedule)
+}
+
+/// Parse the complete history, including all report dates in included files.
+pub fn read_all_schedule(
+    path: impl AsRef<Path>,
+    reservoir: &Reservoir,
+) -> Result<Vec<Interval>, String> {
+    read_schedule(path, reservoir, usize::MAX)
 }

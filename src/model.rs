@@ -1,3 +1,4 @@
+use crate::aquifer::{AquiferReport, Boundary};
 use crate::deck::Deck;
 use crate::fluid::{c, Fluid, Hydrocarbon, Props, State, DARCY, FT3_PER_BBL};
 use crate::linear::{Block, System, V};
@@ -52,6 +53,8 @@ pub struct Report {
     pub produced: [f64; 3],
     pub injected: [f64; 3],
     pub bhp: Vec<(String, f64)>,
+    /// Water exchange with analytical aquifers, excluded from well totals.
+    pub aquifers: Vec<AquiferReport>,
     /// One-based block number, pressure, water and gas saturation, Rs, Rv.
     pub blocks: Vec<BlockSample>,
 }
@@ -258,6 +261,7 @@ struct Model<'a> {
     volume: f64,
     faces: Vec<Face>,
     wells: Vec<Well>,
+    aquifers: Vec<Boundary>,
     state: Vec<State>,
     props: Vec<Props>,
     initial: Vec<V>,
@@ -407,6 +411,11 @@ impl<'a> Model<'a> {
             .iter()
             .map(|&s| fluid.eval(s, f64::INFINITY))
             .collect();
+        let aquifers = d
+            .aquifers
+            .iter()
+            .map(|source| Boundary::new(d, source, &local, &props))
+            .collect::<Result<_, _>>()?;
         Ok(Self {
             d,
             fluid,
@@ -415,6 +424,7 @@ impl<'a> Model<'a> {
             volume: 0.,
             faces,
             wells: vec![],
+            aquifers,
             state,
             props,
             initial: vec![V::default(); n],
@@ -467,6 +477,9 @@ impl<'a> Model<'a> {
         for w in &mut self.wells {
             w.assemble(&self.props, sys);
         }
+        for a in &mut self.aquifers {
+            a.assemble(&self.props, sys, dt);
+        }
         normalize(
             sys,
             &self.props,
@@ -498,6 +511,15 @@ impl<'a> Model<'a> {
                 eprintln!(" dt {dt:.6} Newton {it} cnv {cnv:.3e} mb {mb:.3e}");
             }
             if it >= t.min_newton && cnv <= opt.cnv && mb <= opt.balance {
+                // Check every tank before committing any of their histories.
+                let updates = self
+                    .aquifers
+                    .iter()
+                    .map(|a| a.candidate(dt))
+                    .collect::<Option<Vec<_>>>()?;
+                for (aquifer, update) in self.aquifers.iter_mut().zip(updates) {
+                    aquifer.accepted = update;
+                }
                 self.stats.max_cnv = self.stats.max_cnv.max(cnv);
                 self.stats.max_balance = self.stats.max_balance.max(mb);
                 self.stats.accepted += 1;
@@ -587,6 +609,7 @@ impl<'a> Model<'a> {
             produced: self.produced.0,
             injected: self.injected.0,
             bhp,
+            aquifers: self.aquifers.iter().map(|a| a.accepted).collect(),
             blocks,
         }
     }
@@ -619,6 +642,9 @@ pub fn simulate(d: &Deck, opt: &Options, mut emit: impl FnMut(Report)) -> Result
     let mut dt = tuning.initial_dt.min(max_dt);
     let mut old = m.state.clone();
     for (step, &length) in d.tstep.iter().enumerate() {
+        for (a, spec) in m.aquifers.iter_mut().zip(&d.aquifers) {
+            a.set_interval(spec, step);
+        }
         if let Some(ws) = d
             .controls
             .get(&step)
@@ -681,7 +707,8 @@ pub fn simulate(d: &Deck, opt: &Options, mut emit: impl FnMut(Report)) -> Result
         day = target;
         emit(m.report(day, opt));
     }
-    let delta = m.inventory() - first + m.produced - m.injected;
+    let mut delta = m.inventory() - first + m.produced - m.injected;
+    delta.0[1] -= m.aquifers.iter().map(|a| a.accepted.total).sum::<f64>();
     m.stats.inventory_error = std::array::from_fn(|i| {
         delta.0[i] / (first.0[i] + m.injected.0[i]).max(m.produced.0[i]).max(1.)
     });

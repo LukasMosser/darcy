@@ -101,7 +101,7 @@ __device__ inline void metric_store(MetricPerf &p, const MetricStream &q) {
 template <bool scalar>
 __device__ D metric_rates(const Props *props, Fluid f, const MetricWell &w, MetricPerf *perf,
                           D x, int column, MetricStream &mix) {
-    D bhp = w.limited ? c(w.limit) : x;
+    D bhp = w.limited && w.mode > 0 ? c(w.limit) : x;
     D stream = w.limited ? -x : c(w.target);
     mix = {c(0.), w.mode == 1 ? stream : c(0.), w.mode == 2 ? stream : c(0.)};
     for (int j = w.begin; j < w.end; ++j) {
@@ -133,8 +133,32 @@ __device__ D metric_rates(const Props *props, Fluid f, const MetricWell &w, Metr
     }
     if (w.mode > 0)
         return mix.component(w.mode) * fraction;
-    D rate = w.mode == 0 ? mix.oil + mix.water + mix.gas : mix.voidage(f, w.field);
+    // Direct targets share the Production discriminants in wells.rs.
+    // A binding producer BHP floor fixes pressure in the AD system.
+    if (w.limited)
+        return c(w.limit) - x;
+    D rate;
+    switch (w.mode) {
+        case 0: rate = mix.oil + mix.water + mix.gas; break;
+        case -2: rate = mix.oil; break;
+        case -3: rate = mix.water; break;
+        case -4: rate = mix.gas; break;
+        case -5: rate = mix.oil + mix.water; break;
+        default: rate = mix.voidage(f, w.field); break;
+    }
     return rate * fraction - w.target;
+}
+
+// Pressure and non-return constraints are simultaneously active. The next
+// assembly always re-tests the requested rate. No reservoir derivatives.
+__device__ bool metric_no_delivery(MetricWell &w, MetricPerf *perf) {
+    w.limited = 1;
+    w.bhp = w.limit;
+    w.q = {};
+    w.root = w.slope = 0.;
+    for (int j = w.begin; j < w.end; ++j)
+        perf[j].q = {};
+    return true;
 }
 
 // Bracket the pressure root at each assembly. If the requested injection
@@ -149,22 +173,40 @@ __device__ bool metric_well_solve(const Props *props, Fluid f, MetricWell &w, Me
     MetricStream mix;
     w.limited = 0;
     if (w.mode > 0) {
+        double max_pressure = hi;
         hi = w.limit;
         if (metric_rates<true>(props, f, w, perf, c(hi), -1, mix).v > 0.) {
             w.limited = 1;
+            if (max_pressure > w.limit) {
+                metric_rates<true>(props, f, w, perf, c(0.), -1, mix);
+                double net = 0.;
+                for (int j = w.begin; j < w.end; ++j)
+                    for (int k = 0; k < 3; ++k)
+                        net += perf[j].q[k];
+                if (net >= 0.)
+                    return metric_no_delivery(w, perf);
+            }
             lo = -w.target;
             hi = 0.;
         }
     } else if (w.mode < 0) {
-        lo = 1.01325;
+        lo = w.limit;
+        if (hi <= lo)
+            return metric_no_delivery(w, perf);
+        if (metric_rates<true>(props, f, w, perf, c(lo), -1, mix).v <= 0.) {
+            w.limited = 1;
+            hi = lo;
+        }
     }
     double x = (lo + hi) * .5;
     for (int it = 0; it < 50; ++it) {
         D error = metric_rates<true>(props, f, w, perf, D{x, {1., 0., 0.}}, -1, mix);
         double slope = error.d.x;
-        if (!isfinite(error.v) || !isfinite(slope) || slope >= 0.)
+        if (!isfinite(error.v) || !isfinite(slope))
             return false;
-        if (fabs(error.v) <= 1e-9 || fabs(error.v / slope) < 1e-12) {
+        // A mixed-stream crossflow residual need not be monotone
+        // across a flow reversal. Bisect until Newton is safe again.
+        if (slope < 0. && (fabs(error.v) <= 1e-9 || fabs(error.v / slope) < 1e-12)) {
             w.root = x;
             w.slope = slope;
             w.bhp = w.limited ? w.limit : x;
@@ -177,7 +219,11 @@ __device__ bool metric_well_solve(const Props *props, Fluid f, MetricWell &w, Me
             }
             // A vanishing injected fraction can otherwise look like a root
             // even though other components are produced at the pressure cap.
-            if (w.limited)
+            if (w.limited && w.mode < 0)
+                for (int k = 0; k < 3; ++k)
+                    if (w.q[k] < -1e-8)
+                        return metric_no_delivery(w, perf);
+            if (w.limited && w.mode > 0)
                 for (int k = 0; k < 3; ++k)
                     if (fabs(w.q[k] - (k == w.mode ? x : 0.)) > 1e-7 * fmax(1., gross[k]))
                         return false;
@@ -191,7 +237,7 @@ __device__ bool metric_well_solve(const Props *props, Fluid f, MetricWell &w, Me
             lo = x;
         else
             hi = x;
-        double next = x - error.v / slope;
+        double next = slope < 0. ? x - error.v / slope : (lo + hi) * .5;
         x = lo < next && next < hi ? next : (lo + hi) * .5;
     }
     return false;
@@ -228,7 +274,7 @@ __global__ void metric_well_system(System a, MetricWell *wells, MetricPerf *perf
             atomicExch(&a.out->bad, 3);
     }
     __syncthreads();
-    if (!solved)
+    if (!solved || w.slope == 0.)
         return;
     for (int j = w.begin + threadIdx.x; j < w.end; j += blockDim.x) {
         int col = perf[j].cell;

@@ -150,6 +150,18 @@ impl Properties {
         )
         .0
     }
+    pub(super) fn extrema(&self, i: usize) -> [f64; 2] {
+        let law = &self.laws[i];
+        [law.max_oil, law.max_gas]
+    }
+
+    pub(super) fn restore_extrema(&mut self, i: usize, [oil, gas]: [f64; 2]) {
+        let law = &mut self.laws[i];
+        law.max_oil = oil;
+        law.max_gas = gas;
+        law.scaling.reverse(&self.curves, oil, gas);
+    }
+
     pub(crate) fn accept(&mut self, i: usize, s: State) {
         let law = &mut self.laws[i];
         let sg = s.sg();

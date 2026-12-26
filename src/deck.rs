@@ -3,6 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+mod aquifers;
+pub use aquifers::{Aquifer, AquiferKind};
+
 /// All inputs stay in FIELD units. Cells use zero-based global indexing, I fastest.
 #[derive(Clone, Debug, Default)]
 pub struct DeckWell {
@@ -84,6 +87,8 @@ pub struct Deck {
     /// Distinct one-based global block numbers from the SUMMARY section.
     pub blocks: Vec<usize>,
     pub wells: Vec<DeckWell>,
+    /// Static analytical aquifers, ordered by their deck IDs.
+    pub aquifers: Vec<Aquifer>,
     /// Full well sets replacing the previous set before the indicated step.
     pub controls: BTreeMap<usize, Vec<DeckWell>>,
 }
@@ -395,6 +400,7 @@ struct Parser {
     sof3: Table,
     seen: BTreeSet<String>,
     paths: BTreeMap<String, String>,
+    aquifers: aquifers::InputData,
     reading: BTreeSet<PathBuf>,
     heads: Vec<(usize, usize)>,
     current: Vec<DeckWell>,
@@ -751,6 +757,7 @@ impl Parser {
         match key {
             "SUMMARY" => self.summary = true,
             "SCHEDULE" => self.summary = false,
+            "AQUDIMS" | "AQUANCON" | "AQUFETP" | "AQUFLUX" => self.aquifer_input(key, src)?,
             "BPR" | "BGSAT" | "BWSAT" | "BOSAT" | "BRS" | "BRV" if self.summary => loop {
                 let r = src.record()?;
                 if r.is_empty() {
@@ -1194,6 +1201,7 @@ impl Parser {
             }
         }
         require(d.actnum.contains(&1.), "no active cells")?;
+        d.aquifers = self.aquifers.finish(d)?;
         for w in d.wells.iter_mut().chain(d.controls.values_mut().flatten()) {
             // Continuous COMPDAT ranges can cross inactive layers.
             w.cells.retain(|&i| d.actnum[i] == 1.);

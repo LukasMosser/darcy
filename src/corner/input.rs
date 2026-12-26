@@ -27,17 +27,16 @@ impl Input {
             .map(Vec::as_slice)
             .ok_or_else(|| format!("missing {name}"))
     }
-    /// Validate the passive tracer subset before history simulation. Norne
-    /// declares seven water tracers. Uninjected species remain exactly zero
-    /// if the initial depth profiles are zero, so only SEA needs storage.
-    pub(super) fn water_tracers(&self) -> Result<bool> {
-        let mut names = std::collections::HashSet::new();
+    /// Validate all declared passive water species before history simulation.
+    /// A species is identically zero until its first injection.
+    pub(super) fn water_tracers(&self) -> Result<std::collections::BTreeSet<String>> {
+        let mut names = std::collections::BTreeSet::new();
         if let Some(records) = self.keywords.get("TRACER") {
             for row in records.iter().filter(|row| !row.is_empty()) {
                 if row[0] == "*"
                     || !matches!(row.get(1).map(String::as_str), Some("WAT" | "WATER"))
                     || row.iter().skip(2).any(|s| s != "*")
-                    || !names.insert(row[0].as_str())
+                    || !names.insert(row[0].clone())
                 {
                     return Err(format!(
                         "expected a unique passive water TRACER, got {row:?}"
@@ -86,7 +85,7 @@ impl Input {
                 previous = depth;
             }
         }
-        Ok(names.contains("SEA"))
+        Ok(names)
     }
     /// Load a trusted deck, expanding INCLUDE relative to its parent directory.
     /// Only the static sections through SOLUTION are consumed.
