@@ -27,6 +27,8 @@ pub struct CprStats {
     pub cycles: usize,
 }
 
+pub(crate) mod linear;
+
 type Triple = [f64; 3];
 type Ptr = *mut c_void;
 
@@ -66,6 +68,7 @@ struct Summary {
     cycles: i32,
 }
 #[repr(C)]
+#[derive(Default)]
 struct Mesh {
     n: i32,
     nnz: i32,
@@ -97,6 +100,21 @@ struct HostLevel {
     col: *const i32,
     parent: *const i32,
     edge: *const i32,
+}
+fn host_levels(symbolic: &[crate::gpu_aggregation::Level]) -> Result<Vec<HostLevel>, String> {
+    symbolic
+        .iter()
+        .map(|g| {
+            Ok(HostLevel {
+                n: idx(g.row.len() - 1)?,
+                nnz: idx(g.col.len())?,
+                row: g.row.as_ptr(),
+                col: g.col.as_ptr(),
+                parent: g.parent.as_ptr(),
+                edge: g.edge.as_ptr(),
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()
 }
 extern "C" {
     fn bo_create(
@@ -235,19 +253,7 @@ impl Device {
         } else {
             vec![]
         };
-        let levels = symbolic
-            .iter()
-            .map(|g| {
-                Ok(HostLevel {
-                    n: idx(g.row.len() - 1)?,
-                    nnz: idx(g.col.len())?,
-                    row: g.row.as_ptr(),
-                    col: g.col.as_ptr(),
-                    parent: g.parent.as_ptr(),
-                    edge: g.edge.as_ptr(),
-                })
-            })
-            .collect::<Result<Vec<_>, String>>()?;
+        let levels = host_levels(&symbolic)?;
         if cpr {
             // Keep the full well clique in the pressure stage and SpMV.
             // Color the physical graph only. In DILU we omit intra-color

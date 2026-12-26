@@ -4,6 +4,7 @@ use crate::amg::{rows, Amg};
 use std::ops::{Add, AddAssign, Mul, Sub, SubAssign};
 
 #[derive(Clone, Copy, Default, Debug)]
+#[repr(transparent)]
 pub(crate) struct V(pub [f64; 3]);
 
 impl V {
@@ -48,6 +49,7 @@ impl Mul<f64> for V {
 }
 
 #[derive(Clone, Copy, Default, Debug)]
+#[repr(transparent)]
 pub(crate) struct Block(pub [V; 3]);
 
 impl Block {
@@ -207,7 +209,7 @@ pub(crate) struct System {
     pub a: Vec<Block>,
     pub row: Vec<usize>,
     pub diag: Vec<usize>,
-    col: Vec<usize>,
+    pub(crate) col: Vec<usize>,
     lu: Vec<Block>,
     offsets: Vec<usize>,
     updates: Vec<(usize, usize)>,
@@ -219,7 +221,12 @@ pub(crate) struct System {
 }
 
 impl System {
-    pub fn new(mut graph: Vec<Vec<usize>>) -> Self {
+    pub fn new(graph: Vec<Vec<usize>>) -> Self {
+        Self::with_storage(graph, true)
+    }
+
+    /// A device solve only needs the assembled system and solution on the host.
+    pub fn with_storage(mut graph: Vec<Vec<usize>>, cpu_workspace: bool) -> Self {
         let n = graph.len();
         let mut s = Self::default();
         for (i, v) in graph.iter_mut().enumerate() {
@@ -232,9 +239,12 @@ impl System {
         }
         s.row.push(s.col.len());
         s.a.resize(s.col.len(), Block::default());
-        s.lu.resize(s.col.len(), Block::default());
         s.rhs.resize(n, V::default());
         s.x.resize(n, V::default());
+        if !cpu_workspace {
+            return s;
+        }
+        s.lu.resize(s.col.len(), Block::default());
         s.work = std::array::from_fn(|_| vec![V::default(); n]);
         for (i, neighbors) in graph.iter().enumerate() {
             for k in s.row[i]..s.row[i + 1] {

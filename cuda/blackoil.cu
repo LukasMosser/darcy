@@ -779,25 +779,6 @@ extern "C" int bo_create(const Mesh *m, int band, const HostLevel *graph, int co
         a.order = s->alloc(n, m->order);
         a.color = s->alloc(n, m->color);
         a.offsets = s->alloc(m->colors + 1, m->offsets);
-        a.pv = s->alloc(n, m->pv);
-        a.trans = s->alloc(nnz, m->trans);
-        a.gravity = s->alloc(nnz, m->gravity);
-        a.state = s->alloc(n, m->state);
-        a.old = s->alloc<State>(n);
-        a.perf = s->alloc(s->perfs, m->perf);
-        a.wi = s->alloc<double>(s->perfs);
-        a.comp = s->alloc<Completion>(s->perfs);
-        a.controls = s->alloc<Control>(a.nw);
-        a.wells = s->alloc<Well>(a.nw);
-        if (a.nw) {
-            check(cudaMemset(a.comp, 0, s->perfs * sizeof(Completion)));
-            check(cudaMemset(a.wells, 0, a.nw * sizeof(Well)));
-        }
-        a.probe = s->alloc(a.nprobe, m->probe);
-        a.samples = s->alloc<Sample>(a.nprobe);
-        a.props = s->alloc<Props>(n);
-        a.initial = s->alloc<V>(n);
-        a.limit = s->alloc<double>(n);
         a.out = s->alloc<Summary>(1);
         a.a = s->alloc<Mat>(nnz);
         a.inv = s->alloc<Mat>(n);
@@ -809,11 +790,34 @@ extern "C" int bo_create(const Mesh *m, int band, const HostLevel *graph, int co
         a.v = s->alloc<V>(n);
         a.z = s->alloc<V>(n);
         a.sums = s->alloc<double2>(s->ctas);
-        auto data = s->alloc(m->table_len, m->table);
-        a.fluid = Fluid{data};
-        properties<<<blocks(n), width>>>(a, 0., true);
-        check(cudaDeviceSynchronize());
-        check(cudaGetLastError());
+        // A null table selects the host-assembled linear solve. The device
+        // still owns the full sparse Jacobian, CPR hierarchy and Krylov vectors.
+        if (m->table) {
+            a.pv = s->alloc(n, m->pv);
+            a.trans = s->alloc(nnz, m->trans);
+            a.gravity = s->alloc(nnz, m->gravity);
+            a.state = s->alloc(n, m->state);
+            a.old = s->alloc<State>(n);
+            a.perf = s->alloc(s->perfs, m->perf);
+            a.wi = s->alloc<double>(s->perfs);
+            a.comp = s->alloc<Completion>(s->perfs);
+            a.controls = s->alloc<Control>(a.nw);
+            a.wells = s->alloc<Well>(a.nw);
+            if (a.nw) {
+                check(cudaMemset(a.comp, 0, s->perfs * sizeof(Completion)));
+                check(cudaMemset(a.wells, 0, a.nw * sizeof(Well)));
+            }
+            a.probe = s->alloc(a.nprobe, m->probe);
+            a.samples = s->alloc<Sample>(a.nprobe);
+            a.props = s->alloc<Props>(n);
+            a.initial = s->alloc<V>(n);
+            a.limit = s->alloc<double>(n);
+            auto data = s->alloc(m->table_len, m->table);
+            a.fluid = Fluid{data};
+            properties<<<blocks(n), width>>>(a, 0., true);
+            check(cudaDeviceSynchronize());
+            check(cudaGetLastError());
+        }
         *ptr = s.release();
     });
 }
@@ -847,37 +851,57 @@ extern "C" int bo_residual(Solver *s, double dt, double increase, Summary *out) 
         check(cudaMemsetAsync(a.out, 0, sizeof(Summary)));
     });
 }
+static void solve_linear(Solver *s, int limit, double tol) {
+    auto a = s->a;
+    if (a.mg.levels) {
+        auto &levels = s->levels;
+        extract_sparse<<<blocks(s->nnz), width>>>(a, levels.front());
+        for (int j = 0; j < a.mg.levels - 1; ++j) {
+            auto &f = levels[j], &c = levels[j + 1];
+            weights<<<blocks(f.n), width>>>(f, a.out);
+            galerkin<<<blocks(c.nnz), width>>>(f, c);
+        }
+        coarse_inverse<<<1, 256>>>(levels.back(), a.mg.op, a.out);
+    } else if (a.mg.b) {
+        int b = a.mg.b;
+        auto level = a.mg.op;
+        check(cudaMemsetAsync(level, 0, a.mg.nb * 3 * b * b * sizeof(double)));
+        pressure_band<<<blocks(a.mg.nb * b), width>>>(a);
+        for (int n = a.mg.nb; n; n >>= 1) {
+            invert_f<<<(n + 1) / 2, b * b>>>(level, b, a.out);
+            if (n > 1)
+                schur<<<n / 2, b * b>>>(level, n, b);
+            level += 3 * b * b * n;
+        }
+    }
+    if (s->cache) {
+        cached_system<<<1, blocks(a.n) * width, s->cache>>>(a, s->nnz, limit, tol);
+    } else if (s->ctas > 1) {
+        void *args[] = {&a, &limit, &tol};
+        check(cudaLaunchCooperativeKernel((void *)large_system, s->ctas, width, args));
+    } else
+        small_system<<<1, width>>>(a, limit, tol);
+}
+
+extern "C" int bo_solve(Solver *s, const Mat *matrix, const V *rhs, V *x, int limit, double tol,
+                        Summary *out) {
+    static_assert(sizeof(Mat) == 9 * sizeof(double) && sizeof(V) == 3 * sizeof(double));
+    return guard([&] {
+        auto a = s->a;
+        check(cudaMemsetAsync(a.out, 0, sizeof(Summary)));
+        check(cudaMemcpy(a.a, matrix, s->nnz * sizeof(Mat), cudaMemcpyHostToDevice));
+        check(cudaMemcpy(a.rhs, rhs, a.n * sizeof(V), cudaMemcpyHostToDevice));
+        solve_linear(s, limit, tol);
+        check(cudaMemcpy(out, a.out, sizeof(Summary), cudaMemcpyDeviceToHost));
+        if (!out->bad)
+            check(cudaMemcpy(x, a.x, a.n * sizeof(V), cudaMemcpyDeviceToHost));
+    });
+}
+
 extern "C" int bo_correct(Solver *s, int limit, double tol, double damping, double increase) {
     return guard([&] {
         auto a = s->a;
-        if (a.mg.levels) {
-            auto &levels = s->levels;
-            extract_sparse<<<blocks(s->nnz), width>>>(a, levels.front());
-            for (int j = 0; j < a.mg.levels - 1; ++j) {
-                auto &f = levels[j], &c = levels[j + 1];
-                weights<<<blocks(f.n), width>>>(f, a.out);
-                galerkin<<<blocks(c.nnz), width>>>(f, c);
-            }
-            coarse_inverse<<<1, 256>>>(levels.back(), a.mg.op, a.out);
-        } else if (a.mg.b) {
-            int b = a.mg.b;
-            auto level = a.mg.op;
-            check(cudaMemsetAsync(level, 0, a.mg.nb * 3 * b * b * sizeof(double)));
-            pressure_band<<<blocks(a.mg.nb * b), width>>>(a);
-            for (int n = a.mg.nb; n; n >>= 1) {
-                invert_f<<<(n + 1) / 2, b * b>>>(level, b, a.out);
-                if (n > 1)
-                    schur<<<n / 2, b * b>>>(level, n, b);
-                level += 3 * b * b * n;
-            }
-        }
-        if (s->cache) {
-            cached_system<<<1, blocks(a.n) * width, s->cache>>>(a, s->nnz, limit, tol);
-        } else if (s->ctas > 1) {
-            void *args[] = {&a, &limit, &tol};
-            check(cudaLaunchCooperativeKernel((void *)large_system, s->ctas, width, args));
-        } else
-            small_system<<<1, width>>>(a, limit, tol);
+        solve_linear(s, limit, tol);
         correct<<<blocks(a.n), width>>>(a, damping, increase);
     });
 }

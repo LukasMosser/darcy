@@ -1,4 +1,4 @@
-//! Fully implicit FIELD black oil and METRIC corner-point initialization.
+//! Fully implicit FIELD black oil and METRIC corner-point history simulation.
 mod amg;
 pub mod corner;
 pub mod deck;

@@ -1,7 +1,7 @@
 //! Synthetic columns with constant phase densities for hand-computable gradients.
 use super::*;
 
-fn layers() -> Input {
+pub(in crate::corner) fn layers() -> Input {
     let mut data = Input {
         dims: [1, 1, 4],
         ..Default::default()

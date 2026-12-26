@@ -139,7 +139,7 @@ fn phase(name: &str) -> &str {
 }
 
 // Gregorian serial day. Only differences appear in the simulation schedule.
-fn calendar_day(row: &[&str]) -> Parse<f64> {
+pub(crate) fn calendar_day(row: &[&str]) -> Parse<f64> {
     require(
         row.len() <= 4,
         "expected day, month, year and optional time",

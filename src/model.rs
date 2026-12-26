@@ -63,6 +63,166 @@ pub(crate) struct Face {
     pub ji: usize,
     pub trans: f64,
     pub gravity: f64,
+    pub threshold: f64,
+}
+
+/// Conservative two-point flux and both sides of its block Jacobian.
+pub(crate) fn fluxes(faces: &[Face], props: &[Props], sys: &mut System, wet: bool) {
+    for f in faces {
+        let (i, j) = (f.i, f.j);
+        let (a, b) = (&props[i], &props[j]);
+        let mut q = V::default();
+        let mut left = Block::default();
+        let mut right = Block::default();
+        for k in 0..3 {
+            let u = a.pressure[k] - a.rho[k] * f.gravity;
+            let v = b.pressure[k] + b.rho[k] * f.gravity;
+            let mut dp = u.0 - v.0;
+            // THPRES is a dead band on each phase potential. In the
+            // blocked region its derivative vanishes as well as its flux.
+            if f.threshold > 0. {
+                if dp.abs() <= f.threshold {
+                    continue;
+                }
+                dp -= f.threshold.copysign(dp);
+            }
+            let up = if dp >= 0. { a } else { b };
+            let m = up.mob[k] * f.trans;
+            let flux = m * dp;
+            let mut dl = u.1 * m.0;
+            let mut dr = v.1 * (-m.0);
+            if dp >= 0. {
+                dl = dl + flux.1;
+            } else {
+                dr = dr + flux.1;
+            }
+            q.0[k] += flux.0;
+            left.0[k] = left.0[k] + dl;
+            right.0[k] = right.0[k] + dr;
+            if k == 0 {
+                let rs = up.rs;
+                q.0[2] = flux.0 * rs.0;
+                left.0[2] = dl * rs.0;
+                right.0[2] = dr * rs.0;
+                if dp >= 0. {
+                    left.0[2] = left.0[2] + rs.1 * flux.0;
+                } else {
+                    right.0[2] = right.0[2] + rs.1 * flux.0;
+                }
+            } else if k == 2 && wet {
+                let rv = up.rv;
+                q.0[0] += flux.0 * rv.0;
+                left.0[0] = left.0[0] + dl * rv.0;
+                right.0[0] = right.0[0] + dr * rv.0;
+                if dp >= 0. {
+                    left.0[0] = left.0[0] + rv.1 * flux.0;
+                } else {
+                    right.0[0] = right.0[0] + rv.1 * flux.0;
+                }
+            }
+        }
+        sys.rhs[i] = sys.rhs[i] + q;
+        sys.rhs[j] = sys.rhs[j] - q;
+        sys.a[sys.diag[i]] += left;
+        sys.a[f.ij] += right;
+        sys.a[f.ji] -= left;
+        sys.a[sys.diag[j]] -= right;
+    }
+}
+
+pub(crate) fn normalize(
+    sys: &mut System,
+    props: &[Props],
+    pv: &[f64],
+    volume: f64,
+    dt: f64,
+    wet: bool,
+) -> (f64, f64) {
+    // Convert residuals to reservoir volumes. Keep an independent global
+    // balance on untransformed component residuals to catch cancellation.
+    let mut sum = V::default();
+    let mut scale = V::default();
+    let mut cnv: f64 = 0.;
+    for (i, v) in props.iter().enumerate() {
+        let mut inv = v.b.map(|b| 1. / b.0);
+        let r = &mut sys.rhs[i];
+        if !r.0.iter().all(|x| x.is_finite()) || inv.iter().any(|&x| x <= 0. || !x.is_finite()) {
+            return (f64::INFINITY, f64::INFINITY);
+        }
+        sum = sum + *r;
+        scale = scale + V(inv) * pv[i];
+        let gas = r.0[2];
+        r.0[2] -= r.0[0] * v.rs.0;
+        if wet {
+            let det = 1. - v.rs.0 * v.rv.0;
+            if det <= 0. {
+                return (f64::INFINITY, f64::INFINITY);
+            }
+            inv[0] /= det;
+            inv[2] /= det;
+            r.0[0] -= gas * v.rv.0;
+        }
+        for (a, &b) in r.0.iter_mut().zip(&inv) {
+            *a *= b;
+        }
+        cnv = cnv.max(r.norm() * dt / pv[i]);
+        for b in &mut sys.a[sys.row[i]..sys.row[i + 1]] {
+            let gas = b.0[2];
+            b.0[2] = gas - b.0[0] * v.rs.0;
+            if wet {
+                b.0[0] = b.0[0] - gas * v.rv.0;
+            }
+            for (row, &f) in b.0.iter_mut().zip(&inv) {
+                *row = *row * f;
+            }
+        }
+    }
+    let mb = V(std::array::from_fn(|k| sum.0[k] * scale.0[k])).norm() * dt / (volume * volume);
+    (cnv, mb)
+}
+
+pub(crate) fn update_cell(
+    s: &mut State,
+    x: V,
+    damping: f64,
+    live: bool,
+    wet: bool,
+    saturation_limits: impl FnOnce(State) -> (f64, f64),
+) {
+    let [dp, dw, dx] = x.0;
+    let size = dw.abs().max(if s.phase == Hydrocarbon::Both {
+        dx.abs().max((dw + dx).abs())
+    } else {
+        0.
+    });
+    let factor = damping
+        .min(0.2 / size)
+        .min(if dp > 0. { 0.5 * s.p / dp } else { 1. });
+    s.p -= factor * dp;
+    s.sw = (s.sw - factor * dw).clamp(0., 1.);
+    s.x -= factor * dx;
+    let (max_rs, max_rv) = saturation_limits(*s);
+    match s.phase {
+        Hydrocarbon::Both if s.x < 0. && live => {
+            s.phase = Hydrocarbon::Oil;
+            s.x = max_rs;
+        }
+        Hydrocarbon::Both if wet && s.x > 1. - s.sw => {
+            s.phase = Hydrocarbon::Gas;
+            s.x = max_rv;
+        }
+        Hydrocarbon::Both => s.x = s.x.clamp(0., 1. - s.sw),
+        Hydrocarbon::Oil if s.x > max_rs + 1e-10 => {
+            s.phase = Hydrocarbon::Both;
+            s.x = 0.;
+        }
+        Hydrocarbon::Oil => s.x = s.x.clamp(0., max_rs),
+        Hydrocarbon::Gas if s.x > max_rv + 1e-10 => {
+            s.phase = Hydrocarbon::Both;
+            s.x = 1. - s.sw;
+        }
+        Hydrocarbon::Gas => s.x = s.x.clamp(0., max_rv),
+    }
 }
 
 struct Model<'a> {
@@ -139,6 +299,7 @@ impl Grid {
                 ij: 0,
                 ji: 0,
                 trans,
+                threshold: 0.,
                 gravity: (depth(g) - depth(h)) / 288.,
             });
         };
@@ -277,143 +438,28 @@ impl<'a> Model<'a> {
             sys.rhs[i] = (V(v.mass.map(|m| m.0)) - self.initial[i]) * a;
             sys.a[sys.diag[i]] = Block(v.mass.map(|m| m.1 * a));
         }
-        for f in &self.faces {
-            let (i, j) = (f.i, f.j);
-            let (a, b) = (&self.props[i], &self.props[j]);
-            let mut q = V::default();
-            let mut left = Block::default();
-            let mut right = Block::default();
-            for k in 0..3 {
-                let u = a.pressure[k] - a.rho[k] * f.gravity;
-                let v = b.pressure[k] + b.rho[k] * f.gravity;
-                let dp = u.0 - v.0;
-                let up = if dp >= 0. { a } else { b };
-                let m = up.mob[k] * f.trans;
-                let flux = m * dp;
-                let mut dl = u.1 * m.0;
-                let mut dr = v.1 * (-m.0);
-                if dp >= 0. {
-                    dl = dl + flux.1;
-                } else {
-                    dr = dr + flux.1;
-                }
-                q.0[k] += flux.0;
-                left.0[k] = left.0[k] + dl;
-                right.0[k] = right.0[k] + dr;
-                if k == 0 {
-                    let rs = up.rs;
-                    q.0[2] = flux.0 * rs.0;
-                    left.0[2] = dl * rs.0;
-                    right.0[2] = dr * rs.0;
-                    if dp >= 0. {
-                        left.0[2] = left.0[2] + rs.1 * flux.0;
-                    } else {
-                        right.0[2] = right.0[2] + rs.1 * flux.0;
-                    }
-                } else if k == 2 && self.fluid.wet() {
-                    let rv = up.rv;
-                    q.0[0] += flux.0 * rv.0;
-                    left.0[0] = left.0[0] + dl * rv.0;
-                    right.0[0] = right.0[0] + dr * rv.0;
-                    if dp >= 0. {
-                        left.0[0] = left.0[0] + rv.1 * flux.0;
-                    } else {
-                        right.0[0] = right.0[0] + rv.1 * flux.0;
-                    }
-                }
-            }
-            sys.rhs[i] = sys.rhs[i] + q;
-            sys.rhs[j] = sys.rhs[j] - q;
-            sys.a[sys.diag[i]] += left;
-            sys.a[f.ij] += right;
-            sys.a[f.ji] -= left;
-            sys.a[sys.diag[j]] -= right;
-        }
+        fluxes(&self.faces, &self.props, sys, self.fluid.wet());
         for w in &mut self.wells {
             w.assemble(&self.props, sys);
         }
-        // Convert residuals to reservoir volumes. Keep an independent global
-        // balance on untransformed component residuals to catch cancellation.
-        let mut sum = V::default();
-        let mut scale = V::default();
-        let mut cnv: f64 = 0.;
-        for (i, v) in self.props.iter().enumerate() {
-            let mut inv = v.b.map(|b| 1. / b.0);
-            let r = &mut sys.rhs[i];
-            if !r.0.iter().all(|x| x.is_finite()) || inv.iter().any(|&x| x <= 0. || !x.is_finite())
-            {
-                return (f64::INFINITY, f64::INFINITY);
-            }
-            sum = sum + *r;
-            scale = scale + V(inv) * self.pv[i];
-            let gas = r.0[2];
-            r.0[2] -= r.0[0] * v.rs.0;
-            if self.fluid.wet() {
-                let det = 1. - v.rs.0 * v.rv.0;
-                if det <= 0. {
-                    return (f64::INFINITY, f64::INFINITY);
-                }
-                inv[0] /= det;
-                inv[2] /= det;
-                r.0[0] -= gas * v.rv.0;
-            }
-            for (a, &b) in r.0.iter_mut().zip(&inv) {
-                *a *= b;
-            }
-            cnv = cnv.max(r.norm() * dt / self.pv[i]);
-            for b in &mut sys.a[sys.row[i]..sys.row[i + 1]] {
-                let gas = b.0[2];
-                b.0[2] = gas - b.0[0] * v.rs.0;
-                if self.fluid.wet() {
-                    b.0[0] = b.0[0] - gas * v.rv.0;
-                }
-                for (row, &f) in b.0.iter_mut().zip(&inv) {
-                    *row = *row * f;
-                }
-            }
-        }
-        let mb = V(std::array::from_fn(|k| sum.0[k] * scale.0[k])).norm() * dt
-            / (self.volume * self.volume);
-        (cnv, mb)
+        normalize(
+            sys,
+            &self.props,
+            &self.pv,
+            self.volume,
+            dt,
+            self.fluid.wet(),
+        )
     }
 
     fn update(&mut self, damping: f64, dt: f64) {
         for ((s, x), &limit) in self.state.iter_mut().zip(&self.sys.x).zip(&self.limit) {
-            let [dp, dw, dx] = x.0;
-            let size = dw.abs().max(if s.phase == Hydrocarbon::Both {
-                dx.abs().max((dw + dx).abs())
-            } else {
-                0.
+            update_cell(s, *x, damping, self.fluid.live(), self.fluid.wet(), |s| {
+                (
+                    self.fluid.sat_rs(c(s.p)).0.min(limit + dt * self.d.drsdt),
+                    self.fluid.sat_rv(c(s.p)).0,
+                )
             });
-            let factor = damping
-                .min(0.2 / size)
-                .min(if dp > 0. { 0.5 * s.p / dp } else { 1. });
-            s.p -= factor * dp;
-            s.sw = (s.sw - factor * dw).clamp(0., 1.);
-            s.x -= factor * dx;
-            let max_rs = self.fluid.sat_rs(c(s.p)).0.min(limit + dt * self.d.drsdt);
-            let max_rv = self.fluid.sat_rv(c(s.p)).0;
-            match s.phase {
-                Hydrocarbon::Both if s.x < 0. && self.fluid.live() => {
-                    s.phase = Hydrocarbon::Oil;
-                    s.x = max_rs;
-                }
-                Hydrocarbon::Both if self.fluid.wet() && s.x > 1. - s.sw => {
-                    s.phase = Hydrocarbon::Gas;
-                    s.x = max_rv;
-                }
-                Hydrocarbon::Both => s.x = s.x.clamp(0., 1. - s.sw),
-                Hydrocarbon::Oil if s.x > max_rs + 1e-10 => {
-                    s.phase = Hydrocarbon::Both;
-                    s.x = 0.;
-                }
-                Hydrocarbon::Oil => s.x = s.x.clamp(0., max_rs),
-                Hydrocarbon::Gas if s.x > max_rv + 1e-10 => {
-                    s.phase = Hydrocarbon::Both;
-                    s.x = 1. - s.sw;
-                }
-                Hydrocarbon::Gas => s.x = s.x.clamp(0., max_rv),
-            }
         }
     }
 

@@ -4,7 +4,7 @@
 use super::{Cell, Grid, Input};
 use crate::fluid::{c, Fluid};
 mod pressure;
-mod tables;
+pub(super) mod tables;
 use pressure::Profile;
 use tables::{sample, Tables};
 
@@ -31,21 +31,12 @@ pub struct State {
     pub dissolved_gas: f64,
 }
 
-// Flow 2024.10 evaluates the two neighboring undersaturated PVTO
-// branches at the same absolute pressure. Saturated oil follows the
-// bubble-point curve. Keep this choice local to metric equilibration.
+// Saturated oil follows the bubble-point curve.
 fn inverse_oil(f: &Fluid, p: f64, rs: f64) -> f64 {
     if rs >= f.sat_rs(c(p)).0 {
         return f.oil_pvt(c(p), c(rs))[0].0;
     }
-    let i = f
-        .oil
-        .partition_point(|b| b.rs < rs)
-        .clamp(1, f.oil.len() - 1);
-    let (lo, hi) = (f.oil[i - 1].rs, f.oil[i].rs);
-    let a = f.oil_pvt(c(p), c(lo))[0].0;
-    let b = f.oil_pvt(c(p), c(hi))[0].0;
-    a + (rs - lo) / (hi - lo) * (b - a)
+    super::properties::undersaturated_oil(f, c(p), c(rs))[0].0
 }
 
 struct Column<'a> {
@@ -315,4 +306,4 @@ pub fn initialize(input: &Input, grid: &Grid) -> Result<Vec<State>, String> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

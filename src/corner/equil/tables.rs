@@ -89,9 +89,10 @@ fn curves(input: &Input, name: &str, width: usize) -> Result<Vec<Rows>, String> 
         .collect()
 }
 
-pub(super) struct Tables {
+pub(in crate::corner) struct Tables {
     pub pvt: Vec<Fluid>,
     pub swof: Vec<Rows>,
+    pub sgof: Vec<Rows>,
     pub equil: Rows,
     pub rsvd: Vec<Rows>,
 }
@@ -161,6 +162,7 @@ impl Tables {
         Ok(Self {
             pvt,
             swof,
+            sgof,
             equil,
             rsvd,
         })

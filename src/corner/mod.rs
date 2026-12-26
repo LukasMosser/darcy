@@ -1,10 +1,13 @@
-//! Metric corner-point grid and day-zero black-oil state.
+//! Metric corner-point grid and black-oil history simulation.
 //! Logical indices are zero-based with I fastest. Geometry is in metres.
 
 pub mod connections;
 pub mod equil;
 mod geometry;
+pub mod history;
 mod input;
+pub(crate) mod properties;
+mod wells;
 
 pub use geometry::{Cell, Grid};
 pub use input::Input;

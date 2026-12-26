@@ -114,7 +114,7 @@ fn bracket<T>(a: &[T], x: f64, key: impl Fn(&T) -> f64) -> usize {
 }
 
 impl<const N: usize> Table<N> {
-    fn eval(&self, x: D, clamp: bool) -> [D; N] {
+    pub(crate) fn eval(&self, x: D, clamp: bool) -> [D; N] {
         let v = &self.0;
         if clamp {
             if x.0 < v[0].0 {
