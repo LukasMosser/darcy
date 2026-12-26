@@ -1,8 +1,8 @@
 # Darcy
 
-A fully implicit, single-threaded black-oil simulator in Rust. Darcy models oil, water and gas, including gas dissolving into oil and oil condensing from wet gas. The simulator has no third-party dependencies.
+A fully implicit black-oil simulator in Rust. Darcy models oil, water and gas, including gas dissolving into oil and oil condensing from wet gas. The default build uses only the Rust standard library. Large pressure systems can use multithreaded algebraic multigrid. An optional CUDA backend accelerates a subset of waterflood models.
 
-Darcy runs 11 unmodified decks from [OPM/opm-tests](https://github.com/OPM/opm-tests/tree/9707edc3cc965f107bd00234b61dd8f4b180f586) covering SPE1, SPE3, SPE9 and SPE10 model 1. It supports a [documented subset of OPM Flow keywords](docs/keywords.md) for single-region Cartesian FIELD models. It is experimental. Important gaps include corner-point grids, multiple fluid regions, group controls, crossflow, aquifers, solvents, restart files, SPE5 and SPE10 model 2.
+The general CPU solver runs 11 unmodified decks from [OPM/opm-tests](https://github.com/OPM/opm-tests/tree/9707edc3cc965f107bd00234b61dd8f4b180f586) covering SPE1, SPE3, SPE9 and SPE10 model 1. The CUDA solver also runs the full [SPE10 model 2 benchmark](results/spe10/README.md). Darcy supports a [documented subset of OPM Flow keywords](docs/keywords.md) for single-region Cartesian FIELD models. It is experimental. Important gaps include corner-point grids, multiple fluid regions, group controls, crossflow, aquifers, solvents, restart files and SPE5.
 
 ## Run a case
 
@@ -36,7 +36,23 @@ Input decks can open local files through `INCLUDE`. Use trusted inputs. CSV goes
 | `--linear-tol X` | Set the relative linear residual tolerance, default 0.01 |
 | `--verbose` | Print convergence and accepted step diagnostics |
 
-## Measured performance
+## SPE10 model 2 on NVIDIA GPUs
+
+The 60 × 220 × 85 benchmark has 1,094,421 active cells. The full 2,000-day schedule took a median **24.60 seconds on B200** and **35.56 seconds on H100**. Final oil production differed by 0.0094% from 16-rank OPM Flow with a five-day timestep cap. Gas saturation stays zero in this deck. The `darcy-cuda` binary solves the two mobile phases with a coupled Newton method, GPU pressure multigrid and cuBLAS. It checks the supported physics and controls before running. Keep using `darcy` for gas flow and dissolved gas.
+
+With an NVIDIA GPU and CUDA Toolkit 12.8 on Linux, run
+
+```sh
+python3 bench/spe10/fetch.py
+cargo build --locked --release --features cuda --bin darcy-cuda
+target/release/darcy-cuda .data/spe10/SPE10-MOD02-01.DATA > model2.csv
+```
+
+Set `CUDA_HOME` for a nonstandard toolkit path. `CUDA_ARCH` defaults to `native`. Use `sm_90` for cross-compilation to H100. An optional end day and `--verbose` follow the deck name. See the [full timings and accuracy comparison](results/spe10/README.md) and [CUDA method](docs/cuda.md).
+
+For the general CPU solver, set `DARCY_AMG_THREADS=4` to enable a threaded algebraic multigrid pressure stage when the block half-bandwidth exceeds 48. [The CPU pressure benchmark](results/spe10/amg.md) includes the serial and four-thread measurements.
+
+## General CPU solver performance
 
 All 11 cases completed, totaling 1,776 report dates per simulator. Selected median elapsed times in seconds follow. Use the two Darcy columns to compare on the same hardware.
 
