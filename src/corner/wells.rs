@@ -48,6 +48,7 @@ pub struct Well {
     limit: f64,
     bhp_limited: bool,
     datum: Option<f64>,
+    recompleted: bool,
     shut: bool,
     control: Control,
     observed: [f64; 3],
@@ -147,16 +148,24 @@ impl Well {
         self.equation() == Control::Stopped
     }
 
-    /// Carry the column across compatible rate changes only. A gas or
-    /// water injector can stop and restart without changing control type.
-    /// The stopped well's internal crossflow is not the injection stream.
+    /// A zero-target injector retains its pressure column. Never use a
+    /// stopped well's internal crossflow to seed a restart.
     pub fn inherit(&mut self, old: &Self) {
-        if self.name != old.name
-            || self.control != old.control
-            || self.stopped() != old.stopped()
-            || self.datum != old.datum
-            || !self.cells().eq(old.cells())
-        {
+        if self.name != old.name || self.control != old.control || self.datum != old.datum {
+            return;
+        }
+        let same_path = self.cells().eq(old.cells());
+        if self.injector() && self.stopped() {
+            self.bhp = old.bhp;
+            self.recompleted = !same_path;
+            if same_path {
+                for (p, previous) in self.perf.iter_mut().zip(&old.perf) {
+                    p.head = previous.head;
+                }
+            }
+            return;
+        }
+        if !same_path || self.stopped() != old.stopped() {
             return;
         }
         self.bhp = old.bhp;
@@ -189,6 +198,8 @@ impl Well {
 
     fn heads(&mut self, props: &[Props], f: &Fluid) {
         let mut flow = V::default();
+        let cell_pressures = self.recompleted || self.bhp == 0.;
+        self.recompleted = false;
         for j in (0..self.perf.len()).rev() {
             let perf = &self.perf[j];
             let (z, h) = if j == 0 {
@@ -197,16 +208,37 @@ impl Well {
                 (self.perf[j - 1].depth, self.perf[j - 1].head)
             };
             flow = flow + V(perf.q);
-            let rho = if self.stopped() {
-                local_density(&props[perf.cell])
-            } else if self.injector() && flow.norm() < 1e-12 {
-                let p = props[perf.cell].pressure[0];
+            let rho = if self.injector() && (self.stopped() || flow.norm() < 1e-12) {
+                let mut p = props[perf.cell].pressure[0];
+                if self.stopped() {
+                    // The stagnant injection column retains its specified
+                    // phase. Flash at the last accepted segment midpoint.
+                    // A changed path has no consistent flowing pressures,
+                    // so initialize every connection from its own cell.
+                    let below = if cell_pressures {
+                        p.0
+                    } else {
+                        self.bhp + perf.head
+                    };
+                    let above = if j == 0 {
+                        if self.bhp > 0. {
+                            self.bhp
+                        } else {
+                            below
+                        }
+                    } else if cell_pressures {
+                        props[self.perf[j - 1].cell].pressure[0].0
+                    } else {
+                        self.bhp + h
+                    };
+                    p = c((above + below) * 0.5);
+                }
                 if self.water_injector() {
                     f.rho[1] * f.water_pvt(p)[0].0
                 } else {
                     f.rho[2] * f.gas_pvt(p, c(0.))[0].0
                 }
-            } else if flow.norm() < 1e-12 {
+            } else if self.stopped() || flow.norm() < 1e-12 {
                 local_density(&props[perf.cell])
             } else {
                 let p = c(self.bhp + (h + perf.head) * 0.5);

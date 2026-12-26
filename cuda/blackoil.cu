@@ -156,6 +156,13 @@ __global__ void heads(System a) {
         a.comp[j].head = (h += a.comp[j].head);
 }
 
+// Match Face::metric_drop in Rust. Form the pressure difference before
+// correcting for gravity so rounding errors scale with the small head.
+__device__ inline double metric_drop(const Props &a, const Props &b, int phase, double g) {
+    return (a.pressure[phase].v - b.pressure[phase].v) -
+           __dmul_rn(a.rho[phase].v + b.rho[phase].v, g);
+}
+
 // Evaluate each row independently. Gravity changes sign in the reverse row.
 // The upwind composition contributes to both the phase and transported mass.
 __global__ void assemble(System a, double dt, const double *threshold = nullptr) {
@@ -180,7 +187,7 @@ __global__ void assemble(System a, double dt, const double *threshold = nullptr)
             for (int k = 0; k < 3; k++) {
                 D l = u.pressure[k] - u.rho[k] * g;
                 D r = z.pressure[k] + z.rho[k] * g;
-                double dp = l.v - r.v;
+                double dp = threshold ? metric_drop(u, z, k, g) : l.v - r.v;
                 if (threshold && threshold[e] > 0.) {
                     if (fabs(dp) <= threshold[e])
                         continue;

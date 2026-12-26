@@ -11,7 +11,7 @@ use std::{
 
 const USAGE: &str = concat!(
     "darcy-history DECK.DATA [--intervals N] [--gpu | --gpu-host-wells | --gpu-host-tracer | --gpu-assembly | --gpu-linear | --verify-assembly] ",
-    "[--max-dt DAYS] [--endpoints FILE | --legacy-steps | --newton-only | --tracer-max-dt DAYS] [--cells FILE] [--snapshots DIR] [--verbose] ",
+    "[--max-dt DAYS] [--endpoints FILE | --legacy-steps | --newton-only | --field-tracer] [--tracer-max-dt DAYS] [--cells FILE] [--snapshots DIR] [--verbose] ",
     "[--cnv FLOAT] [--balance FLOAT] [--linear-tolerance FLOAT]"
 );
 
@@ -200,6 +200,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             "--legacy-steps" => run.legacy_steps = true,
             "--newton-only" => run.newton_only = true,
+            "--field-tracer" => run.field_tracer = true,
             "--tracer-max-dt" => tracer_cap = Some(args.next().ok_or(USAGE)?.parse()?),
             "--verbose" => opt.verbose = true,
             "--cells" => cells = Some(args.next().ok_or(USAGE)?),

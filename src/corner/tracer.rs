@@ -56,7 +56,7 @@ impl Water {
 // barrier and near-hydrostatic upwind convention. Positive is i to j.
 fn water_flux(f: &Face, props: &[Water]) -> f64 {
     let (a, b) = (&props[f.i], &props[f.j]);
-    let mut dp = (a.pressure - a.density * f.gravity) - (b.pressure + b.density * f.gravity);
+    let mut dp = f.metric_drop(a.pressure, b.pressure, a.density, b.density);
     if dp.abs() <= f.threshold {
         return 0.;
     }
@@ -329,6 +329,20 @@ mod tests {
         v.mob[1] = c(mob);
         v.mass[1] = c(0.5);
         v
+    }
+
+    #[test]
+    fn metric_drop_resolves_nearly_balanced_gas_heads() {
+        let mut f = face();
+        f.gravity = 0.0004;
+        let pa = 270.16;
+        let pb = 270.;
+        let dp = f.metric_drop(pa, pb, 199., 201.);
+        // The two large heads round to the same value with the old order.
+        assert_eq!(dp, (pa - pb) - 0.16);
+        assert!(dp > 0. && dp < 1e-13);
+        f.gravity = -f.gravity;
+        assert_eq!(f.metric_drop(pb, pa, 201., 199.), -dp);
     }
 
     #[test]

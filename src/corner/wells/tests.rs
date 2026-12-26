@@ -148,8 +148,9 @@ fn injector_restarts_with_a_fresh_column_after_zero_target() {
         let mut paused = well(phase);
         paused.inherit(&start);
         assert!(paused.injector() && paused.stopped());
-        assert_eq!(paused.bhp, 0.);
-        assert_eq!(paused.perf[1].head, 0.);
+        assert_eq!(paused.bhp, 70.);
+        assert_eq!(paused.perf[1].head, 1.);
+        assert!(paused.perf.iter().all(|p| p.q == [0.; 3]));
 
         // A stopped well can exchange water internally even though
         // the net surface flow is zero. Never treat that flow as feed.
@@ -168,6 +169,58 @@ fn injector_restarts_with_a_fresh_column_after_zero_target() {
         assert_eq!(resumed.bhp, 70.);
         assert_eq!(resumed.perf[1].q[1], -5.);
         assert_eq!(resumed.target, 20.);
+    }
+}
+
+#[test]
+fn zero_target_gas_column_uses_accepted_pressures_until_recompletion() {
+    let mut r = column();
+    // Linear 1/Bg and unit surface gas density give rho = 90 + p.
+    for k in [2, 5] {
+        r.input.keywords.get_mut("PVTG").unwrap()[1][k] = "0.005".into();
+    }
+    let tables = Tables::read(&r.input).unwrap();
+    let f = &tables.pvt[0];
+    let props = [50., 55., 60.].map(|p| {
+        let mut v = Props::default();
+        v.pressure[0] = c(p);
+        v
+    });
+    let mut old = well(Control::GasRate);
+    old.datum = Some(85.);
+    old.target = 100.;
+    old.bhp = 70.;
+    old.perf[0].head = 2.;
+    old.perf[1].head = 5.;
+    let mut stopped = well(Control::GasRate);
+    stopped.datum = old.datum;
+    let mut extended = stopped.clone();
+    extended.perf.push(Perf {
+        cell: 2,
+        depth: 115.,
+        ..Default::default()
+    });
+
+    // Same path: use accepted pressures at datum and connections.
+    // Changed path: retain only the datum pressure, including where
+    // a new connection was added to an otherwise identical column.
+    for (mut w, densities) in [
+        (stopped, &[161., 163.5][..]),
+        (extended, &[150., 142.5, 147.5][..]),
+    ] {
+        w.inherit(&old);
+        w.prepare(&props, f, 50., 0., 0.);
+        let mut head = 0.;
+        for (perf, density) in w.perf.iter().zip(densities) {
+            head += 10. * 9.80665e-5 * density;
+            assert!((perf.head - head).abs() < 1e-12);
+        }
+        // A further shut-in step uses the newly accepted well column.
+        let previous = w.perf[0].head;
+        w.bhp = 80.;
+        w.prepare(&props, f, 50., 0., 0.);
+        let expected = 10. * 9.80665e-5 * (170. + previous * 0.5);
+        assert!((w.perf[0].head - expected).abs() < 1e-12);
     }
 }
 
@@ -366,6 +419,67 @@ fn norne_workovers() {
     );
     assert_eq!(schedule[33].days, 439.);
     assert_eq!(c1(33).sea_concentration(), 1.);
+}
+
+#[test]
+#[ignore = "run python3 bench/norne/fetch.py first"]
+fn norne_gas_water_cycles() {
+    let path = ".data/norne/NORNE_ATW2013.DATA";
+    let r = Reservoir::read(path).unwrap();
+    let schedule = read_schedule(path, &r, 40).unwrap();
+    let well_at = |day: u32, name: &str| {
+        schedule
+            .iter()
+            .find(|s| s.days == day as f64)
+            .unwrap()
+            .wells
+            .iter()
+            .find(|w| w.name == name)
+    };
+    let before = well_at(414, "C-4H").unwrap();
+    let stop = well_at(421, "C-4H").unwrap();
+    assert_eq!(stop.datum, before.datum);
+    assert!(stop.injector() && stop.stopped());
+    assert_eq!(
+        stop.perf.iter().map(|p| p.wi).collect::<Vec<_>>(),
+        [32.828, 3.567, 63.434, 21.727, 106.389]
+    );
+    assert_eq!(well_at(424, "C-4H").unwrap().target, 2901544.479);
+    // The prior SEA setting survives C-1H's temporary gas service.
+    let c1 = well_at(439, "C-1H").unwrap();
+    assert!(c1.water_injector());
+    assert_eq!(c1.sea_concentration(), 1.);
+    assert_eq!(c1.target, 7389.18);
+    assert_eq!(well_at(441, "C-1H").unwrap().sea_concentration(), 0.);
+    assert!(well_at(441, "C-2H").is_none());
+    let c2 = well_at(452, "C-2H").unwrap();
+    assert_eq!(c2.datum, Some(c2.perf[0].depth));
+    assert_eq!(c2.limit, 600.);
+    assert_eq!(
+        c2.perf.iter().map(|p| p.wi).collect::<Vec<_>>(),
+        [21.685, 13.821, 37.344]
+    );
+    for (day, water, other) in [
+        (452, 3301.100, 0.),
+        (475, 6975.617, 0.),
+        (480, 6197.360, 9255.840),
+        (484, 5403.300, 8434.375),
+        (502, 6061.889, 0.),
+    ] {
+        let c2 = well_at(day, "C-2H").unwrap();
+        let c4 = well_at(day, "C-4H").unwrap();
+        assert_eq!(c2.target, water);
+        assert_eq!(c2.sea_concentration(), 1.);
+        assert_eq!(c4.water_injector(), other > 0.);
+        if other > 0. {
+            assert_eq!(c4.target, other);
+            assert_eq!(c4.sea_concentration(), 1.);
+        } else {
+            assert!(c4.control == Control::GasRate);
+            assert_eq!(c4.sea_concentration(), 0.);
+        }
+        assert_eq!(well_at(day, "D-2H").unwrap().stopped(), day == 480);
+    }
 }
 
 #[test]

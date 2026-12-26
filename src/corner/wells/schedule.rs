@@ -1,6 +1,7 @@
 use super::{Control, Interval, Perf, Well};
 use crate::corner::{Grid, Reservoir};
 use crate::deck::{calendar_day, num, Input};
+use std::collections::HashMap;
 use std::path::Path;
 
 fn field<'a>(r: &[&'a str], n: usize, default: &'a str) -> &'a str {
@@ -322,14 +323,21 @@ impl Interval {
                 result.shut_wells.push(w.name.clone());
                 return false;
             }
-            // On a vertical track, later workovers can add a shallower
-            // interval (E-3H). Traverse these completions from top to bottom
-            // for hydrostatics while preserving parser completion numbers.
+            // Workovers can add a shallower interval to a vertical leg
+            // before a lateral step (C-4H). Traverse columns in order of
+            // first appearance and each leg from top to bottom. Only sort
+            // the snapshot, so WELOPEN still sees the original ordinals.
             let column = |p: &Perf| grid.cells[p.cell].global % plane;
-            if w.perf.iter().all(|p| column(p) == column(&w.perf[0])) {
-                w.perf.sort_by(|a, b| a.depth.total_cmp(&b.depth));
+            let mut first = HashMap::with_capacity(w.perf.len());
+            for (i, p) in w.perf.iter().enumerate() {
+                first.entry(column(p)).or_insert(i);
             }
             w.perf.retain(|p| !p.shut);
+            w.perf.sort_by(|a, b| {
+                first[&column(a)]
+                    .cmp(&first[&column(b)])
+                    .then_with(|| a.depth.total_cmp(&b.depth))
+            });
             true
         });
         Ok(result)

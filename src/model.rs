@@ -66,6 +66,14 @@ pub(crate) struct Face {
     pub threshold: f64,
 }
 
+impl Face {
+    /// Take the small difference first. Rounding each hydrostatic head at
+    /// reservoir pressure loses precision on highly conductive gas faces.
+    pub(crate) fn metric_drop(&self, pa: f64, pb: f64, rho_a: f64, rho_b: f64) -> f64 {
+        (pa - pb) - (rho_a + rho_b) * self.gravity
+    }
+}
+
 /// Conservative two-point flux and both sides of its block Jacobian.
 pub(crate) fn fluxes<const METRIC: bool>(
     faces: &[Face],
@@ -82,7 +90,11 @@ pub(crate) fn fluxes<const METRIC: bool>(
         for k in 0..3 {
             let u = a.pressure[k] - a.rho[k] * f.gravity;
             let v = b.pressure[k] + b.rho[k] * f.gravity;
-            let mut dp = u.0 - v.0;
+            let mut dp = if METRIC {
+                f.metric_drop(a.pressure[k].0, b.pressure[k].0, a.rho[k].0, b.rho[k].0)
+            } else {
+                u.0 - v.0
+            };
             // THPRES is a dead band on each phase potential. In the
             // blocked region its derivative vanishes as well as its flux.
             if f.threshold > 0. {

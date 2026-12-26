@@ -90,6 +90,9 @@ END",
     run.legacy_steps = true;
     assert!(simulate(&path, &opt, &run).is_err());
     run.legacy_steps = false;
+    run.field_tracer = true;
+    assert!(simulate(&path, &opt, &run).is_err());
+    run.field_tracer = false;
     let extended = simulate(&path, &opt, &run).unwrap();
     assert_eq!(extended.snapshots.len(), 2);
     assert_eq!(extended.steps.len(), 6);
@@ -309,7 +312,10 @@ END",
     assert!(rows[1].injection[1] > 0. && rows[1].injection[1] < 10.);
     assert_eq!(rows[2].injection[1], 0.);
     assert_eq!(rows[2].sea.injected, rows[1].sea.injected);
+    let mut day = 0.;
     for s in &cpu.steps {
+        assert!(s.day - day <= 0.25 + 1e-12);
+        day = s.day;
         assert!((s.sea.injected - 0.25 * s.injected[1]).abs() < 1e-9);
         assert!(s.sea.balance_error < 1e-10);
         assert!(s.sea.max_concentration > 0. && s.sea.max_concentration <= 0.25);
@@ -415,6 +421,92 @@ END",
 }
 
 #[test]
+fn workover_and_two_water_injectors() {
+    let path = std::env::temp_dir().join(format!("two-injectors-{}.DATA", std::process::id()));
+    let deck = include_str!("corner.DATA")
+        .replace("METRIC", "METRIC\nSTART\n 6 NOV 1997 /")
+        .replace("PROPS", "PROPS\nSCALECRS\n YES /\nTRACER\n SEA WAT /\n/")
+        .replace("50 0 /", "50 0.001 /")
+        .replace(
+            "SCHEDULE\nEND",
+            "SCHEDULE
+WELSPECS
+ C FIELD 1 1 1* GAS /
+/
+COMPDAT
+ C 1 1 3 3 OPEN 1* 1 /
+ C 2 1 1 1 OPEN 1* 1 /
+/
+WCONINJE
+ C GAS OPEN RATE 1 1* 80 /
+/
+DATES
+ 7 NOV 1997 /
+/
+WELOPEN
+ C SHUT 0 0 0 2* /
+/
+WELSPECS
+ I FIELD 2 1 1* OIL /
+/
+COMPDAT
+ C 1 1 1 3 OPEN 1* 1.5 /
+ C 2 1 1 1 OPEN 1* 1 /
+ I 2 1 3 3 OPEN 1* 2 4* Y /
+/
+WCONINJE
+ C WATER OPEN RATE 0.1 1* 80 /
+ I WATER OPEN RATE 0.2 1* 80 /
+/
+WTRACER
+ C SEA 1 /
+ I SEA 0.25 /
+/
+DATES
+ 8 NOV 1997 /
+/
+WELOPEN
+ C SHUT 3* 1 1 /
+/
+WCONINJE
+ C GAS OPEN RATE 2 1* 80 /
+/
+DATES
+ 9 NOV 1997 /
+/
+END",
+        );
+    std::fs::write(&path, deck).unwrap();
+    let run = HistoryOptions {
+        intervals: 3,
+        ..Default::default()
+    };
+    let result = simulate(&path, &Options::default(), &run).unwrap();
+    std::fs::remove_file(path).unwrap();
+    let reports: Vec<_> = result.steps.iter().filter(|s| s.report).collect();
+    let [start, both, last] = reports[..] else {
+        panic!("expected three report dates");
+    };
+    assert_eq!(start.sea.injected, 0.);
+    assert!((both.injection[1] - 0.3).abs() < 1e-8);
+    assert!((both.sea.injection_rate - 0.15).abs() < 1e-8);
+    assert!((last.injection[1] - 0.2).abs() < 1e-8);
+    assert!((last.injection[2] - 2.).abs() < 1e-8);
+    assert!((last.sea.injection_rate - 0.05).abs() < 1e-8);
+    assert!((last.sea.injected - 0.2).abs() < 1e-8);
+    assert!(last.sea.balance_error < 1e-10);
+    // Ordinal 1 still identifies original layer 3 after the workover.
+    // The lateral connection remains last despite being shallower.
+    let cells: Vec<_> = result
+        .completions
+        .iter()
+        .filter(|p| p.well == "C")
+        .map(|p| p.ijk)
+        .collect();
+    assert_eq!(cells, [[1, 1, 1], [1, 1, 2], [2, 1, 1]]);
+}
+
+#[test]
 #[ignore = "run python3 bench/norne/fetch.py first"]
 fn norne_water_injection_gas_conversion_and_field_restart() {
     let run = HistoryOptions {
@@ -506,4 +598,57 @@ fn norne_water_injection_gas_conversion_and_field_restart() {
         .map(|c| c.ijk[2])
         .collect();
     assert_eq!(e3, [5, 7, 8, 9, 10, 11, 13]);
+}
+
+#[test]
+#[ignore = "run python3 bench/norne/fetch.py first"]
+fn norne_two_water_injectors_and_second_gas_conversion() {
+    let run = HistoryOptions {
+        intervals: 40,
+        newton_only: true,
+        ..Default::default()
+    };
+    let result = simulate(".data/norne/NORNE_ATW2013.DATA", &Options::default(), &run).unwrap();
+    let dates: Vec<_> = result
+        .steps
+        .iter()
+        .filter(|s| s.report && s.day > 360.)
+        .map(|s| s.day as u32)
+        .collect();
+    assert_eq!(
+        dates,
+        [390, 414, 421, 424, 439, 441, 452, 475, 480, 484, 502]
+    );
+    for step in result.steps.iter().filter(|s| s.day > 360.) {
+        let day = step.day;
+        assert!(step.shut_wells.is_empty());
+        let well = |name: &str| step.wells.iter().find(|w| w.name == name);
+        let c1 = well("C-1H").unwrap();
+        let c2 = well("C-2H");
+        let c4 = well("C-4H").unwrap();
+        let d2 = well("D-2H").unwrap();
+        assert_eq!(c1.water_injector, 424. < day && day <= 439.);
+        assert_eq!(c2.is_some(), day > 441.);
+        if let Some(c2) = c2 {
+            assert!(c2.water_injector && c2.rates[1] < 0.);
+            assert_eq!(c2.sea_concentration, 1.);
+        }
+        assert_eq!(c4.water_injector, 475. < day && day <= 484.);
+        assert_eq!(c4.rates == [0.; 3], 414. < day && day <= 421.);
+        assert_eq!(d2.rates == [0.; 3], 475. < day && day <= 480.);
+        assert!(c4.bhp > 0. && d2.bhp > 0.);
+        assert!((step.sea.injection_rate - step.injection[1]).abs() < 1e-6);
+        assert!(step.sea.balance_error < 1e-9);
+    }
+    let last = result.steps.last().unwrap();
+    assert!((last.sea.injected - 1_014_840.283).abs() < 1e-5);
+    assert!(result.stats.inventory_error.iter().all(|&v| v < 1e-6));
+    assert_eq!(result.completions.len(), 54);
+    let c2: Vec<_> = result
+        .completions
+        .iter()
+        .filter(|p| p.well == "C-2H")
+        .map(|p| p.ijk)
+        .collect();
+    assert_eq!(c2, [[24, 14, 19], [24, 14, 20], [24, 13, 20]]);
 }

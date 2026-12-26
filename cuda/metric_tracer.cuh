@@ -27,8 +27,7 @@ __global__ void tracer_cells(System a, const double *threshold, MetricTracer t) 
             continue;
         const int j = a.col[e];
         const Props &v = a.props[j];
-        double dp = (u.pressure[1].v - u.rho[1].v * a.gravity[e]) -
-                    (v.pressure[1].v + v.rho[1].v * a.gravity[e]);
+        double dp = metric_drop(u, v, 1, a.gravity[e]);
         if (fabs(dp) <= threshold[e])
             continue;
         dp -= copysign(threshold[e], dp);

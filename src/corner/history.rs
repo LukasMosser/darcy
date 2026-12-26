@@ -51,6 +51,8 @@ pub struct HistoryOptions {
     pub legacy_steps: bool,
     /// Reproduce Newton-only timestep selection without transport feedback.
     pub newton_only: bool,
+    /// Previous field-average tracer feedback, for controlled comparisons.
+    pub field_tracer: bool,
     /// Upper bound in days while tracking a mobile SEA plume.
     pub tracer_max_dt: f64,
 }
@@ -64,7 +66,8 @@ impl Default for HistoryOptions {
             endpoints: vec![],
             legacy_steps: false,
             newton_only: false,
-            tracer_max_dt: 0.5,
+            field_tracer: false,
+            tracer_max_dt: 0.25,
         }
     }
 }
@@ -304,6 +307,7 @@ fn next_dt(proposal: f64, dt: f64, iterations: usize, cut: bool, growth: f64) ->
 struct Breakthrough {
     dt: Option<f64>,
     concentration: f64,
+    flowing: HashMap<String, f64>,
 }
 
 impl Breakthrough {
@@ -313,6 +317,24 @@ impl Breakthrough {
             None if injecting => cap.min(0.5),
             None => f64::INFINITY,
         }
+    }
+
+    /// Track each producing well independently. Summing the surface streams
+    /// can hide a dilute arrival at one producer behind a mature plume at
+    /// another. A well coming back on line starts a fresh pair of samples.
+    fn well_change<'a>(&mut self, samples: impl Iterator<Item = (&'a str, f64)>) -> f64 {
+        let mut current = HashMap::with_capacity(self.flowing.len());
+        let mut change: f64 = 0.;
+        for (name, c) in samples {
+            if let Some((key, previous)) = self.flowing.remove_entry(name) {
+                change = change.max(((c + 1e-12) / (previous + 1e-12)).ln().abs());
+                current.insert(key, c);
+            } else {
+                current.insert(name.to_owned(), c);
+            }
+        }
+        self.flowing = current;
+        change
     }
 
     fn accept(&mut self, dt: f64, sea: &SeaReport, water: f64, cap: f64) {
@@ -329,6 +351,26 @@ impl Breakthrough {
             change = change.max(growth / 0.12);
             self.concentration = c;
         }
+        self.adjust(dt, cap, change);
+    }
+
+    fn accept_wells(&mut self, dt: f64, sea: &SeaReport, wells: &[wells::Well], cap: f64) {
+        if sea.injected == 0. {
+            return;
+        }
+        let change = self.well_change(
+            wells
+                .iter()
+                .zip(&sea.well_concentrations)
+                .filter(|(w, _)| !w.injector() && w.q[1] > 1e-10)
+                .map(|(w, &c)| (w.name.as_str(), c)),
+        );
+        // Absolute change bounds near the injector and log concentration
+        // bounds at the producing wells measure different parts of the front.
+        self.adjust(dt, cap, (sea.max_change / 0.06).max(change / 0.16));
+    }
+
+    fn adjust(&mut self, dt: f64, cap: f64, change: f64) {
         // Dampen the feedback and bound growth. A clipped final step
         // should not erase the proposal when both indicators are small.
         let factor = (1. / change.max(1e-12)).sqrt().clamp(0.5, 1.5);
@@ -342,15 +384,20 @@ impl Breakthrough {
 }
 
 impl Model {
-    fn average(&self) -> [f64; 3] {
+    /// Reuse the accepted component masses for the next Newton solve.
+    /// Only refresh on acceptance, never on an attempted step or a retry.
+    fn accepted_totals(&self, old: &mut [V]) -> (V, [f64; 3]) {
         let mut sum = V::default();
+        let mut inventory = V::default();
         let mut weight = 0.;
-        for (i, s) in self.state.iter().enumerate() {
+        for (i, (s, mass)) in self.state.iter().zip(old).enumerate() {
             let w = self.pv[i] * (1. - s.sw) * self.laws.pv_mult(i, s.p);
             sum = sum + V([s.p, self.props[i].rs.0, self.props[i].rv.0]) * w;
             weight += w;
+            *mass = V(self.props[i].mass.map(|m| m.0));
+            inventory = inventory + *mass * self.pv[i];
         }
-        (sum * (1. / weight)).0
+        (inventory, (sum * (1. / weight)).0)
     }
     fn inventory(&self) -> V {
         self.props
@@ -560,7 +607,8 @@ impl Model {
         let mut reports = Vec::new();
         let mut produced = V::default();
         let mut injected = V::default();
-        let initial = self.inventory();
+        let mut old = vec![V::default(); self.props.len()];
+        let (initial, mut average) = self.accepted_totals(&mut old);
         let mut ends = run.endpoints.iter().copied().peekable();
         let mut proposal = None;
         let mut plume = Breakthrough::default();
@@ -608,7 +656,6 @@ impl Model {
                 if !(dt.is_finite() && day + dt > day) {
                     return Err("invalid timestep".into());
                 }
-                let old: Vec<_> = self.props.iter().map(|v| V(v.mass.map(|m| m.0))).collect();
                 #[cfg(feature = "cuda")]
                 if let Some(device) = &mut self.device {
                     device.begin(&self.laws, &old)?;
@@ -616,7 +663,7 @@ impl Model {
                         self.completion_props();
                     }
                 }
-                let [pressure, rs, rv] = self.average();
+                let [pressure, rs, rv] = average;
                 if !pressure.is_finite() {
                     return Err("empty hydrocarbon volume".into());
                 }
@@ -664,7 +711,8 @@ impl Model {
                 }
                 produced = produced + rates * dt;
                 injected = injected + injection * dt;
-                let inventory = self.inventory();
+                let (inventory, current_average) = self.accepted_totals(&mut old);
+                average = current_average;
                 let error = inventory + produced - injected - initial;
                 for k in 0..3 {
                     self.stats.inventory_error[k] =
@@ -672,7 +720,11 @@ impl Model {
                 }
                 let report = day == interval.days;
                 if tracking {
-                    plume.accept(dt, &sea, rates.0[1], run.tracer_max_dt);
+                    if run.field_tracer {
+                        plume.accept(dt, &sea, rates.0[1], run.tracer_max_dt);
+                    } else {
+                        plume.accept_wells(dt, &sea, &self.wells, run.tracer_max_dt);
+                    }
                 }
                 if opt.verbose {
                     eprintln!("accepted day {day:.8} dt {dt:.8} report {report}");
@@ -684,7 +736,7 @@ impl Model {
                     sea,
                     day,
                     report,
-                    pressure: self.average()[0],
+                    pressure: average[0],
                     rates: rates.0,
                     produced: produced.0,
                     injection: injection.0,
@@ -769,10 +821,21 @@ pub fn simulate(
     if !run.tracer_max_dt.is_finite() || run.tracer_max_dt <= 0. {
         return Err("tracer timestep cap must be positive and finite".into());
     }
-    if (run.legacy_steps && run.newton_only)
-        || ((run.legacy_steps || run.newton_only) && !run.endpoints.is_empty())
+    if [
+        run.legacy_steps,
+        run.newton_only,
+        run.field_tracer,
+        !run.endpoints.is_empty(),
+    ]
+    .into_iter()
+    .filter(|&selected| selected)
+    .count()
+        > 1
     {
-        return Err("choose only one of legacy steps, Newton-only or prescribed endpoints".into());
+        return Err(
+            "choose only one of legacy steps, Newton-only, field tracer or prescribed endpoints"
+                .into(),
+        );
     }
     if !run.endpoints.is_empty()
         && (run.endpoints.iter().any(|d| !d.is_finite() || *d <= 0.)
@@ -927,6 +990,29 @@ pub fn simulate(
 mod tests {
     use super::*;
     use crate::fluid::{c, D};
+
+    #[test]
+    fn producer_feedback_sees_opposing_fronts_and_resets_after_shut_in() {
+        let mut controller = Breakthrough::default();
+        let cap = HistoryOptions::default().tracer_max_dt;
+        assert_eq!(controller.bound(cap, true), 0.25);
+        assert_eq!(
+            controller.well_change([("A", 1e-8), ("B", 2e-8)].into_iter()),
+            0.
+        );
+        // Same field concentration at equal water rates, different arrivals.
+        let change = controller.well_change([("B", 1e-8), ("A", 2e-8)].into_iter());
+        assert!((change - 2_f64.ln()).abs() < 1e-4);
+        controller.adjust(cap, cap, change / 0.16);
+        assert_eq!(controller.dt, Some(0.125));
+        assert_eq!(controller.well_change([("A", 2e-8)].into_iter()), 0.);
+        assert_eq!(
+            controller.well_change([("B", 1.), ("A", 2e-8)].into_iter()),
+            0.
+        );
+        assert_eq!(controller.well_change(std::iter::empty()), 0.);
+        assert!(controller.flowing.is_empty());
+    }
 
     #[test]
     fn breakthrough_tracks_the_front_and_dilute_tail() {
