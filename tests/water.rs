@@ -63,10 +63,4 @@ fn compare_gpu_and_cpu_on_identical_timesteps() {
             );
         }
     }
-    let gas = std::process::Command::new(env!("CARGO_BIN_EXE_darcy-cuda"))
-        .arg("tests/small.DATA")
-        .output()
-        .unwrap();
-    assert!(!gas.status.success());
-    assert!(String::from_utf8_lossy(&gas.stderr).contains("requires PVDO"));
 }

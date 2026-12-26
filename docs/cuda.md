@@ -1,12 +1,14 @@
 # GPU waterflood solver
 
+This page covers the SPE10 waterflood specialization. For live oil, gas flow and condensation, see the [three-phase CUDA solver](blackoil-cuda.md).
+
 `darcy-cuda` uses the Rust parser, equilibrium initialization, Peaceman connection indices and well controls. Rust builds the grid and algebraic hierarchy, selects timesteps, checks convergence, rolls back failed trials and accumulates production. CUDA C++ kernels and cuBLAS execute the nonlinear assembly, sparse linear algebra and state updates on one GPU. All physical variables, derivatives and linear solves use double precision.
 
 ## Applicability
 
 The [SPE10 model 2 deck](https://github.com/OPM/opm-tests/blob/9707edc3cc965f107bd00234b61dd8f4b180f586/spe10/SPE10-MOD02-01.DATA) specifies GAS but has dead oil, zero initial free gas, no dissolved gas and no gas injection. Gas component mass stays zero. Removing its equation leaves oil pressure and water saturation at each active cell.
 
-The CUDA CLI checks for a uniform Cartesian FIELD grid with level layers, PVDO, PVTW, SWOF with zero oil-water capillary pressure, no mobile gas, at most 64 oil and 64 saturation rows, positive initial inventories and fixed controls. It supports up to eight wells with separate perforations, one water RESV injector with a BHP ceiling and BHP-controlled oil producers. The general CPU CLI handles live oil, gas flow, changing controls and the other [documented cases](keywords.md).
+The specialization checks for a uniform Cartesian FIELD grid with level layers, PVDO, PVTW, SWOF with zero oil-water capillary pressure, no mobile gas, at most 64 oil and 64 saturation rows, positive initial inventories and fixed controls. It supports up to eight wells with separate perforations, one water RESV injector with a BHP ceiling and BHP-controlled oil producers. The general CPU and GPU solvers handle live oil, gas flow, changing controls and the other [documented cases](keywords.md).
 
 ## Discretization
 

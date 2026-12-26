@@ -54,13 +54,13 @@ pub struct Report {
     pub blocks: Vec<BlockSample>,
 }
 
-struct Face {
-    i: usize,
-    j: usize,
-    ij: usize,
-    ji: usize,
-    trans: f64,
-    gravity: f64,
+pub(crate) struct Face {
+    pub i: usize,
+    pub j: usize,
+    pub ij: usize,
+    pub ji: usize,
+    pub trans: f64,
+    pub gravity: f64,
 }
 
 struct Model<'a> {
@@ -81,9 +81,17 @@ struct Model<'a> {
     produced: V,
 }
 
-impl<'a> Model<'a> {
-    fn new(d: &'a Deck) -> Result<Self, String> {
-        let fluid = Fluid::new(d);
+// The CPU and CUDA paths must use identical active-cell maps, layer overlaps,
+// gravity signs and extra edges needed to eliminate well pressures.
+pub(crate) struct Grid {
+    pub local: Vec<usize>,
+    pub pv: Vec<f64>,
+    pub state: Vec<State>,
+    pub faces: Vec<Face>,
+    pub graph: Vec<Vec<usize>>,
+}
+impl Grid {
+    pub fn new(d: &Deck, fluid: &Fluid) -> Result<Self, String> {
         let plane = d.nx * d.ny;
         let mut local = vec![usize::MAX; plane * d.nz];
         let mut pv = vec![];
@@ -179,6 +187,28 @@ impl<'a> Model<'a> {
                 }
             }
         }
+
+        Ok(Self {
+            local,
+            pv,
+            state,
+            faces,
+            graph,
+        })
+    }
+}
+
+impl<'a> Model<'a> {
+    fn new(d: &'a Deck) -> Result<Self, String> {
+        let fluid = Fluid::new(d);
+        let Grid {
+            local,
+            pv,
+            state,
+            mut faces,
+            graph,
+        } = Grid::new(d, &fluid)?;
+        let n = pv.len();
         let mut sys = System::new(graph);
         sys.enable_pressure();
         for f in &mut faces {

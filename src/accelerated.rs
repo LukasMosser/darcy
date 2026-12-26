@@ -203,6 +203,7 @@ fn validate(d: &Deck) -> Result<usize, String> {
     let bad = |msg: &str| Err(format!("unsupported CUDA deck: {msg}"));
     if !d.pvto.is_empty()
         || !d.pvtg.is_empty()
+        || d.pvtw.len() != 5
         || d.pvdo.len() < 2
         || d.pvdo.len() > 64
         || d.swof.len() < 2
@@ -545,4 +546,9 @@ pub fn run(d: &Deck, until: f64, verbose: bool, start: Instant) -> Result<(), St
         }
     }
     Ok(())
+}
+
+/// Choose the compact two-equation specialization only where gas stays absent.
+pub fn supports(d: &Deck) -> bool {
+    validate(d).is_ok()
 }

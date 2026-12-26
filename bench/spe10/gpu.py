@@ -74,7 +74,7 @@ def main(until: int = 2000, verbose: bool = False, seconds: int = 250, gpu: str 
         raise ValueError("Choose 1 or 3 repeats, up to 1050 seconds in total")
     run = {"H100": hopper, "B200": blackwell}[gpu]
     paths = [Path("Cargo.toml"), Path("Cargo.lock"), Path("build.rs"), *Path("src").rglob("*.rs"),
-             *Path("cuda").glob("*.cu")]
+             *Path("cuda").glob("*.cu*")]
     if smoke:
         paths += [Path(p) for p in ("tests/water.rs", "tests/water.DATA", "tests/small.DATA")]
     files = {str(p): p.read_bytes() for p in paths}

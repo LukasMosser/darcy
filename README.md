@@ -1,6 +1,6 @@
 # Darcy
 
-A fully implicit black-oil simulator in Rust. Darcy models oil, water and gas, including gas dissolving into oil and oil condensing from wet gas. The default build uses only the Rust standard library. Large pressure systems can use multithreaded algebraic multigrid. An optional CUDA backend accelerates a subset of waterflood models.
+A fully implicit black-oil simulator in Rust. Darcy models oil, water and gas, including gas dissolving into oil and oil condensing from wet gas. The default build uses only the Rust standard library. Large pressure systems can use multithreaded algebraic multigrid. The optional CUDA backend runs three-phase black oil and has a specialized solver for large waterfloods.
 
 The general CPU solver runs 11 unmodified decks from [OPM/opm-tests](https://github.com/OPM/opm-tests/tree/9707edc3cc965f107bd00234b61dd8f4b180f586) covering SPE1, SPE3, SPE9 and SPE10 model 1. The CUDA solver also runs the full [SPE10 model 2 benchmark](results/spe10/README.md). Darcy supports a [documented subset of OPM Flow keywords](docs/keywords.md) for single-region Cartesian FIELD models. It is experimental. Important gaps include corner-point grids, multiple fluid regions, group controls, crossflow, aquifers, solvents, restart files and SPE5.
 
@@ -36,9 +36,23 @@ Input decks can open local files through `INCLUDE`. Use trusted inputs. CSV goes
 | `--linear-tol X` | Set the relative linear residual tolerance, default 0.01 |
 | `--verbose` | Print convergence and accepted step diagnostics |
 
+## Three-phase black oil on NVIDIA GPUs
+
+The [CUDA black-oil solver](docs/blackoil-cuda.md) models free gas, dissolved gas and vaporized oil. It runs phase switching, wells, Jacobian assembly and the coupled linear solve on the GPU. The [five-case benchmark](results/blackoil/README.md) compares complete SPE1, SPE3 and SPE9 histories with both CPU and GPU runs of OPM Flow and JutulDarcy.
+
+```sh
+python3 bench/fetch.py
+cargo build --release --locked --features cuda --bin darcy-cuda
+target/release/darcy-cuda .data/spe1/SPE1CASE1.DATA > spe1-gpu.csv
+target/release/darcy-cuda .data/spe3/SPE3CASE1.DATA > spe3-gpu.csv
+target/release/darcy-cuda .data/spe9/SPE9.DATA > spe9-gpu.csv
+```
+
+The general CPU and GPU solvers share the options above. Use `--repeat N` to rerun the entire simulation in one process and keep the last CSV.
+
 ## SPE10 model 2 on NVIDIA GPUs
 
-The 60 × 220 × 85 benchmark has 1,094,421 active cells. The full 2,000-day schedule took a median **24.60 seconds on B200** and **35.56 seconds on H100**. Final oil production differed by 0.0094% from 16-rank OPM Flow with a five-day timestep cap. Gas saturation stays zero in this deck. The `darcy-cuda` binary solves the two mobile phases with a coupled Newton method, GPU pressure multigrid and cuBLAS. It checks the supported physics and controls before running. Keep using `darcy` for gas flow and dissolved gas.
+The 60 × 220 × 85 benchmark has 1,094,421 active cells. The full 2,000-day schedule took a median **24.60 seconds on B200** and **35.56 seconds on H100**. Final oil production differed by 0.0094% from 16-rank OPM Flow with a five-day timestep cap. Gas saturation stays zero in this deck. The `darcy-cuda` binary solves the two mobile phases with a coupled Newton method, GPU pressure multigrid and cuBLAS. It checks the supported physics and controls before running.
 
 With an NVIDIA GPU and CUDA Toolkit 12.8 on Linux, run
 

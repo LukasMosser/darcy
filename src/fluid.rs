@@ -97,7 +97,7 @@ pub(crate) struct Props {
 // Search once per temperature-independent property table. PVT tables
 // extrapolate linearly, saturation tables hold their end values.
 #[derive(Default)]
-struct Table<const N: usize>(Vec<(f64, [f64; N])>);
+pub(crate) struct Table<const N: usize>(pub(crate) Vec<(f64, [f64; N])>);
 
 fn bracket<T>(a: &[T], x: f64, key: impl Fn(&T) -> f64) -> usize {
     let mut lo = 0;
@@ -144,28 +144,28 @@ fn sat(rows: &[Vec<f64>]) -> Table<3> {
     Table(rows.iter().map(|r| (r[0], [r[1], r[2], r[3]])).collect())
 }
 
-struct Branch {
-    rs: f64,
-    pb: f64,
-    pvt: Table<2>,
+pub(crate) struct Branch {
+    pub(crate) rs: f64,
+    pub(crate) pb: f64,
+    pub(crate) pvt: Table<2>,
 }
 
-struct GasBranch {
-    p: f64,
-    rv: f64,
-    pvt: Table<2>,
+pub(crate) struct GasBranch {
+    pub(crate) p: f64,
+    pub(crate) rv: f64,
+    pub(crate) pvt: Table<2>,
 }
 
 pub(crate) struct Fluid {
-    wet: Vec<GasBranch>,
-    oil: Vec<Branch>,
-    dead: Table<2>,
-    gas: Table<2>,
-    water: [f64; 5],
-    rock: [f64; 2],
-    ow: Table<3>,
-    go: Table<3>,
-    rho: [f64; 3],
+    pub(crate) wet: Vec<GasBranch>,
+    pub(crate) oil: Vec<Branch>,
+    pub(crate) dead: Table<2>,
+    pub(crate) gas: Table<2>,
+    pub(crate) water: [f64; 5],
+    pub(crate) rock: [f64; 2],
+    pub(crate) ow: Table<3>,
+    pub(crate) go: Table<3>,
+    pub(crate) rho: [f64; 3],
     pub swc: f64,
 }
 

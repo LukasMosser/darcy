@@ -19,6 +19,7 @@ fn main() {
             &arch,
             "-lib",
             "cuda/solver.cu",
+            "cuda/blackoil.cu",
             "-o",
             &format!("{out}/libdarcy_gpu.a"),
         ])

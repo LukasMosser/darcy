@@ -97,6 +97,8 @@ time are separate checks.
   Selecting an inactive block is an error. Other summary selections do not
   alter the fixed field and well columns.
 
+The [three-phase CUDA backend](blackoil-cuda.md) uses the same parser. It requires a fixed well layout, reference depths and flow directions throughout a simulation. Timesteps of 1e-9 days or less are below the supported time resolution.
+
 ## SPE3 wet gas
 
 Darcy accepts `VAPOIL` only with `DISGAS`, `WATER`, `PVTO` and `PVTG`.
@@ -123,7 +125,7 @@ The water injector targets 5,000 reservoir bbl/day with a 10,000 psia limit.
 `OLDTRAN` uses Darcy's standard Cartesian transmissibilities. The reader
 accepts an empty `CPR` record, `NSTACK` and the `MXWSIT` well-iteration item of
 `TUNING` as metadata. Darcy makes its own pressure preconditioning choice
-and solves the common well pressure analytically. The [CUDA solver](cuda.md)
+and solves the common well pressure analytically. The [CUDA waterflood solver](cuda.md)
 retains the injector pressure in the linearized system to preserve sparse
 coupling across layers. See [model 2 histories](../results/spe10/README.md)
 for the 2,000-day schedules.
