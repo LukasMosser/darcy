@@ -1,0 +1,173 @@
+{
+  "cpu": {
+    "vendor_id": "GenuineIntel",
+    "cpu family": "6",
+    "model": "143",
+    "model name": "unknown"
+  },
+  "gpu": "NVIDIA H100 80GB HBM3, 620.70.10, 81559 MiB",
+  "rustc": "rustc 1.88.0 (6b00bc388 2025-06-23)",
+  "cuda": "12.8.1",
+  "host_cores": 4,
+  "precision": "f64",
+  "source_sha256": "aabf6df52007414773a37c2d4c14992efd2fff9d8fd263c661bbe3f7c7db3223",
+  "deck_sha256": "7a0de34e078512cc8319c4823d32542083deb88a2fd9c051c6c6bff929638355",
+  "with_output": {
+    "active_cells": 324,
+    "report_steps": 175,
+    "accepted_steps": 181,
+    "rejected_steps": 0,
+    "newton_iterations": 394,
+    "linear_iterations": 394,
+    "max_cnv": 9.110493581960697e-05,
+    "max_balance": 9.615548338849005e-08,
+    "inventory_error": [
+      -7.142259337209863e-07,
+      2.9248974925833323e-08,
+      1.368877751039719e-06
+    ],
+    "solver_s": 0.132459511,
+    "wall_s": 0.133883193,
+    "process_s": 0.13650688799999955,
+    "user_s": 0.13,
+    "kernel_s": 0.0,
+    "peak_rss_kib": 74708
+  },
+  "runs": [
+    {
+      "active_cells": 324,
+      "report_steps": 175,
+      "accepted_steps": 181,
+      "rejected_steps": 0,
+      "newton_iterations": 394,
+      "linear_iterations": 394,
+      "max_cnv": 9.110493581960697e-05,
+      "max_balance": 9.615548338849005e-08,
+      "inventory_error": [
+        -7.142259337209863e-07,
+        2.9248974925833323e-08,
+        1.368877751039719e-06
+      ],
+      "solver_s": 0.132687219,
+      "wall_s": 0.133015182,
+      "process_s": 0.1359809779999992,
+      "user_s": 0.13,
+      "kernel_s": 0.0,
+      "peak_rss_kib": 74708
+    },
+    {
+      "active_cells": 324,
+      "report_steps": 175,
+      "accepted_steps": 181,
+      "rejected_steps": 0,
+      "newton_iterations": 394,
+      "linear_iterations": 394,
+      "max_cnv": 9.110493581960697e-05,
+      "max_balance": 9.615548338849005e-08,
+      "inventory_error": [
+        -7.142259337209863e-07,
+        2.9248974925833323e-08,
+        1.368877751039719e-06
+      ],
+      "solver_s": 0.132867106,
+      "wall_s": 0.133236679,
+      "process_s": 0.13676297199999965,
+      "user_s": 0.13999999999999999,
+      "kernel_s": 0.0,
+      "peak_rss_kib": 74708
+    },
+    {
+      "active_cells": 324,
+      "report_steps": 175,
+      "accepted_steps": 181,
+      "rejected_steps": 0,
+      "newton_iterations": 394,
+      "linear_iterations": 394,
+      "max_cnv": 9.110493581960697e-05,
+      "max_balance": 9.615548338849005e-08,
+      "inventory_error": [
+        -7.142259337209863e-07,
+        2.9248974925833323e-08,
+        1.368877751039719e-06
+      ],
+      "solver_s": 0.13262199,
+      "wall_s": 0.132982044,
+      "process_s": 0.1363105690000026,
+      "user_s": 0.13,
+      "kernel_s": 0.0,
+      "peak_rss_kib": 74708
+    }
+  ],
+  "first": {
+    "active_cells": 324,
+    "report_steps": 175,
+    "accepted_steps": 181,
+    "rejected_steps": 0,
+    "newton_iterations": 394,
+    "linear_iterations": 394,
+    "max_cnv": 9.110493581960697e-05,
+    "max_balance": 9.615548338849005e-08,
+    "inventory_error": [
+      -7.142259337209863e-07,
+      2.9248974925833323e-08,
+      1.368877751039719e-06
+    ],
+    "solver_s": 0.132774845,
+    "wall_s": 0.133150769
+  },
+  "warm": [
+    {
+      "active_cells": 324,
+      "report_steps": 175,
+      "accepted_steps": 181,
+      "rejected_steps": 0,
+      "newton_iterations": 394,
+      "linear_iterations": 394,
+      "max_cnv": 9.110493581960697e-05,
+      "max_balance": 9.615548338849005e-08,
+      "inventory_error": [
+        -7.142259337209863e-07,
+        2.9248974925833323e-08,
+        1.368877751039719e-06
+      ],
+      "solver_s": 0.132410739,
+      "wall_s": 0.132670429
+    },
+    {
+      "active_cells": 324,
+      "report_steps": 175,
+      "accepted_steps": 181,
+      "rejected_steps": 0,
+      "newton_iterations": 394,
+      "linear_iterations": 394,
+      "max_cnv": 9.110493581960697e-05,
+      "max_balance": 9.615548338849005e-08,
+      "inventory_error": [
+        -7.142259337209863e-07,
+        2.9248974925833323e-08,
+        1.368877751039719e-06
+      ],
+      "solver_s": 0.132446146,
+      "wall_s": 0.132670827
+    },
+    {
+      "active_cells": 324,
+      "report_steps": 175,
+      "accepted_steps": 181,
+      "rejected_steps": 0,
+      "newton_iterations": 394,
+      "linear_iterations": 394,
+      "max_cnv": 9.110493581960697e-05,
+      "max_balance": 9.615548338849005e-08,
+      "inventory_error": [
+        -7.142259337209863e-07,
+        2.9248974925833323e-08,
+        1.368877751039719e-06
+      ],
+      "solver_s": 0.131998917,
+      "wall_s": 0.132218065
+    }
+  ],
+  "median_warm_s": 0.132670429,
+  "median_process_s": 0.1363105690000026
+}
