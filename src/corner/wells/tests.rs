@@ -680,3 +680,42 @@ END";
     assert_eq!(reopened.datum, Some(95.));
     assert_eq!(steps[0].wells[0].perf[1].wi, 1.5);
 }
+
+#[test]
+fn new_stagnant_leg_does_not_inherit_the_replacement_cells_mixture() {
+    let r = column();
+    let tables = Tables::read(&r.input).unwrap();
+    let f = &tables.pvt[0];
+    let state = State {
+        p: 50.,
+        sw: 0.2,
+        x: 10.,
+        phase: Hydrocarbon::Oil,
+    };
+    let props = vec![f.eval(state, f64::INFINITY); 3];
+    let mut old = well(Control::GasRate);
+    old.datum = Some(85.);
+    old.bhp = 50.;
+    old.target = 10.;
+    let mut stopped = well(Control::GasRate);
+    stopped.datum = old.datum;
+    stopped.perf[0].cell = 2;
+    stopped.inherit(&old);
+    stopped.prepare(&props, f, 50., 20., 0.001);
+    stopped.perf[0].q = [-1., -2., -3.];
+    stopped.perf[1].q = [1., 2., 3.];
+    let p = c(stopped.bhp + 0.5 * stopped.perf[0].head);
+    let gas_head = 10. * 9.80665e-5 * f.rho[2] * f.gas_pvt(p, c(0.))[0].0;
+    stopped.prepare(&props, f, 50., 20., 0.001);
+    assert!((stopped.perf[0].head - gas_head).abs() < 1e-12);
+    let mut next = well(Control::GasRate);
+    next.datum = old.datum;
+    next.perf[0].cell = 2;
+    next.inherit(&stopped);
+    next.prepare(&props, f, 50., 20., 0.001);
+    let v = &props[2];
+    let mass = (0..3).map(|k| v.mass[k].0 * f.rho[k]).sum::<f64>();
+    let holdup = 10. * 9.80665e-5 * mass / volume(v.mass, v.b, v.rs, v.rv).0;
+    assert!((holdup - gas_head).abs() > 1e-3);
+    assert!((next.perf[0].head - holdup).abs() < 1e-12);
+}

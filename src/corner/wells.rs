@@ -69,6 +69,9 @@ pub struct Well {
     bhp_limited: bool,
     datum: Option<f64>,
     recompleted: bool,
+    // A replacement top completion has no accepted circulating column
+    // at the preceding report. The flag belongs to this interval only.
+    new_datum_leg: bool,
     shut: bool,
     stop: bool,
     group_rate: bool,
@@ -194,6 +197,8 @@ impl Well {
         if self.injector() && self.stopped() {
             self.bhp = old.bhp;
             self.recompleted = !same_path;
+            self.new_datum_leg =
+                self.perf.first().map(|p| p.cell) != old.perf.first().map(|p| p.cell);
             if same_path {
                 for (p, previous) in self.perf.iter_mut().zip(&old.perf) {
                     p.head = previous.head;
@@ -249,7 +254,12 @@ impl Well {
                 (self.perf[j - 1].depth, self.perf[j - 1].head)
             };
             flow = flow + V(perf.q);
-            let rho = if j == 0 && crossflow {
+            // A new upper completion can tap an entirely different layer.
+            // Its in-situ mixture cannot describe the existing fluid above
+            // the workover. Retain the injection phase in that stagnant leg
+            // until there is a full report with the new completion path.
+            let stagnant = j == 0 && self.injector() && self.stopped();
+            let rho = if stagnant && crossflow && !self.new_datum_leg {
                 // Net flow at the datum is zero. Inferring its composition
                 // from a cancellation residual is ill-conditioned. Use the
                 // adjacent cell's in-situ phase holdup for the stagnant leg.
@@ -257,7 +267,7 @@ impl Well {
                 let v = &props[perf.cell];
                 let mass = (0..3).map(|k| v.mass[k].0 * f.rho[k]).sum::<f64>();
                 mass / volume(v.mass, v.b, v.rs, v.rv).0
-            } else if self.injector() && flow.norm() < 1e-12 {
+            } else if self.injector() && (stagnant || flow.norm() < 1e-12) {
                 let mut p = props[perf.cell].pressure[0];
                 if self.stopped() {
                     // The stagnant injection column retains its specified

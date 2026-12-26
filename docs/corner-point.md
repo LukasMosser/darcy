@@ -190,6 +190,11 @@ Component arrays use oil, water, gas order.
   the previous accepted step. The top stagnant leg uses the adjacent cell's
   in-situ density because the net rate there vanishes. The common datum
   offset shifts reported BHP without driving flow between completions.
+  A change of top completion replaces the adjacent layer. During that
+  workover interval the stagnant top column retains the injection phase.
+  Subsequent dates use the new path's accepted history. The
+  [shut-in study](../results/norne/pressure/README.md) measures the
+  remaining sensitivity to reference timestep and well controls.
   After a change of connections, retain the datum pressure and initialize
   each connection pressure from its reservoir cell. C-4H converts to gas
   injection after day 8. B-2H changes from zero ORAT to RESV after day 25.
