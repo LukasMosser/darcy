@@ -129,6 +129,11 @@ jobs:
   bundle:
     name: Assemble release or rehearsal
     needs: [validate, package]
+    # On branch pushes CI runs separately. Its skipped reusable job must
+    # not propagate through the successful package matrix to this job.
+    if: >-
+      !cancelled() && needs.validate.result == 'success' &&
+      needs.package.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

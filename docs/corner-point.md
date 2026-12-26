@@ -116,13 +116,13 @@ and [material law manager](https://github.com/OPM/opm-common/blob/release%2F2024
 
 The [history solver](../src/corner/history.rs) initializes directly from
 the original deck. The default stops after the first `DATES` record on
-14 November 1997. Use `--intervals 27` to advance through 13 October 1998.
-See the [water and tracer study](../results/norne/sea/README.md).
+14 November 1997. Use `--intervals 29` to advance through 1 November 1998.
+See the [shutdown and tracer study](../results/norne/reopen/README.md).
 
 ```sh
 python3 bench/norne/fetch.py
 cargo build --release --locked --bin darcy-history
-DARCY_AMG_THREADS=1 target/release/darcy-history .data/norne/NORNE_ATW2013.DATA --intervals 27 --snapshots .data/states
+DARCY_AMG_THREADS=1 target/release/darcy-history .data/norne/NORNE_ATW2013.DATA --intervals 29 --snapshots .data/states
 ```
 
 Call `darcy::corner::history::simulate(path, &options, &history_options)`
@@ -194,6 +194,11 @@ Component arrays use oil, water, gas order.
   can change the connection factor and reopen just that interval.
   On Norne, `WCONHIST` resumes production on B-4H after day 168 with
   three open connections and on D-4H after day 220 with seven.
+  On day 341, C-4H loses every connection. The producers and C-1H
+  stay connected with zero targets. Stopped injectors mix and return
+  internal flows while reporting zero surface injection. After day 345,
+  C-4H reopens through two connections. A zero-to-positive rate change
+  starts a new injection column, discarding the prior crossflow heads.
   `WRFTPLT` requests are parsed without generating RFT files.
 
 ### Passive water tracer
@@ -202,7 +207,7 @@ The parser checks `TRACERS`, `TRACER` and zero-valued `TVDPF*` depth
 profiles. `WTRACER` sets the surface concentration for a water injector.
 The value persists across target changes and applies only to the water
 stream. Norne declares seven water tracers. Only SEA is injected through
-day 341. The other species stay at zero. Nonzero initial profiles, active
+day 360. The other species stay at zero. Nonzero initial profiles, active
 species other than SEA, diffusion, decay and adsorption are outside this
 implementation.
 
@@ -256,13 +261,31 @@ balance and relative linear tolerances are 1e-4, 1e-7 and 0.01.
 `--max-dt` can reduce the cap. `--legacy-steps` reproduces the former
 controller that restarted at the initial step on every date.
 
+When a positive SEA source is scheduled, the independent controller
+limits the entire coupled solve to half a day by default. This limit
+stays active while the plume moves after injection stops. The global
+material balance tolerance tightens to the smaller of 1e−9 and the
+user setting. This limits accumulated inventory drift across short steps.
+
+The accepted step supplies two dimensionless changes. The first is
+the largest absolute cell concentration change (`sea_max_change`)
+divided by 0.04. The second is the absolute change in the natural log
+of produced tracer concentration divided by 0.12. Add 1e−12 to each
+concentration before taking logs to suppress noise. A shutdown retains
+the last flowing sample. The controller scales the current step by
+the inverse square root of the larger change, limiting the factor to
+0.5–1.5. The transport proposal has a 0.125-day floor, subject to the
+user cap, Newton restrictions, retries and report boundaries.
+
+Use `--tracer-max-dt DAYS` to change the transport cap and
+`--newton-only` to reproduce the previous independent controller.
 For the controlled comparison use
-`--endpoints results/norne/sea/steps.txt`. These 39 end days come
+`--endpoints results/norne/reopen/steps.txt`. These 42 end days come
 from the Flow reference. The ordered list must include every requested
 date and end at the last one. It replaces the deck's step sizes, including
 the cap, while `--max-dt` and convergence failures can still split a step.
 The list contains no solution values. It cannot be combined with
-`--legacy-steps`.
+`--legacy-steps`, `--newton-only` or `--tracer-max-dt`.
 
 ### CPU and CUDA options
 
@@ -296,6 +319,6 @@ BHP limits, heads, completion rates, damping, primaries, phase flags and
 tracer concentrations. The JSON exposes execution counts and maximum
 scaled errors. The normal timing runs omit the independent CPU evaluation.
 
-The 27-date benchmark ends before the field shutdown. Later history remains
+The 29-date benchmark ends after the October reopening. Later history remains
 unvalidated. VFP tables, network settings and group definitions are consumed
 without activating THP, network or group equations. Restart output remains open.
