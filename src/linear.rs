@@ -1,5 +1,6 @@
 //! Three unknowns per cell. The sparsity pattern and ILU(0) update graph
 //! depend on the grid and well connections only and survive Newton updates.
+use crate::amg::{rows, Amg};
 use std::ops::{Add, AddAssign, Mul, Sub, SubAssign};
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -96,6 +97,8 @@ impl SubAssign for Block {
 #[derive(Default)]
 struct Pressure {
     width: usize,
+    threads: usize,
+    amg: Option<Amg>,
     lu: Vec<f64>,
     x: Vec<f64>,
     residual: Vec<V>,
@@ -103,12 +106,29 @@ struct Pressure {
 
 impl Pressure {
     fn factor(&mut self, n: usize, row: &[usize], col: &[usize], a: &[Block]) {
+        self.x.resize(n, 0.);
+        self.residual.resize(n, V::default());
+        if self.threads > 0 {
+            let coeff = |k: usize| a[k].0[0].0[0] + a[k].0[1].0[0] + a[k].0[2].0[0];
+            if let Some(mg) = &mut self.amg {
+                if mg.refresh(coeff).is_some() {
+                    return;
+                }
+            }
+            // The summed pressure block may cease to be elliptic. If
+            // setup fails, fall back to block ILU for this linear solve.
+            self.amg = Amg::new(
+                row.to_vec(),
+                col.iter().map(|&j| j as u32).collect(),
+                (0..a.len()).map(coeff).collect(),
+                self.threads,
+            );
+            return;
+        }
         let w = self.width;
         let stride = 2 * w + 1;
         self.lu.resize(stride * n, 0.);
         self.lu.fill(0.);
-        self.x.resize(n, 0.);
-        self.residual.resize(n, V::default());
         for i in 0..n {
             for k in row[i]..row[i + 1] {
                 let block = a[k].0;
@@ -139,7 +159,7 @@ impl Pressure {
         }
     }
 
-    fn solve(&mut self, src: &[V], row: &[usize], col: &[usize], a: &[Block]) {
+    fn solve_band(&mut self, src: &[V]) {
         let w = self.width;
         let n = src.len();
         for (i, &V([o, b, g])) in src.iter().enumerate() {
@@ -160,7 +180,16 @@ impl Pressure {
             }
             self.x[i] = r * self.lu[d];
         }
-        for i in 0..n {
+    }
+
+    fn solve(&mut self, src: &[V], row: &[usize], col: &[usize], a: &[Block]) {
+        if let Some(mg) = &mut self.amg {
+            self.x
+                .copy_from_slice(mg.correction(|i| src[i].0.iter().sum()));
+        } else {
+            self.solve_band(src);
+        }
+        rows(&mut self.residual, self.threads, |i, out| {
             let mut r = src[i];
             for k in row[i]..row[i + 1] {
                 let x = self.x[col[k]];
@@ -168,8 +197,8 @@ impl Pressure {
                     r.0[j] -= a[k].0[j].0[0] * x;
                 }
             }
-            self.residual[i] = r;
-        }
+            *out = r;
+        });
     }
 }
 
@@ -232,6 +261,8 @@ impl System {
             .unwrap_or(0);
         if w <= 48 {
             self.pressure.width = w;
+        } else if let Ok(value) = std::env::var("DARCY_AMG_THREADS") {
+            self.pressure.threads = value.parse::<usize>().unwrap_or(0).min(64);
         }
     }
 
@@ -264,11 +295,13 @@ impl System {
         self.factor();
         let n = self.rhs.len();
         let pressure = &mut self.pressure;
-        if pressure.width > 0 {
+        let threads = pressure.threads;
+        if pressure.width > 0 || threads > 0 {
             pressure.factor(n, &self.row, &self.col, &self.a);
         }
+        let use_pressure = pressure.width > 0 || pressure.amg.is_some();
         let mut precondition = |src: &[V], dst: &mut [V]| {
-            let src = if pressure.width > 0 {
+            let src = if use_pressure {
                 pressure.solve(src, &self.row, &self.col, &self.a);
                 &pressure.residual
             } else {
@@ -288,20 +321,20 @@ impl System {
                 }
                 dst[i] = self.lu[self.diag[i]].apply(b);
             }
-            if pressure.width > 0 {
+            if use_pressure {
                 for (x, &p) in dst.iter_mut().zip(&pressure.x) {
                     x.0[0] += p;
                 }
             }
         };
         let matvec = |src: &[V], dst: &mut [V]| {
-            for (i, b) in dst.iter_mut().enumerate() {
+            rows(dst, threads, |i, b| {
                 let mut v = V::default();
                 for k in self.row[i]..self.row[i + 1] {
                     v = v + self.a[k].apply(src[self.col[k]]);
                 }
                 *b = v;
-            }
+            });
         };
         let b = &self.rhs;
         let x = &mut self.x;
@@ -389,6 +422,54 @@ mod tests {
             s.solve(1e-12, 30).unwrap();
             for (&x, y) in s.x.iter().zip(exact) {
                 assert!((x - y).norm() < 1e-10);
+            }
+        }
+    }
+
+    #[test]
+    fn wide_block_system_with_amg_and_changing_coefficients() {
+        let width = 64;
+        let n = 4 * width;
+        let graph = (0..n)
+            .map(|i| {
+                let mut neighbors = vec![];
+                if i % width > 0 {
+                    neighbors.push(i - 1);
+                }
+                if i % width + 1 < width {
+                    neighbors.push(i + 1);
+                }
+                if i >= width {
+                    neighbors.push(i - width);
+                }
+                if i + width < n {
+                    neighbors.push(i + width);
+                }
+                neighbors
+            })
+            .collect();
+        let mut s = System::new(graph);
+        s.pressure.threads = 2;
+        let exact: Vec<_> = (0..n)
+            .map(|i| V([(i as f64 * 0.37).sin(), 0.2, -0.15]))
+            .collect();
+        for storage in [0.2, 0.1] {
+            s.rhs.fill(V::default());
+            for i in 0..n {
+                let diag = (s.row[i + 1] - s.row[i] - 1) as f64 + storage;
+                for k in s.row[i]..s.row[i + 1] {
+                    s.a[k] = if i == s.col[k] {
+                        Block([V([diag, 0.2, 0.3]), V([0., 1., -0.2]), V([0., -0.1, 1.1])])
+                    } else {
+                        Block([V([-1., 0., 0.]), V::default(), V::default()])
+                    };
+                    s.rhs[i] = s.rhs[i] + s.a[k].apply(exact[s.col[k]]);
+                }
+            }
+            s.solve(1e-11, 50).unwrap();
+            assert!(s.pressure.amg.is_some());
+            for (&x, &expected) in s.x.iter().zip(&exact) {
+                assert!((x - expected).norm() < 1e-8);
             }
         }
     }

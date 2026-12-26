@@ -9,6 +9,7 @@ pub(crate) struct Well {
     pub injector: bool,
     target: usize,
     rate: f64,
+    pub resv: Option<f64>,
     limit: f64,
     perf: Vec<Perf>,
     pub bhp: f64,
@@ -26,19 +27,23 @@ struct Perf {
     q: V,
 }
 
+pub(crate) fn connection_index(d: &Deck, w: &DeckWell, g: usize) -> f64 {
+    let a = (d.permy[g] / d.permx[g]).sqrt();
+    let re = 0.28 * (a * d.dx[g].powi(2) + d.dy[g].powi(2) / a).sqrt() / (a.sqrt() + 1. / a.sqrt());
+    w.mult
+        * if w.wi > 0. {
+            w.wi
+        } else {
+            DARCY * std::f64::consts::TAU * (d.permx[g] * d.permy[g]).sqrt() * d.dz[g]
+                / ((2. * re / w.diameter).ln() + w.skin)
+        }
+}
+
 impl Well {
     pub fn new(d: &Deck, w: &DeckWell, local: &[usize]) -> Result<Self, String> {
         let mut perf = Vec::new();
         for &g in &w.cells {
-            let a = (d.permy[g] / d.permx[g]).sqrt();
-            let re = 0.28 * (a * d.dx[g].powi(2) + d.dy[g].powi(2) / a).sqrt()
-                / (a.sqrt() + 1. / a.sqrt());
-            let wi = if w.wi > 0. {
-                w.wi
-            } else {
-                DARCY * std::f64::consts::TAU * (d.permx[g] * d.permy[g]).sqrt() * d.dz[g]
-                    / ((2. * re / w.diameter).ln() + w.skin)
-            };
+            let wi = connection_index(d, w, g);
             if !(wi.is_finite() && wi > 0.) || local[g] == usize::MAX {
                 return Err(format!("invalid well connection for {}", w.name));
             }
@@ -71,6 +76,7 @@ impl Well {
             injector: w.injector,
             target,
             rate: w.rate,
+            resv: w.resv.then_some(w.rate),
             limit: w.bhp,
             perf,
             bhp: 0.,
@@ -117,6 +123,12 @@ impl Well {
         for p in &mut self.perf {
             head += p.head;
             p.head = head;
+        }
+    }
+
+    pub fn set_voidage(&mut self, inv_bw: f64) {
+        if let Some(resv) = self.resv {
+            self.rate = resv * inv_bw;
         }
     }
 

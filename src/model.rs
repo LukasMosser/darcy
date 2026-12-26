@@ -221,6 +221,14 @@ impl<'a> Model<'a> {
             *m = V(v.mass.map(|a| a.0));
             *limit = v.rs.0;
         }
+        // Single PVT region. Like the field voidage control, freeze the
+        // conversion at the previous accepted hydrocarbon-weighted pressure.
+        if self.wells.iter().any(|w| w.resv.is_some()) {
+            let inv_bw = self.fluid.water_pvt(c(self.field_pressure()))[0].0;
+            for w in &mut self.wells {
+                w.set_voidage(inv_bw);
+            }
+        }
         for w in &mut self.wells {
             w.head(&self.props, &self.fluid);
         }
@@ -428,18 +436,7 @@ impl<'a> Model<'a> {
             .fold(V::default(), |v, (p, &pv)| v + V(p.mass.map(|m| m.0)) * pv)
     }
 
-    fn report(&self, day: f64, opt: &Options) -> Report {
-        let mut prod = V::default();
-        let mut inj = V::default();
-        let mut bhp = vec![];
-        for w in &self.wells {
-            bhp.push((w.name.clone(), w.bhp));
-            if w.injector {
-                inj = inj + w.q;
-            } else {
-                prod = prod + w.q;
-            }
-        }
+    fn field_pressure(&self) -> f64 {
         let mut p = 0.;
         let mut weight = 0.;
         for (s, &pv) in self.state.iter().zip(&self.pv) {
@@ -455,6 +452,21 @@ impl<'a> Model<'a> {
                 .map(|(s, pv)| s.p * pv)
                 .sum();
         }
+        p / weight
+    }
+
+    fn report(&self, day: f64, opt: &Options) -> Report {
+        let mut prod = V::default();
+        let mut inj = V::default();
+        let mut bhp = vec![];
+        for w in &self.wells {
+            bhp.push((w.name.clone(), w.bhp));
+            if w.injector {
+                inj = inj + w.q;
+            } else {
+                prod = prod + w.q;
+            }
+        }
         let blocks = opt
             .blocks
             .iter()
@@ -466,7 +478,7 @@ impl<'a> Model<'a> {
             .collect();
         Report {
             day,
-            pressure: p / weight,
+            pressure: self.field_pressure(),
             production: prod.0,
             injection: inj.0,
             produced: self.produced.0,
@@ -522,7 +534,7 @@ pub fn simulate(d: &Deck, opt: &Options, mut emit: impl FnMut(Report)) -> Result
         let mut retry = false;
         while target - day > 1e-9 {
             let remaining = target - day;
-            let trial = if dt < remaining && dt * 1.25 > remaining {
+            let trial = if dt + 1e-9 < remaining && dt * 1.25 > remaining {
                 remaining * 0.5
             } else {
                 dt.min(remaining)

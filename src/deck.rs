@@ -14,6 +14,10 @@ pub struct DeckWell {
     pub diameter: f64,
     pub skin: f64,
     pub wi: f64,
+    /// Whole-well productivity multiplier, applied to each completion.
+    pub mult: f64,
+    /// The injection rate is in reservoir bbl/day when true.
+    pub resv: bool,
     pub rate: f64,
     pub bhp: f64,
 }
@@ -87,7 +91,8 @@ pub struct Deck {
 type Table = Vec<Vec<f64>>;
 type Parse<T> = Result<T, String>;
 type Bounds = [usize; 6]; // inclusive, one-based
-                          // Guard allocations driven directly by DIMENS or a single repeated field.
+
+// Guard allocations driven directly by DIMENS or a single repeated field.
 const MAX_VALUES: usize = 32_000_000;
 
 fn require(ok: bool, reason: &str) -> Parse<()> {
@@ -123,6 +128,14 @@ fn field<'a>(row: &[&'a str], i: usize, default: &'a str) -> &'a str {
         .copied()
         .filter(|s| !s.is_empty())
         .unwrap_or(default)
+}
+
+fn phase(name: &str) -> &str {
+    if name == "WAT" {
+        "WATER"
+    } else {
+        name
+    }
 }
 
 // Gregorian serial day. Only differences appear in the simulation schedule.
@@ -168,85 +181,92 @@ fn calendar_day(row: &[&str]) -> Parse<f64> {
 
 // A deck may contain slashes in quoted paths and stars in well patterns.
 // Keep the raw slices borrowed until we know which kind of record this is.
+#[derive(Clone)]
 struct Input<'a> {
-    tokens: Vec<(usize, &'a str)>,
-    pos: usize,
+    lines: std::str::Lines<'a>,
+    rest: &'a str,
+    line: usize,
 }
 
 impl<'a> Input<'a> {
-    fn new(text: &'a str) -> Parse<Self> {
-        let mut tokens = Vec::new();
-        for (i, mut s) in text.lines().enumerate() {
-            loop {
-                s = s.trim_start_matches(|c: char| c.is_whitespace() || c == ',');
-                if s.is_empty() || s.starts_with("--") {
-                    break;
-                }
-                let len = match s.as_bytes()[0] {
-                    b'/' => 1,
-                    q @ (b'\'' | b'"') => {
-                        s[1..]
-                            .find(q as char)
-                            .ok_or_else(|| format!("line {} unterminated quoted value", i + 1))?
-                            + 2
-                    }
-                    _ => {
-                        let end = s
-                            .find(|c: char| c.is_whitespace() || c == ',' || c == '/')
-                            .unwrap_or(s.len());
-                        s[..end].find("--").unwrap_or(end)
-                    }
+    fn new(text: &'a str) -> Self {
+        Self {
+            lines: text.lines(),
+            rest: "",
+            line: 0,
+        }
+    }
+
+    // Tokenize on demand. A dense include can contain millions of numbers.
+    fn next(&mut self) -> Parse<Option<(usize, &'a str)>> {
+        loop {
+            let s = self
+                .rest
+                .trim_start_matches(|c: char| c.is_whitespace() || c == ',');
+            if s.is_empty() || s.starts_with("--") {
+                let Some(line) = self.lines.next() else {
+                    return Ok(None);
                 };
-                tokens.push((i + 1, &s[..len]));
-                s = &s[len..];
+                self.rest = line;
+                self.line += 1;
+                continue;
             }
+            let len = match s.as_bytes()[0] {
+                b'/' => 1,
+                q @ (b'\'' | b'"') => {
+                    s[1..]
+                        .find(q as char)
+                        .ok_or_else(|| format!("line {} unterminated quoted value", self.line))?
+                        + 2
+                }
+                _ => {
+                    let end = s
+                        .find(|c: char| c.is_whitespace() || c == ',' || c == '/')
+                        .unwrap_or(s.len());
+                    s[..end].find("--").unwrap_or(end)
+                }
+            };
+            self.rest = &s[len..];
+            return Ok(Some((self.line, &s[..len])));
         }
-        Ok(Self { tokens, pos: 0 })
     }
 
-    fn next(&mut self) -> Option<(usize, &'a str)> {
-        let t = self.tokens.get(self.pos).copied()?;
-        self.pos += 1;
-        Some(t)
-    }
-
-    fn skip_line(&mut self, line: usize) {
-        while self.tokens.get(self.pos).is_some_and(|t| t.0 == line) {
-            self.pos += 1;
+    // Visit each literal or run once, with the expanded start/count. This
+    // avoids both reparsing repeated numbers and building temporary arrays.
+    fn runs(&mut self, mut visit: impl FnMut(usize, usize, &'a str) -> Parse<()>) -> Parse<usize> {
+        let mut pos = 0;
+        while let Some((_, word)) = self.next()? {
+            if word == "/" {
+                // Eclipse records may end with annotations like "/ TABLE No. 01".
+                if !self.rest.split("--").next().unwrap().contains('/') {
+                    self.rest = "";
+                }
+                return Ok(pos);
+            }
+            let (n, v) = if word.starts_with(['\'', '"']) {
+                (1, &word[1..word.len() - 1])
+            } else if let Some((n, v)) = word
+                .split_once('*')
+                .filter(|(n, _)| n.bytes().all(|b| b.is_ascii_digit()))
+            {
+                (if n.is_empty() { 1 } else { integer(n)? }, v)
+            } else {
+                (1, word)
+            };
+            require(n > 0 && n <= MAX_VALUES - pos, "invalid repeat count")?;
+            visit(pos, n, v)?;
+            pos += n;
         }
+        Err("unterminated slash record".into())
     }
 
     fn record(&mut self) -> Parse<Vec<&'a str>> {
         let mut out = Vec::new();
-        while let Some((line, word)) = self.next() {
-            if word == "/" {
-                // Eclipse records may end with annotations like "/ TABLE No. 01".
-                if !self.tokens[self.pos..]
-                    .iter()
-                    .take_while(|t| t.0 == line)
-                    .any(|t| t.1 == "/")
-                {
-                    self.skip_line(line);
-                }
-                return Ok(out);
-            }
-            if word.starts_with(['\'', '"']) {
-                out.push(&word[1..word.len() - 1]);
-            } else if let Some((n, value)) = word
-                .split_once('*')
-                .filter(|(n, _)| n.bytes().all(|b| b.is_ascii_digit()))
-            {
-                let n = if n.is_empty() { 1 } else { integer(n)? };
-                require(
-                    n > 0 && n <= MAX_VALUES.saturating_sub(out.len()),
-                    "invalid repeat count",
-                )?;
-                out.resize(out.len() + n, value);
-            } else {
-                out.push(word);
-            }
-        }
-        Err("unterminated slash record".into())
+        self.runs(|pos, n, v| {
+            out.resize(pos + n, v);
+            Ok(())
+        })?;
+        Ok(out)
     }
 }
 
@@ -271,9 +291,16 @@ fn tuning(src: &mut Input<'_>) -> Parse<Option<Tuning>> {
         dt.iter()
             .skip(3)
             .chain(&tolerance)
-            .chain(it.iter().skip(3))
+            .chain(it.get(3))
+            .chain(it.iter().skip(5))
             .all(|s| s.is_empty()),
-        "only TSINIT, TSMAXZ, TSMINZ, NEWTMX, NEWTMN and LITMAX are supported",
+        "only TSINIT, TSMAXZ, TSMINZ, NEWTMX, NEWTMN, LITMAX and MXWSIT are accepted",
+    )?;
+    // MXWSIT concerns the separate well iteration used in Flow. Darcy
+    // analytically eliminates well pressures, so there is no inner loop.
+    require(
+        integer(field(&it, 4, "8"))? > 0,
+        "MXWSIT must be a positive integer",
     )?;
     if dt.iter().chain(&it).all(|s| s.is_empty()) {
         return Ok(None);
@@ -419,24 +446,37 @@ impl Parser {
         Ok(v)
     }
 
-    fn array(&mut self, key: &str, r: &[&str]) -> Parse<()> {
-        let mut b = self.bounds(&[])?;
-        if key == "TOPS" && self.bounds.is_none() && r.len() == self.d.nx * self.d.ny {
-            b[5] = 1;
-        }
+    fn array(&mut self, key: &str, src: &mut Input<'_>) -> Parse<()> {
+        let b = self.bounds(&[])?;
         let size = (b[1] + 1 - b[0]) * (b[3] + 1 - b[2]) * (b[5] + 1 - b[4]);
+        let n = if self.bounds.is_none() {
+            let v = self.property(key)?;
+            src.runs(|pos, n, s| {
+                let cells = v.get_mut(pos..pos + n).ok_or("too many grid entries")?;
+                if !s.is_empty() {
+                    cells.fill(num(s)?);
+                }
+                Ok(())
+            })?
+        } else {
+            let mut cells = self.cells(b);
+            let v = self.property(key)?;
+            src.runs(|_, n, s| {
+                let value = if s.is_empty() { None } else { Some(num(s)?) };
+                for _ in 0..n {
+                    let c = cells.next().ok_or("too many grid entries")?;
+                    if let Some(x) = value {
+                        v[c] = x;
+                    }
+                }
+                Ok(())
+            })?
+        };
+        let first_layer = key == "TOPS" && self.bounds.is_none() && n == self.d.nx * self.d.ny;
         require(
-            size == r.len(),
-            &format!("expected {size} entries, found {}", r.len()),
-        )?;
-        let cells = self.cells(b);
-        let v = self.property(key)?;
-        for (c, s) in cells.zip(r) {
-            if !s.is_empty() {
-                v[c] = num(s)?;
-            }
-        }
-        Ok(())
+            n == size || first_layer,
+            &format!("expected {size} entries, found {n}"),
+        )
     }
 
     fn operation(&mut self, key: &str, r: &[&str]) -> Parse<()> {
@@ -476,7 +516,8 @@ impl Parser {
             self.current.push(DeckWell {
                 name: pattern.into(),
                 depth,
-                phase: r[5].into(),
+                mult: 1.,
+                phase: phase(r[5]).into(),
                 ..Default::default()
             });
             return Ok(());
@@ -491,7 +532,18 @@ impl Parser {
                 continue;
             }
             found = true;
-            if key == "COMPDAT" {
+            if key == "WPIMULT" {
+                require(
+                    r.len() <= 7 && r.iter().skip(2).all(|s| s.is_empty()) && !w.cells.is_empty(),
+                    "WPIMULT must apply to every completion of an existing well",
+                )?;
+                w.mult *= num(field(r, 1, "1"))?;
+                require(
+                    w.mult.is_finite() && w.mult > 0.,
+                    "invalid well productivity multiplier",
+                )?;
+                self.changed = true;
+            } else if key == "COMPDAT" {
                 require(
                     self.d.tstep.is_empty(),
                     "late completion changes unsupported",
@@ -548,15 +600,21 @@ impl Parser {
                 )?;
                 if inj {
                     require(
-                        matches!(r[1], "GAS" | "WATER"),
+                        matches!(phase(r[1]), "GAS" | "WATER"),
                         "unsupported injected phase",
                     )?;
-                    w.phase = r[1].into();
+                    w.phase = phase(r[1]).into();
                 }
                 w.injector = inj;
+                w.resv = inj && r[mode] == "RESV";
+                require(
+                    !w.resv || w.phase == "WATER",
+                    "RESV is supported only for water injectors",
+                )?;
                 w.bhp = num(field(r, bhp, if inj { "100000" } else { "14.7" }))?;
                 let slot = match (inj, r[mode]) {
                     (true, "RATE") => 4,
+                    (true, "RESV") => 5,
                     (false, "ORAT") => {
                         w.phase = "OIL".into();
                         3
@@ -568,7 +626,7 @@ impl Parser {
                     (_, "BHP") => bhp,
                     _ => {
                         return Err(
-                            "expected ORAT or GRAT producer, RATE injector or BHP control".into(),
+                            "expected ORAT/GRAT producer, RATE/RESV injector or BHP control".into(),
                         )
                     }
                 };
@@ -622,8 +680,8 @@ impl Parser {
     }
 
     fn source(&mut self, text: &str, path: &Path) -> Parse<()> {
-        let mut src = Input::new(text).map_err(|e| format!("{}: {e}", path.display()))?;
-        while let Some((line, key)) = src.next() {
+        let mut src = Input::new(text);
+        while let Some((line, key)) = src.next().map_err(|e| format!("{}: {e}", path.display()))? {
             if key == "END" {
                 break;
             }
@@ -636,8 +694,8 @@ impl Parser {
                 continue;
             }
             if key == "TITLE" {
-                let (title_line, _) = src.next().ok_or("missing TITLE")?;
-                src.skip_line(title_line);
+                src.next()?.ok_or("missing TITLE")?;
+                src.rest = "";
                 continue;
             }
             self.parse(key, &mut src, path)
@@ -695,15 +753,23 @@ impl Parser {
             },
             "RUNSPEC" | "GRID" | "PROPS" | "SOLUTION" | "EDIT" | "REGIONS" | "OIL" | "GAS"
             | "WATER" | "DISGAS" | "VAPOIL" | "FIELD" | "ECHO" | "NOECHO" | "UNIFIN"
-            | "UNIFOUT" | "INIT" => {}
+            | "UNIFOUT" | "INIT" | "OLDTRAN" => {}
+            "CPR" => require(src.record()?.is_empty(), "expected an empty CPR record")?,
+            "NSTACK" => {
+                let r = src.record()?;
+                require(
+                    r.len() <= 1 && integer(field(&r, 0, "10"))? > 0,
+                    "expected a positive linear solver stack size",
+                )?;
+            }
             "START" => {
                 require(self.d.tstep.is_empty(), "late START")?;
                 self.start = Some(calendar_day(&src.record()?)?);
             }
             "WELLDIMS" | "GRIDFILE" | "MESSAGES" | "RPTSCHED" | "RPTRST" => {
                 src.record()?;
-                if key == "WELLDIMS" && src.tokens.get(src.pos).is_some_and(|x| x.1 == "/") {
-                    src.next();
+                if key == "WELLDIMS" && src.clone().next()?.is_some_and(|x| x.1 == "/") {
+                    src.next()?;
                 }
             }
             "TUNING" => {
@@ -764,11 +830,9 @@ impl Parser {
                 self.bounds.take().ok_or("unmatched ENDBOX")?;
             }
             "DX" | "DY" | "DZ" | "PORO" | "PERMX" | "PERMY" | "PERMZ" | "TOPS" | "ACTNUM"
-            | "SWATINIT" | "PRESSURE" | "SGAS" | "SWAT" | "RS" => {
-                self.array(key, &src.record()?)?
-            }
+            | "SWATINIT" | "PRESSURE" | "SGAS" | "SWAT" | "RS" => self.array(key, src)?,
             "PATHS" | "COPY" | "EQUALS" | "MULTIPLY" | "ADD" | "PVTO" | "PVTG" | "COMPDAT"
-            | "WELSPECS" | "WCONPROD" | "WCONINJE" => loop {
+            | "WELSPECS" | "WCONPROD" | "WCONINJE" | "WPIMULT" => loop {
                 let r = src.record()?;
                 if r.is_empty() {
                     break;
@@ -1026,7 +1090,6 @@ impl Parser {
                 .all(|v| v.len() == n),
             "missing DIMENS, DX/DY/DZ, TOPS, PORO or PERMX/PERMY/PERMZ",
         )?;
-        require(d.actnum.contains(&1.), "no active cells")?;
         let explicit = d.equil.is_empty();
         if vap {
             let e = &d.equil;
@@ -1071,6 +1134,10 @@ impl Parser {
             if d.actnum[i] == 0. {
                 continue;
             }
+            if d.actnum[i] == 1. && d.poro[i] == 0. {
+                d.actnum[i] = 0.;
+                continue;
+            }
             require(
                 d.actnum[i] == 1.
                     && d.poro[i] > 0.
@@ -1109,9 +1176,12 @@ impl Parser {
                 }
             }
         }
+        require(d.actnum.contains(&1.), "no active cells")?;
         for w in d.wells.iter_mut().chain(d.controls.values_mut().flatten()) {
+            // Continuous COMPDAT ranges can cross inactive layers.
+            w.cells.retain(|&i| d.actnum[i] == 1.);
             require(
-                !w.cells.is_empty() && w.bhp > 0. && w.cells.iter().all(|&i| d.actnum[i] == 1.),
+                !w.cells.is_empty() && w.bhp > 0.,
                 &format!("missing control or invalid completion for {}", w.name),
             )?;
             w.cells.sort_unstable();
@@ -1331,13 +1401,35 @@ END
 
     #[test]
     fn lexer_keeps_quoted_paths_and_wildcards() {
-        let mut input = Input::new("'a/b--x' 'P*' 2* * 2*3 / -- comment").unwrap();
+        let mut input = Input::new("'a/b--x' 'P*' 2* * 2*3 / -- comment");
         assert_eq!(
             input.record().unwrap(),
             ["a/b--x", "P*", "", "", "", "3", "3"]
         );
-        assert!(Input::new("'incomplete").is_err());
-        assert!(Input::new("1 2").unwrap().record().is_err());
+        assert!(Input::new("'incomplete").record().is_err());
+        assert!(Input::new("1 2").record().is_err());
+    }
+
+    #[test]
+    fn quarter_wells_with_inactive_layers_and_reservoir_rate() {
+        let s = SAMPLE
+            .replace("4*0.2", "0.2 1e-6 0 0.2")
+            .replace("WCONINJE", "WPIMULT\n'P*' 0.25 5* /\n/\nWCONINJE")
+            .replace("GAS OPEN RATE 450 *", "WAT OPEN RESV * 5000")
+            .replace("SCHEDULE", "SCHEDULE\nTUNING\n0.1 5 / / 2* 40 * 12 /");
+        let d = parse(&s).unwrap();
+        assert_eq!(d.actnum, [1., 1., 0., 0.]);
+        assert_eq!(d.wells[0].cells, [0]);
+        assert_eq!(d.wells[0].mult, 0.25);
+        assert_eq!(d.controls[&2][0].mult, 0.25);
+        assert_eq!(d.wells[1].phase, "WATER");
+        assert_eq!(d.wells[1].mult, 1.);
+        assert_eq!(d.wells[1].rate, 5000.);
+        assert!(d.wells[1].resv);
+        assert_eq!(d.tuning.unwrap().max_linear, 40);
+        assert!(parse(&s.replace("0.25 5*", "0.25 1 4*")).is_err());
+        assert!(parse(&s.replace("WAT OPEN", "GAS OPEN")).is_err());
+        assert!(parse(&s.replace("0.2 1e-6", "0 1e-6")).is_err());
     }
 
     #[test]

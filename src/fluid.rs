@@ -288,7 +288,7 @@ impl Fluid {
         [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]
     }
 
-    fn water_pvt(&self, p: D) -> [D; 2] {
+    pub(crate) fn water_pvt(&self, p: D) -> [D; 2] {
         let [pr, bw, cw, mu, cv] = self.water;
         let dp = p - c(pr);
         [

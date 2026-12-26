@@ -29,9 +29,11 @@ cargo test deck::tests -- --include-ignored
 | SPE3CASE2 | 324 | 175 | Wet gas with a change in injection rate after five years |
 | SPE9 | 9,000 | 90 | Water injection, dipping layers and changes to 25 producer targets |
 | SPE10-MOD01-01 | 2,000 | 800 | Dead oil, gas injection and 20 completions per well |
+| SPE10-MOD02-01 | 1,094,421 | 33 | Four quarter wells and a reservoir-volume water injector |
 
-These are input tests. Numerical convergence, agreement with reference results
-and elapsed time are separate checks.
+Model 2 uses a separate download and test, described below. These are input
+tests. Numerical convergence, agreement with reference results and elapsed
+time are separate checks.
 
 ## What the simulator uses
 
@@ -44,7 +46,8 @@ and elapsed time are separate checks.
 - **Grid.** `DIMENS`, `DX`, `DY`, `DZ`, `TOPS`, `PORO`, `PERMX`, `PERMY`, `PERMZ`
   describe Cartesian cells. Supply all cell arrays in I-fastest order. The first
   layer of `TOPS` suffices for contiguous columns. `ACTNUM` defaults to one.
-  Active cells need positive porosity and permeability. `BOX` and `ENDBOX`
+  Zero porosity deactivates a cell. Positive porosity, including very small
+  values, is retained. Active cells need positive permeability. `BOX` and `ENDBOX`
   restrict assignments. `COPY`, `MULTIPLY`, `ADD` and `EQUALS` accept optional
   inclusive I, J and K bounds. The reader limits grid dimensions and repeat
   expansion to 32 million values each.
@@ -65,9 +68,14 @@ and elapsed time are separate checks.
 - **Wells.** Define all wells using `WELSPECS` and `COMPDAT` before the first
   report interval. Use open, vertical completions with one diameter, skin and
   connection factor per well. A missing reference depth uses the first
-  completion center. The default diameter is 1 ft. A positive connection factor
+  active completion center. The reader skips inactive completions and rejects
+  wells with none left. The default diameter is 1 ft. A positive connection factor
   overrides the geometric well index. `WCONPROD` accepts `ORAT`, `GRAT` and `BHP`.
-  `WCONINJE` accepts `RATE` and `BHP` for gas or water. Injection rates can be
+  `WCONINJE` accepts `RATE` and `BHP` for gas or water and `RESV` for water in
+  reservoir bbl/day. Darcy converts this target to surface volume at the
+  hydrocarbon pore volume weighted field pressure of the previous accepted
+  state. `WAT` is an alias for `WATER`. `WPIMULT` scales the
+  productivity of all connections in matching wells. Injection rates can be
   reduced to zero between intervals. Rate controls may also
   specify a BHP bound. Darcy uses 14.7 psia for producers and 100,000 psia for
   injectors when the bound is absent. The drainage radius in `WELSPECS` is
@@ -104,6 +112,26 @@ Oil can condense and migrate during the run. The oil–gas capillary pressure
 curve must be zero. Wet gas with a mixed initial oil and gas column,
 `SWATINIT`, `RSVD`, `DRSDT` or explicit initial state arrays is unsupported.
 
+## SPE10 model 2
+
+Fetch the larger includes with `python3 bench/spe10/fetch.py`. The original
+60 × 220 × 85 grid has 27,579 cells with zero porosity. Eleven inactive
+completions are omitted. Active completion counts are 82, 83, 84 and 81 for
+the producers and 84 for the injector. The producers use a factor of 0.25.
+The water injector targets 5,000 reservoir bbl/day with a 10,000 psia limit.
+
+`OLDTRAN` uses Darcy's standard Cartesian transmissibilities. The reader
+accepts an empty `CPR` record, `NSTACK` and the `MXWSIT` well-iteration item of
+`TUNING` as metadata. Darcy makes its own pressure preconditioning choice
+and solves the common well pressure analytically. The [CUDA solver](cuda.md)
+retains the injector pressure in the linearized system to preserve sparse
+coupling across layers. See [model 2 histories](../results/spe10/README.md)
+for the 2,000-day schedules.
+
+The [model 2 pressure test](../results/spe10/amg.md) checks the input,
+builds a scalar operator on all active cells and exercises the CPU algebraic
+multigrid preconditioner. It includes the command to reproduce the timings.
+
 ## Limits
 
 Section markers, `TITLE`, `ECHO`, `NOECHO`, `UNIFIN`, `UNIFOUT`, `INIT`,
@@ -116,4 +144,4 @@ Darcy's own settings.
 Unsupported simulation keywords outside the summary section produce an error.
 Examples include solvents, thermal models, corner-point
 geometry, aquifers, multiple PVT regions, multisegment wells, group controls
-and well shut-ins. SPE5 and SPE10 model 2 are outside this coverage.
+and well shut-ins. SPE5 is outside this coverage.
