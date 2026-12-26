@@ -1,0 +1,80 @@
+{
+  "case": "SPE9",
+  "cpu": {
+    "vendor_id": "GenuineIntel",
+    "cpu family": "6",
+    "model": "143"
+  },
+  "gpu": "NVIDIA H100 80GB HBM3, 81559 MiB, 620.70.10",
+  "version": "flow 2026.10",
+  "image": "openporousmedia/opmreleases:2026.10_nvidia",
+  "options": [
+    "--linear-solver=dilu",
+    "--linear-solver-accelerator=cpu",
+    "--matrix-add-well-contributions=true",
+    "--threads-per-process=1"
+  ],
+  "deck_sha256": "fb0ff9c203b2ecdb87e75a23cb574e47eaf6576aee2a5c0730f05b13ec39f709",
+  "runs": [
+    {
+      "wall_s": 9.849227,
+      "user_s": 9.14,
+      "kernel_s": 0.37,
+      "peak_rss_kib": 1520740,
+      "threads": 1,
+      "steps": 94,
+      "newton": 345,
+      "linear": 1263,
+      "simulation_s": 9.05,
+      "io_s": 0.0,
+      "assembly_s": 4.07,
+      "linear_s": 2.63
+    },
+    {
+      "wall_s": 9.83778,
+      "user_s": 9.11,
+      "kernel_s": 0.33999999999999997,
+      "peak_rss_kib": 1522852,
+      "threads": 1,
+      "steps": 94,
+      "newton": 345,
+      "linear": 1263,
+      "simulation_s": 9.05,
+      "io_s": 0.0,
+      "assembly_s": 4.07,
+      "linear_s": 2.62
+    },
+    {
+      "wall_s": 9.813275,
+      "user_s": 9.12,
+      "kernel_s": 0.27999999999999997,
+      "peak_rss_kib": 1523108,
+      "threads": 1,
+      "steps": 94,
+      "newton": 345,
+      "linear": 1263,
+      "simulation_s": 9.04,
+      "io_s": 0.0,
+      "assembly_s": 4.07,
+      "linear_s": 2.61
+    }
+  ],
+  "with_output": {
+    "wall_s": 10.062886,
+    "user_s": 9.97,
+    "kernel_s": 0.63,
+    "peak_rss_kib": 1521424,
+    "threads": 1,
+    "steps": 94,
+    "newton": 345,
+    "linear": 1263,
+    "simulation_s": 9.24,
+    "io_s": 0.08,
+    "assembly_s": 4.13,
+    "linear_s": 2.66
+  },
+  "median_wall_s": 9.83778,
+  "median_simulation_s": 9.05,
+  "median_linear_s": 2.62,
+  "median_peak_rss_kib": 1522852
+}

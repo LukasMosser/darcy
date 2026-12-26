@@ -1,0 +1,313 @@
+{
+  "case": "SPE10-MOD02-01",
+  "ranks": 16,
+  "memory_mib": 32768,
+  "cpu": {
+    "vendor_id": "AuthenticAMD",
+    "cpu family": "25",
+    "model": "1",
+    "model name": "unknown"
+  },
+  "version": "flow 2024.10",
+  "deck_sha256": "fbe048eefa6ddc292cebc33c1fa5ef8b30890ef51a9a729fdc54084f6c5393b1",
+  "command": [
+    "mpirun",
+    "--allow-run-as-root",
+    "--oversubscribe",
+    "--bind-to",
+    "none",
+    "-np",
+    "16",
+    "flow",
+    ".data/spe10/SPE10-MOD02-01.DATA",
+    "--output-dir=output",
+    "--parsing-strictness=low",
+    "--enable-tuning=false",
+    "--enable-async-ecl-output=false",
+    "--linear-solver=cpr"
+  ],
+  "status": "completed",
+  "checkpoints": [
+    {
+      "day": 1.0,
+      "wall_s": 66.88,
+      "steps": 3,
+      "newton": 18,
+      "linear": 44
+    },
+    {
+      "day": 3.0,
+      "wall_s": 79.769,
+      "steps": 6,
+      "newton": 36,
+      "linear": 85
+    },
+    {
+      "day": 6.0,
+      "wall_s": 88.218,
+      "steps": 8,
+      "newton": 45,
+      "linear": 116
+    },
+    {
+      "day": 10.0,
+      "wall_s": 97.721,
+      "steps": 9,
+      "newton": 59,
+      "linear": 144
+    },
+    {
+      "day": 15.0,
+      "wall_s": 104.929,
+      "steps": 11,
+      "newton": 67,
+      "linear": 180
+    },
+    {
+      "day": 20.0,
+      "wall_s": 110.291,
+      "steps": 12,
+      "newton": 72,
+      "linear": 201
+    },
+    {
+      "day": 30.0,
+      "wall_s": 116.727,
+      "steps": 13,
+      "newton": 79,
+      "linear": 228
+    },
+    {
+      "day": 40.0,
+      "wall_s": 122.929,
+      "steps": 14,
+      "newton": 85,
+      "linear": 257
+    },
+    {
+      "day": 60.0,
+      "wall_s": 132.727,
+      "steps": 16,
+      "newton": 93,
+      "linear": 305
+    },
+    {
+      "day": 80.0,
+      "wall_s": 138.751,
+      "steps": 17,
+      "newton": 99,
+      "linear": 342
+    },
+    {
+      "day": 110.0,
+      "wall_s": 167.67,
+      "steps": 19,
+      "newton": 110,
+      "linear": 409
+    },
+    {
+      "day": 140.0,
+      "wall_s": 178.565,
+      "steps": 21,
+      "newton": 119,
+      "linear": 465
+    },
+    {
+      "day": 170.0,
+      "wall_s": 185.853,
+      "steps": 22,
+      "newton": 125,
+      "linear": 506
+    },
+    {
+      "day": 200.0,
+      "wall_s": 192.061,
+      "steps": 23,
+      "newton": 130,
+      "linear": 542
+    },
+    {
+      "day": 250.0,
+      "wall_s": 199.163,
+      "steps": 24,
+      "newton": 136,
+      "linear": 588
+    },
+    {
+      "day": 300.0,
+      "wall_s": 206.695,
+      "steps": 25,
+      "newton": 142,
+      "linear": 629
+    },
+    {
+      "day": 400.0,
+      "wall_s": 219.199,
+      "steps": 27,
+      "newton": 152,
+      "linear": 705
+    },
+    {
+      "day": 500.0,
+      "wall_s": 229.843,
+      "steps": 29,
+      "newton": 160,
+      "linear": 771
+    },
+    {
+      "day": 600.0,
+      "wall_s": 237.148,
+      "steps": 30,
+      "newton": 166,
+      "linear": 816
+    },
+    {
+      "day": 700.0,
+      "wall_s": 245.748,
+      "steps": 31,
+      "newton": 172,
+      "linear": 864
+    },
+    {
+      "day": 800.0,
+      "wall_s": 253.038,
+      "steps": 32,
+      "newton": 178,
+      "linear": 909
+    },
+    {
+      "day": 900.0,
+      "wall_s": 258.69,
+      "steps": 33,
+      "newton": 183,
+      "linear": 945
+    },
+    {
+      "day": 1000.0,
+      "wall_s": 281.734,
+      "steps": 37,
+      "newton": 195,
+      "linear": 1043
+    },
+    {
+      "day": 1100.0,
+      "wall_s": 298.437,
+      "steps": 40,
+      "newton": 203,
+      "linear": 1112
+    },
+    {
+      "day": 1200.0,
+      "wall_s": 310.109,
+      "steps": 42,
+      "newton": 211,
+      "linear": 1169
+    },
+    {
+      "day": 1300.0,
+      "wall_s": 317.052,
+      "steps": 43,
+      "newton": 217,
+      "linear": 1206
+    },
+    {
+      "day": 1400.0,
+      "wall_s": 323.43,
+      "steps": 44,
+      "newton": 222,
+      "linear": 1239
+    },
+    {
+      "day": 1500.0,
+      "wall_s": 330.356,
+      "steps": 45,
+      "newton": 226,
+      "linear": 1284
+    },
+    {
+      "day": 1600.0,
+      "wall_s": 343.211,
+      "steps": 47,
+      "newton": 232,
+      "linear": 1339
+    },
+    {
+      "day": 1700.0,
+      "wall_s": 353.162,
+      "steps": 49,
+      "newton": 238,
+      "linear": 1388
+    },
+    {
+      "day": 1800.0,
+      "wall_s": 358.724,
+      "steps": 50,
+      "newton": 242,
+      "linear": 1423
+    },
+    {
+      "day": 1900.0,
+      "wall_s": 363.639,
+      "steps": 51,
+      "newton": 246,
+      "linear": 1453
+    },
+    {
+      "day": 2000.0,
+      "wall_s": 369.169,
+      "steps": 52,
+      "newton": 250,
+      "linear": 1480
+    }
+  ],
+  "grid": [
+    "Total number of active cells: 1094421 / total pore volume: 13636601 RB",
+    "Load balancing distributes 1094421 active cells on 16 processes as follows:",
+    "  rank   owned cells   overlap cells   total cells",
+    "  well name            ranks with perforated cells"
+  ],
+  "returncode": 0,
+  "wall_s": 369.169,
+  "final_log": [
+    " Newton its= 3, linearizations= 4 (0.8sec), linear its= 23 (2.4sec)",
+    "",
+    "Starting time step 1, stepsize 67 days, at day 1633/1700, date = 23-Jul-1971",
+    " Newton its= 3, linearizations= 4 (0.8sec), linear its= 26 (2.8sec)",
+    "",
+    "Report step 30/33 at day 1700/2000, date = 28-Sep-1971",
+    "",
+    "Starting time step 0, stepsize 100 days, at day 1700/1800, date = 28-Sep-1971",
+    " Newton its= 4, linearizations= 5 (1.0sec), linear its= 35 (3.9sec)",
+    "",
+    "Report step 31/33 at day 1800/2000, date = 06-Jan-1972",
+    "",
+    "Starting time step 0, stepsize 100 days, at day 1800/1900, date = 06-Jan-1972",
+    " Newton its= 4, linearizations= 5 (1.0sec), linear its= 30 (3.4sec)",
+    "",
+    "Report step 32/33 at day 1900/2000, date = 15-Apr-1972",
+    "",
+    "Starting time step 0, stepsize 100 days, at day 1900/2000, date = 15-Apr-1972",
+    " Newton its= 4, linearizations= 5 (0.9sec), linear its= 27 (3.4sec)",
+    "",
+    "",
+    "================    End of simulation     ===============",
+    "",
+    "Number of MPI processes:        16",
+    "Threads per MPI process:         1",
+    "Setup time:                     31.22 s",
+    "  Deck input:                    7.22 s",
+    "Number of timesteps:            63",
+    "Simulation time:               336.53 s",
+    "  Assembly time:                70.53 s (Wasted: 10.6 s; 15.1%)",
+    "    Well assembly:               0.44 s (Wasted: 0.1 s; 17.9%)",
+    "  Linear solve time:           227.57 s (Wasted: 39.4 s; 17.3%)",
+    "    Linear setup:               55.37 s (Wasted: 9.9 s; 17.9%)",
+    "  Props/update time:            30.51 s (Wasted: 5.5 s; 18.0%)",
+    "  Pre/post step:                 6.30 s (Wasted: 0.3 s; 4.3%)",
+    "  Output write time:             0.71 s",
+    "Overall Linearizations:        353      (Wasted:    51; 14.4%)",
+    "Overall Newton Iterations:     301      (Wasted:    51; 16.9%)",
+    "Overall Linear Iterations:    1772      (Wasted:   292; 16.5%)",
+    ""
+  ]
+}

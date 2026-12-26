@@ -1,0 +1,124 @@
+{
+  "cpu": "AuthenticAMD family 25 model 1",
+  "arch": "x86_64",
+  "deck": "SPE1CASE2_SLGOF.DATA",
+  "deck_sha256": "357cc9b5ddead22d79851d0c759efbb3a809e46c479c73ee70359346e8c97733",
+  "version": "rustc 1.85.1 (4eb161250 2025-03-15) (built from a source tarball)",
+  "native_target": "native                  - Select the CPU of the current host (currently znver3).",
+  "runs": [
+    {
+      "wall_s": 0.124901,
+      "user_s": 0.11,
+      "kernel_s": 0.01,
+      "peak_rss_kib": 4828,
+      "threads": 1,
+      "steps": 123,
+      "newton": 407,
+      "linear": 589,
+      "simulation_s": 0.11731339,
+      "darcy": {
+        "active_cells": 300,
+        "report_steps": 120,
+        "accepted_steps": 123,
+        "rejected_steps": 0,
+        "newton_iterations": 407,
+        "linear_iterations": 589,
+        "max_cnv": 7.465102122374653e-05,
+        "max_balance": 9.834203795156557e-08,
+        "inventory_error": [
+          4.7271494216165574e-07,
+          -7.76612119640856e-11,
+          -1.4930572245296783e-07
+        ],
+        "solver_s": 0.11731339,
+        "wall_s": 0.11808056
+      }
+    },
+    {
+      "wall_s": 0.12577,
+      "user_s": 0.12,
+      "kernel_s": 0.0,
+      "peak_rss_kib": 4804,
+      "threads": 1,
+      "steps": 123,
+      "newton": 407,
+      "linear": 589,
+      "simulation_s": 0.11809654,
+      "darcy": {
+        "active_cells": 300,
+        "report_steps": 120,
+        "accepted_steps": 123,
+        "rejected_steps": 0,
+        "newton_iterations": 407,
+        "linear_iterations": 589,
+        "max_cnv": 7.465102122374653e-05,
+        "max_balance": 9.834203795156557e-08,
+        "inventory_error": [
+          4.7271494216165574e-07,
+          -7.76612119640856e-11,
+          -1.4930572245296783e-07
+        ],
+        "solver_s": 0.11809654,
+        "wall_s": 0.11865641
+      }
+    },
+    {
+      "wall_s": 0.125267,
+      "user_s": 0.12,
+      "kernel_s": 0.0,
+      "peak_rss_kib": 4820,
+      "threads": 1,
+      "steps": 123,
+      "newton": 407,
+      "linear": 589,
+      "simulation_s": 0.117140402,
+      "darcy": {
+        "active_cells": 300,
+        "report_steps": 120,
+        "accepted_steps": 123,
+        "rejected_steps": 0,
+        "newton_iterations": 407,
+        "linear_iterations": 589,
+        "max_cnv": 7.465102122374653e-05,
+        "max_balance": 9.834203795156557e-08,
+        "inventory_error": [
+          4.7271494216165574e-07,
+          -7.76612119640856e-11,
+          -1.4930572245296783e-07
+        ],
+        "solver_s": 0.117140402,
+        "wall_s": 0.117722622
+      }
+    }
+  ],
+  "with_output": {
+    "wall_s": 0.130012,
+    "user_s": 0.12,
+    "kernel_s": 0.01,
+    "peak_rss_kib": 4876,
+    "threads": 1,
+    "steps": 123,
+    "newton": 407,
+    "linear": 589,
+    "simulation_s": 0.118415101,
+    "darcy": {
+      "active_cells": 300,
+      "report_steps": 120,
+      "accepted_steps": 123,
+      "rejected_steps": 0,
+      "newton_iterations": 407,
+      "linear_iterations": 589,
+      "max_cnv": 7.465102122374653e-05,
+      "max_balance": 9.834203795156557e-08,
+      "inventory_error": [
+        4.7271494216165574e-07,
+        -7.76612119640856e-11,
+        -1.4930572245296783e-07
+      ],
+      "solver_s": 0.118415101,
+      "wall_s": 0.121171481
+    }
+  },
+  "median_wall_s": 0.125267,
+  "median_peak_rss_kib": 4820
+}

@@ -1,0 +1,269 @@
+{
+  "case": "SPE10-MOD01-01",
+  "image": "openporousmedia/opmreleases:2026.10_nvidia",
+  "cpu": {
+    "vendor_id": "AuthenticAMD",
+    "cpu family": "25",
+    "model": "1"
+  },
+  "gpu": "NVIDIA H100 80GB HBM3, 81559 MiB, 620.70.10",
+  "report_steps": 800,
+  "end_day": 8000,
+  "version": "flow 2026.10",
+  "deck_sha256": "cde2a28f8042d1ddeef868994d5d7c9f5da5cb2b64e5d3dab3b6abdb25c3178f",
+  "include_sha256": "edcf2cf6019a2f97d602cbf48b6662cc63ec1342118df14ab3fa4fc26c955e59",
+  "options": [
+    "--threads-per-process=1",
+    "--linear-solver-accelerator=gpu",
+    "--matrix-add-well-contributions=true",
+    "--linear-solver=cusparse.json"
+  ],
+  "runs": [
+    {
+      "wall_s": 239.343149,
+      "user_s": 228.51,
+      "kernel_s": 7.17,
+      "peak_rss_kib": 1544736,
+      "threads": 1,
+      "steps": 895,
+      "newton": 3266,
+      "linear": 167993,
+      "simulation_s": 238.42,
+      "io_s": 0.01,
+      "assembly_s": 6.13,
+      "linear_s": 226.56,
+      "gpu_log": [
+        "rank: 0, GPU: NVIDIA H100 80GB HBM3, Compute Capability: 9.0 (device 0 out of 1)"
+      ]
+    },
+    {
+      "wall_s": 238.574003,
+      "user_s": 227.89,
+      "kernel_s": 6.61,
+      "peak_rss_kib": 1542884,
+      "threads": 1,
+      "steps": 895,
+      "newton": 3266,
+      "linear": 167993,
+      "simulation_s": 237.31,
+      "io_s": 0.0,
+      "assembly_s": 5.99,
+      "linear_s": 225.77,
+      "gpu_log": [
+        "rank: 0, GPU: NVIDIA H100 80GB HBM3, Compute Capability: 9.0 (device 0 out of 1)"
+      ]
+    },
+    {
+      "wall_s": 242.076074,
+      "user_s": 230.08,
+      "kernel_s": 8.23,
+      "peak_rss_kib": 1544164,
+      "threads": 1,
+      "steps": 895,
+      "newton": 3266,
+      "linear": 167993,
+      "simulation_s": 240.83,
+      "io_s": 0.01,
+      "assembly_s": 5.98,
+      "linear_s": 229.42,
+      "gpu_log": [
+        "rank: 0, GPU: NVIDIA H100 80GB HBM3, Compute Capability: 9.0 (device 0 out of 1)"
+      ]
+    }
+  ],
+  "with_output": {
+    "wall_s": 242.37652,
+    "user_s": 240.64,
+    "kernel_s": 10.71,
+    "peak_rss_kib": 1545576,
+    "threads": 1,
+    "steps": 895,
+    "newton": 3266,
+    "linear": 167993,
+    "simulation_s": 241.01,
+    "io_s": 0.27,
+    "assembly_s": 6.27,
+    "linear_s": 228.12,
+    "gpu_log": [
+      "rank: 0, GPU: NVIDIA H100 80GB HBM3, Compute Capability: 9.0 (device 0 out of 1)"
+    ]
+  },
+  "probe_100_days": [
+    {
+      "options": [
+        "--threads-per-process=1",
+        "--linear-solver-accelerator=gpu",
+        "--matrix-add-well-contributions=true",
+        "--linear-solver=cpr_trueimpes"
+      ],
+      "exit": 1,
+      "messages": [
+        "rank: 0, GPU: NVIDIA H100 80GB HBM3, Compute Capability: 9.0 (device 0 out of 1)",
+        "Error: [/sources/opm-simulators/opm/simulators/linalg/setupPropertyTree.cpp:189] GPU accelerator selected, but no GPU AMG backend is available. Enable AMGX or build Hypre with CUDA/HIP, or use a different preconditioner (e.g., DILU by setting --linear-solver=dilu).",
+        "Simulation aborted as program threw an unexpected exception: Could not allocate model: [/sources/opm-simulators/opm/simulators/linalg/setupPropertyTree.cpp:189] GPU accelerator selected, but no GPU AMG backend is available. Enable AMGX or build Hypre with CUDA/HIP, or use a different preconditioner (e.g., DILU by setting --linear-solver=dilu)."
+      ]
+    },
+    {
+      "options": [
+        "--threads-per-process=1",
+        "--linear-solver-accelerator=gpu",
+        "--matrix-add-well-contributions=true",
+        "--linear-solver=cusparse.json"
+      ],
+      "exit": 0,
+      "messages": [
+        "rank: 0, GPU: NVIDIA H100 80GB HBM3, Compute Capability: 9.0 (device 0 out of 1)",
+        "Simulation time:                 9.35 s",
+        "Overall Linear Iterations:    6144      (Wasted:     0; 0.0%)"
+      ]
+    },
+    {
+      "options": [
+        "--threads-per-process=1",
+        "--linear-solver-accelerator=gpu",
+        "--matrix-add-well-contributions=true",
+        "--linear-solver=ilu0",
+        "--linear-solver-max-iter=300"
+      ],
+      "exit": 0,
+      "messages": [
+        "rank: 0, GPU: NVIDIA H100 80GB HBM3, Compute Capability: 9.0 (device 0 out of 1)",
+        "Simulation time:                11.84 s",
+        "Overall Linear Iterations:    4997      (Wasted:     0; 0.0%)"
+      ]
+    },
+    {
+      "options": [
+        "--threads-per-process=1",
+        "--linear-solver-accelerator=gpu",
+        "--matrix-add-well-contributions=true",
+        "--linear-solver=dilu",
+        "--linear-solver-max-iter=300"
+      ],
+      "exit": 0,
+      "messages": [
+        "rank: 0, GPU: NVIDIA H100 80GB HBM3, Compute Capability: 9.0 (device 0 out of 1)",
+        "Simulation time:                15.31 s",
+        "Overall Linear Iterations:    6165      (Wasted:   716; 11.6%)"
+      ]
+    }
+  ],
+  "verification_100_days": {
+    "wall_s": 10.632932,
+    "user_s": 9.41,
+    "kernel_s": 0.83,
+    "peak_rss_kib": 1569924,
+    "threads": 1,
+    "steps": 31,
+    "newton": 208,
+    "linear": 6144,
+    "simulation_s": 9.74,
+    "io_s": 0.0,
+    "assembly_s": 0.35,
+    "linear_s": 9.13,
+    "gpu_log": [
+      "rank: 0, GPU: NVIDIA H100 80GB HBM3, Compute Capability: 9.0 (device 0 out of 1)"
+    ]
+  },
+  "cupti": [
+    {
+      "kernel": "void bsrsv2_solve_lower_nontranspose_byLevel_fast<double, 5, 3, false>(int, int, double const*, int const*, int const*, int, double*, int*, int*, int*, int, int*)",
+      "launches": 12414,
+      "time_ns": 3268258665
+    },
+    {
+      "kernel": "void bsrsv2_solve_upper_nontranspose_byLevel_fast<double, 5, 3, false>(int, int, double const*, int const*, int const*, int, double*, int*, int*, int*, int, int*)",
+      "launches": 12414,
+      "time_ns": 3264811828
+    },
+    {
+      "kernel": "void nrm2_kernel<double, double, double, 0, 0, 128>(cublasNrm2Params<int, double, double>)",
+      "launches": 25244,
+      "time_ns": 299074417
+    },
+    {
+      "kernel": "void bsrilu02_solve_leftLookingWholeRow_byLevel_fast<double, 5, 3, false>(int, int, double*, int const*, int const*, int const*, int, int*, int*, int*, int*, int, double*, double*)",
+      "launches": 208,
+      "time_ns": 241034119
+    },
+    {
+      "kernel": "void bsrmv_tiny_core<double, 2, 3, 2, 5, false>(cusparseBsrmvParams<double>)",
+      "launches": 12622,
+      "time_ns": 54846737
+    },
+    {
+      "kernel": "void axpy_kernel_val<double, double>(cublasAxpyParamsVal<double, double, double>)",
+      "launches": 36952,
+      "time_ns": 47871063
+    },
+    {
+      "kernel": "void reduce_1Block_kernel<double, 128, 7, cublasGemvTensorStridedBatched<double>, cublasGemvTensorStridedBatched<double>, cublasGemvTensorStridedBatched<double> >(double const*, double, cublasGemvTensorStridedBatched<double>, int, double const*, double, cublasGemvTensorStridedBatched<double>, cublasGemvTensorStridedBatched<double>, cublasPointerMode_t, cublasLtEpilogue_t, cublasGemvTensorStridedBatched<biasType<cublasGemvTensorStridedBatched<double>::value_type, double>::type const>)",
+      "launches": 24828,
+      "time_ns": 40570916
+    },
+    {
+      "kernel": "void dot_kernel<double, 128, 0, cublasDotParams<cublasGemvTensor<double const>, cublasGemvTensorStridedBatched<double> > >(cublasDotParams<cublasGemvTensor<double const>, cublasGemvTensorStridedBatched<double> >)",
+      "launches": 24828,
+      "time_ns": 37721898
+    },
+    {
+      "kernel": "void scale_bsrsv2<double, 256>(int, double const*, double, int, double const*, double*)",
+      "launches": 24828,
+      "time_ns": 29619514
+    },
+    {
+      "kernel": "void scal_kernel_val<double, double>(cublasScalParamsVal<double, double>)",
+      "launches": 18476,
+      "time_ns": 21808508
+    },
+    {
+      "kernel": "void Opm::gpuistl::detail::(anonymous namespace)::setVectorValueKernel<double>(double*, unsigned long, double)",
+      "launches": 12830,
+      "time_ns": 13312682
+    },
+    {
+      "kernel": "void csrsv2_analysis_upper_nontrans_kernel<5, 3>(int, int const*, int const*, int*, int, int*, int*, int*, int)",
+      "launches": 1,
+      "time_ns": 351523
+    },
+    {
+      "kernel": "void csrsv2_analysis_lower_nontrans_kernel<5, 3>(int, int const*, int const*, int*, int, int*, int*, int*, int)",
+      "launches": 1,
+      "time_ns": 336291
+    },
+    {
+      "kernel": "void stable_sort_by_key_domino_phase1<256, 4>(int, int, int, int*, int*, int*, int*, int*, int*)",
+      "launches": 24,
+      "time_ns": 59681
+    },
+    {
+      "kernel": "void bsrilu02_analysis_leftLookingWholeRow<5, 3>(int, int const*, int const*, int*, int, int*, int*, int*, int*)",
+      "launches": 1,
+      "time_ns": 55936
+    },
+    {
+      "kernel": "void stable_sort_by_key_stop_core<256, 4>(int, int*, int*)",
+      "launches": 3,
+      "time_ns": 3680
+    },
+    {
+      "kernel": "void set_identy<128>(int, int*)",
+      "launches": 3,
+      "time_ns": 2880
+    }
+  ],
+  "cusparse_json": {
+    "solver": "bicgstab",
+    "tol": 0.01,
+    "maxiter": 300,
+    "verbosity": 0,
+    "preconditioner": {
+      "type": "ilu0",
+      "relaxation": 1.0
+    }
+  },
+  "median_wall_s": 239.343149,
+  "median_simulation_s": 238.42,
+  "median_linear_s": 226.56,
+  "median_peak_rss_kib": 1544164
+}

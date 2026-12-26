@@ -1,0 +1,140 @@
+{
+  "deck": "SPE3CASE1.DATA",
+  "deck_sha256": "f401847115d089d534fc40648545caf47605381f9e1e189467deebbf78602299",
+  "cpu": "Apple M1 Pro",
+  "arch": "arm64",
+  "rustc": "rustc 1.92.0 (ded5c06cf 2025-12-08)",
+  "threads": 1,
+  "with_output": {
+    "active_cells": 324,
+    "report_steps": 175,
+    "accepted_steps": 181,
+    "rejected_steps": 0,
+    "newton_iterations": 398,
+    "linear_iterations": 398,
+    "max_cnv": 9.619947533468493e-05,
+    "max_balance": 9.966003316908435e-08,
+    "inventory_error": [
+      -1.6037680326436503e-06,
+      5.819085515867059e-08,
+      1.0282596519063278e-06
+    ],
+    "solver_s": 0.124345458,
+    "wall_s": 0.126682334,
+    "process_s": 0.33652062504552305,
+    "user_s": 0.11656599999999999,
+    "kernel_s": 0.0032029999999999997,
+    "peak_rss_bytes": 2801664
+  },
+  "runs": [
+    {
+      "active_cells": 324,
+      "report_steps": 175,
+      "accepted_steps": 181,
+      "rejected_steps": 0,
+      "newton_iterations": 398,
+      "linear_iterations": 398,
+      "max_cnv": 9.619947533468493e-05,
+      "max_balance": 9.966003316908435e-08,
+      "inventory_error": [
+        -1.6037680326436503e-06,
+        5.819085515867059e-08,
+        1.0282596519063278e-06
+      ],
+      "solver_s": 0.120707125,
+      "wall_s": 0.121032083,
+      "process_s": 0.12440924998372793,
+      "user_s": 0.11536099999999999,
+      "kernel_s": 0.002153,
+      "peak_rss_bytes": 2703360
+    },
+    {
+      "active_cells": 324,
+      "report_steps": 175,
+      "accepted_steps": 181,
+      "rejected_steps": 0,
+      "newton_iterations": 398,
+      "linear_iterations": 398,
+      "max_cnv": 9.619947533468493e-05,
+      "max_balance": 9.966003316908435e-08,
+      "inventory_error": [
+        -1.6037680326436503e-06,
+        5.819085515867059e-08,
+        1.0282596519063278e-06
+      ],
+      "solver_s": 0.119074,
+      "wall_s": 0.119280292,
+      "process_s": 0.12200091686099768,
+      "user_s": 0.114614,
+      "kernel_s": 0.001562,
+      "peak_rss_bytes": 2703360
+    },
+    {
+      "active_cells": 324,
+      "report_steps": 175,
+      "accepted_steps": 181,
+      "rejected_steps": 0,
+      "newton_iterations": 398,
+      "linear_iterations": 398,
+      "max_cnv": 9.619947533468493e-05,
+      "max_balance": 9.966003316908435e-08,
+      "inventory_error": [
+        -1.6037680326436503e-06,
+        5.819085515867059e-08,
+        1.0282596519063278e-06
+      ],
+      "solver_s": 0.124003958,
+      "wall_s": 0.124190417,
+      "process_s": 0.12716579204425216,
+      "user_s": 0.117059,
+      "kernel_s": 0.001984,
+      "peak_rss_bytes": 2605056
+    },
+    {
+      "active_cells": 324,
+      "report_steps": 175,
+      "accepted_steps": 181,
+      "rejected_steps": 0,
+      "newton_iterations": 398,
+      "linear_iterations": 398,
+      "max_cnv": 9.619947533468493e-05,
+      "max_balance": 9.966003316908435e-08,
+      "inventory_error": [
+        -1.6037680326436503e-06,
+        5.819085515867059e-08,
+        1.0282596519063278e-06
+      ],
+      "solver_s": 0.121726792,
+      "wall_s": 0.121912208,
+      "process_s": 0.12488470785319805,
+      "user_s": 0.11695,
+      "kernel_s": 0.001936,
+      "peak_rss_bytes": 2605056
+    },
+    {
+      "active_cells": 324,
+      "report_steps": 175,
+      "accepted_steps": 181,
+      "rejected_steps": 0,
+      "newton_iterations": 398,
+      "linear_iterations": 398,
+      "max_cnv": 9.619947533468493e-05,
+      "max_balance": 9.966003316908435e-08,
+      "inventory_error": [
+        -1.6037680326436503e-06,
+        5.819085515867059e-08,
+        1.0282596519063278e-06
+      ],
+      "solver_s": 0.122509291,
+      "wall_s": 0.122757792,
+      "process_s": 0.12592341611161828,
+      "user_s": 0.11688899999999999,
+      "kernel_s": 0.002152,
+      "peak_rss_bytes": 2637824
+    }
+  ],
+  "median_solver_s": 0.121726792,
+  "median_wall_s": 0.121912208,
+  "median_process_s": 0.12488470785319805,
+  "median_peak_rss_bytes": 2637824
+}

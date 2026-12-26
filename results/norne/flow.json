@@ -1,0 +1,43 @@
+{
+  "deck": "https://raw.githubusercontent.com/OPM/opm-tests/9707edc3cc965f107bd00234b61dd8f4b180f586/norne/NORNE_ATW2013.DATA",
+  "manifest_sha256": "8c755885fe0b7eb50a370abed996f7c747843757ee179911defa6729782493d5",
+  "flow": "2024.10 (Debian GNU/Linux trixie/sid: 2024.10+ds-6)",
+  "dry_run": {
+    "options": [
+      "--threads-per-process=1",
+      "--enable-dry-run=true"
+    ],
+    "unmodified_input": true,
+    "outputs": [
+      "EGRID",
+      "INIT",
+      "PRT"
+    ]
+  },
+  "restart_run": {
+    "options": [
+      "--threads-per-process=1"
+    ],
+    "reason": "The Flow dry run omits UNRST. A second run enables initial restart output.",
+    "solution_record_replacements": {
+      "FIP=3  SWAT /": "RESTART=2 FIP=3 SWAT /",
+      "BASIC=2 KRO KRW KRG /": "BASIC=2 KRO KRW KRG FIP FIPRES DEN BO BG BW /"
+    },
+    "schedule": "INCLUDE/BC0407_HIST01122006.SCH",
+    "schedule_change": "End after the first DATES block (14 Nov 1997). Keep prior controls.",
+    "selection": "Retain only SEQNUM 0 before SEQNUM 1 in UNRST. Discard day 8.",
+    "seqnum": 0,
+    "elapsed_days": 0.0,
+    "active_cells": 44431,
+    "initial_cell_sums_sm3": {
+      "FIPOIL": 160791439.11144257,
+      "FIPGAS": 27059690231.1084,
+      "FIPWAT": 402039081.3227005
+    }
+  },
+  "binary_sha256": {
+    "EGRID": "d77776b3ee4342557a75e539fe95da809bdb588a6d8e08777420d9156c10a214",
+    "INIT": "41586958e47ae896789dd68deee971b69028de485c5a820d5147249caffe4a6a",
+    "UNRST": "00fe1896eff26f5a13e7a7c754d46b6ec3267cf5d75ce00144e9e08aac82892e"
+  }
+}

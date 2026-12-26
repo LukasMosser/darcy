@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="643" viewBox="0 0 1100 643" role="img" aria-labelledby="title desc">
+<title id="title">Norne ATW 2013 from 6 to 14 November 1997</title>
+<desc id="desc">Paired CPU wall times and GPU acceleration. Darcy and Flow nearly coincide at the eight oil connections of each well. B-2H has internal crossflow.</desc>
+<rect width="1100" height="643" fill="white"/>
+<g font-family="Helvetica Neue, Arial, sans-serif">
+<text x="36" y="40" font-size="25" font-weight="700" text-anchor="start" fill="#112c40">Norne   /   6–14 November 1997</text>
+<text x="1062" y="39" font-size="14" font-weight="700" text-anchor="end" fill="#007d77">44,431 ACTIVE CELLS</text>
+<rect x="36.00" y="59" width="1026.00" height="1" fill="#d9e3e6"/>
+<text x="36" y="90" font-size="19" font-weight="700" text-anchor="start" fill="#112c40">End-to-end time</text>
+<text x="220" y="90" font-size="16" font-weight="400" text-anchor="start" fill="#425d70">Seconds per process, median of three trials on each host</text>
+<text x="36" y="129" font-size="17" font-weight="600" text-anchor="start" fill="#112c40">AMD host   ·   One CPU core</text>
+<text x="36" y="163" font-size="16" font-weight="400" text-anchor="start" fill="#112c40">Flow</text>
+<rect x="141.00" y="149" width="297.91" height="18" fill="#425d70"/>
+<text x="448.91288972800004" y="163" font-size="16" font-weight="600" text-anchor="start" fill="#112c40">6.476 s</text>
+<text x="36" y="198" font-size="16" font-weight="400" text-anchor="start" fill="#112c40">Darcy</text>
+<rect x="141.00" y="184" width="108.43" height="18" fill="#356fa5"/>
+<text x="259.430456134" y="198" font-size="16" font-weight="600" text-anchor="start" fill="#112c40">2.357 s</text>
+<text x="141" y="233" font-size="16" font-weight="600" text-anchor="start" fill="#007d77">2.75× faster end to end</text>
+<text x="570" y="129" font-size="17" font-weight="600" text-anchor="start" fill="#112c40">Intel host   ·   One thread with optional H100</text>
+<text x="570" y="163" font-size="16" font-weight="400" text-anchor="start" fill="#112c40">Darcy CPU</text>
+<rect x="675.00" y="149" width="112.97" height="18" fill="#356fa5"/>
+<text x="797.96789066" y="163" font-size="16" font-weight="600" text-anchor="start" fill="#112c40">2.456 s</text>
+<text x="570" y="198" font-size="16" font-weight="400" text-anchor="start" fill="#112c40">Darcy GPU</text>
+<rect x="675.00" y="184" width="57.68" height="18" fill="#007d77"/>
+<text x="742.6770172" y="198" font-size="16" font-weight="600" text-anchor="start" fill="#112c40">1.254 s</text>
+<text x="675" y="233" font-size="16" font-weight="600" text-anchor="start" fill="#007d77">1.96× faster end to end</text>
+<rect x="36.00" y="260" width="1026.00" height="1" fill="#d9e3e6"/>
+<text x="36" y="294" font-size="19" font-weight="700" text-anchor="start" fill="#112c40">Day 8 oil rates by completion</text>
+<text x="340" y="294" font-size="16" font-weight="400" text-anchor="start" fill="#425d70">Standard m³/day</text>
+<rect x="800.00" y="282" width="23.00" height="12" fill="#007d77"/>
+<text x="831" y="294" font-size="16" font-weight="400" text-anchor="start" fill="#112c40">Darcy GPU</text>
+<circle cx="959.00" cy="288" r="4.8" stroke="#112c40" stroke-width="2" fill="white"/>
+<text x="974" y="294" font-size="16" font-weight="400" text-anchor="start" fill="#112c40">Flow</text>
+<text x="36" y="334" font-size="17" font-weight="600" text-anchor="start" fill="#112c40">D-1H    /    Producer</text>
+<text x="36" y="360" font-size="14" font-weight="400" text-anchor="start" fill="#425d70">I, J, K</text>
+<rect x="135.00" y="366" width="1.00" height="207" fill="#112c40"/>
+<text x="36" y="384" font-size="15" font-weight="400" text-anchor="start" fill="#425d70">22, 22, 5</text>
+<rect x="135.00" y="373" width="25.20" height="12" fill="#007d77"/>
+<circle cx="160.20" cy="379" r="4.8" stroke="#112c40" stroke-width="2" fill="white"/>
+<text x="524" y="384" font-size="15" font-weight="500" text-anchor="end" fill="#112c40">198.96</text>
+<text x="36" y="410" font-size="15" font-weight="400" text-anchor="start" fill="#425d70">23, 22, 6</text>
+<rect x="135.00" y="399" width="0.46" height="12" fill="#007d77"/>
+<circle cx="135.46" cy="405" r="4.8" stroke="#112c40" stroke-width="2" fill="white"/>
+<text x="524" y="410" font-size="15" font-weight="500" text-anchor="end" fill="#112c40">3.61</text>
+<text x="36" y="436" font-size="15" font-weight="400" text-anchor="start" fill="#425d70">23, 22, 7</text>
+<rect x="135.00" y="425" width="21.28" height="12" fill="#007d77"/>
+<circle cx="156.28" cy="431" r="4.8" stroke="#112c40" stroke-width="2" fill="white"/>
+<text x="524" y="436" font-size="15" font-weight="500" text-anchor="end" fill="#112c40">168.01</text>
+<text x="36" y="462" font-size="15" font-weight="400" text-anchor="start" fill="#425d70">23, 22, 9</text>
+<rect x="135.00" y="451" width="88.16" height="12" fill="#007d77"/>
+<circle cx="223.16" cy="457" r="4.8" stroke="#112c40" stroke-width="2" fill="white"/>
+<text x="524" y="462" font-size="15" font-weight="500" text-anchor="end" fill="#112c40">696.03</text>
+<text x="36" y="488" font-size="15" font-weight="400" text-anchor="start" fill="#425d70">23, 22, 10</text>
+<rect x="135.00" y="477" width="281.93" height="12" fill="#007d77"/>
+<circle cx="416.92" cy="483" r="4.8" stroke="#112c40" stroke-width="2" fill="white"/>
+<text x="524" y="488" font-size="15" font-weight="500" text-anchor="end" fill="#112c40">2,225.72</text>
+<text x="36" y="514" font-size="15" font-weight="400" text-anchor="start" fill="#425d70">23, 22, 11</text>
+<rect x="135.00" y="503" width="54.13" height="12" fill="#007d77"/>
+<circle cx="189.13" cy="509" r="4.8" stroke="#112c40" stroke-width="2" fill="white"/>
+<text x="524" y="514" font-size="15" font-weight="500" text-anchor="end" fill="#112c40">427.38</text>
+<text x="36" y="540" font-size="15" font-weight="400" text-anchor="start" fill="#425d70">23, 22, 12</text>
+<rect x="135.00" y="529" width="3.01" height="12" fill="#007d77"/>
+<circle cx="138.01" cy="535" r="4.8" stroke="#112c40" stroke-width="2" fill="white"/>
+<text x="524" y="540" font-size="15" font-weight="500" text-anchor="end" fill="#112c40">23.78</text>
+<text x="36" y="566" font-size="15" font-weight="400" text-anchor="start" fill="#425d70">23, 22, 13</text>
+<rect x="135.00" y="555" width="79.51" height="12" fill="#007d77"/>
+<circle cx="214.51" cy="561" r="4.8" stroke="#112c40" stroke-width="2" fill="white"/>
+<text x="524" y="566" font-size="15" font-weight="500" text-anchor="end" fill="#112c40">627.70</text>
+<text x="135.0" y="358" font-size="14" font-weight="400" text-anchor="middle" fill="#425d70">0</text>
+<text x="524" y="358" font-size="14" font-weight="400" text-anchor="end" fill="#425d70">Darcy</text>
+<text x="570" y="334" font-size="17" font-weight="600" text-anchor="start" fill="#112c40">B-2H    /    Zero net production</text>
+<text x="570" y="360" font-size="14" font-weight="400" text-anchor="start" fill="#425d70">I, J, K</text>
+<rect x="762.54" y="366" width="1.00" height="207" fill="#112c40"/>
+<text x="570" y="384" font-size="15" font-weight="400" text-anchor="start" fill="#425d70">17, 31, 9</text>
+<rect x="762.54" y="373" width="74.10" height="12" fill="#007d77"/>
+<circle cx="836.22" cy="379" r="4.8" stroke="#112c40" stroke-width="2" fill="white"/>
+<text x="1058" y="384" font-size="15" font-weight="500" text-anchor="end" fill="#112c40">3.17</text>
+<text x="570" y="410" font-size="15" font-weight="400" text-anchor="start" fill="#425d70">19, 31, 9</text>
+<rect x="762.54" y="399" width="3.41" height="12" fill="#007d77"/>
+<circle cx="765.81" cy="405" r="4.8" stroke="#112c40" stroke-width="2" fill="white"/>
+<text x="1058" y="410" font-size="15" font-weight="500" text-anchor="end" fill="#112c40">0.15</text>
+<text x="570" y="436" font-size="15" font-weight="400" text-anchor="start" fill="#425d70">20, 31, 10</text>
+<rect x="710.15" y="425" width="52.39" height="12" fill="#007d77"/>
+<circle cx="709.91" cy="431" r="4.8" stroke="#112c40" stroke-width="2" fill="white"/>
+<text x="1058" y="436" font-size="15" font-weight="500" text-anchor="end" fill="#112c40">−2.24</text>
+<text x="570" y="462" font-size="15" font-weight="400" text-anchor="start" fill="#425d70">21, 31, 10</text>
+<rect x="724.23" y="451" width="38.31" height="12" fill="#007d77"/>
+<circle cx="724.20" cy="457" r="4.8" stroke="#112c40" stroke-width="2" fill="white"/>
+<text x="1058" y="462" font-size="15" font-weight="500" text-anchor="end" fill="#112c40">−1.64</text>
+<text x="570" y="488" font-size="15" font-weight="400" text-anchor="start" fill="#425d70">22, 32, 10</text>
+<rect x="726.68" y="477" width="35.86" height="12" fill="#007d77"/>
+<circle cx="726.74" cy="483" r="4.8" stroke="#112c40" stroke-width="2" fill="white"/>
+<text x="1058" y="488" font-size="15" font-weight="500" text-anchor="end" fill="#112c40">−1.53</text>
+<text x="570" y="514" font-size="15" font-weight="400" text-anchor="start" fill="#425d70">24, 32, 10</text>
+<rect x="680.84" y="503" width="81.70" height="12" fill="#007d77"/>
+<circle cx="681.07" cy="509" r="4.8" stroke="#112c40" stroke-width="2" fill="white"/>
+<text x="1058" y="514" font-size="15" font-weight="500" text-anchor="end" fill="#112c40">−3.49</text>
+<text x="570" y="540" font-size="15" font-weight="400" text-anchor="start" fill="#425d70">25, 32, 10</text>
+<rect x="695.42" y="529" width="67.12" height="12" fill="#007d77"/>
+<circle cx="695.62" cy="535" r="4.8" stroke="#112c40" stroke-width="2" fill="white"/>
+<text x="1058" y="540" font-size="15" font-weight="500" text-anchor="end" fill="#112c40">−2.87</text>
+<text x="570" y="566" font-size="15" font-weight="400" text-anchor="start" fill="#425d70">29, 33, 10</text>
+<rect x="762.54" y="555" width="197.86" height="12" fill="#007d77"/>
+<circle cx="960.73" cy="561" r="4.8" stroke="#112c40" stroke-width="2" fill="white"/>
+<text x="1058" y="566" font-size="15" font-weight="500" text-anchor="end" fill="#112c40">8.46</text>
+<text x="762.5384615384615" y="358" font-size="14" font-weight="400" text-anchor="middle" fill="#425d70">0</text>
+<text x="1058" y="358" font-size="14" font-weight="400" text-anchor="end" fill="#425d70">Darcy</text>
+<rect x="36.00" y="593" width="1026.00" height="1" fill="#d9e3e6"/>
+<text x="36" y="621" font-size="15" font-weight="400" text-anchor="start" fill="#425d70">Negative rates indicate flow back into the reservoir. Completion coordinates are one-based.</text>
+</g></svg>

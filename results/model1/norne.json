@@ -1,0 +1,85 @@
+{
+  "deck": "https://raw.githubusercontent.com/OPM/opm-tests/9707edc3cc965f107bd00234b61dd8f4b180f586/norne/NORNE_ATW2013.DATA",
+  "deck_sha256": "c9c3b9a027b9fe73df99b6ae354b1b2b1f0fb9e037befa794fafec7a840441a6",
+  "files": 58,
+  "manifest_sha256": "8c755885fe0b7eb50a370abed996f7c747843757ee179911defa6729782493d5",
+  "solver": "flow 2024.10",
+  "package": "2024.10+ds-6",
+  "options": [
+    "--threads-per-process=1",
+    "--enable-dry-run=true"
+  ],
+  "simulation_steps": 0,
+  "grid": {
+    "logical_cells": 113344,
+    "active_cells": 44431,
+    "actnum_uint8_sha256": "119e82acf97c95cf20194f8e5cf07845b717585ade3a6c130ab528b7a9ddb5ab",
+    "pore_volume_before_minpv_rm3": 673248728,
+    "minpv_removed_cells": 496,
+    "minpv_removed_rm3": 100450,
+    "generated_pinchout_connections": 2,
+    "egrid_non_neighbor_connections": 11286,
+    "positive_transmissibility_counts": {
+      "TRANX": 38121,
+      "TRANY": 42839,
+      "TRANZ": 39905,
+      "TRANNNC": 11286
+    }
+  },
+  "initial_field": {
+    "reference_pore_volume_rm3": 673148278,
+    "hydrocarbon_pore_volume_weighted_pressure_bara": 271.8,
+    "oil_sm3": 160791439,
+    "liquid_oil_sm3": 160231047,
+    "vaporized_oil_sm3": 560392,
+    "water_sm3": 402039081,
+    "gas_sm3": 27059690227,
+    "free_gas_sm3": 9745184126,
+    "dissolved_gas_sm3": 17314506101
+  },
+  "equil_input_contacts": [
+    {
+      "region": 1,
+      "cells": 4224,
+      "water_oil_m": 2692.0,
+      "gas_oil_m": 2582.0
+    },
+    {
+      "region": 2,
+      "cells": 1198,
+      "water_oil_m": 2585.5,
+      "gas_oil_m": 2500.0
+    },
+    {
+      "region": 3,
+      "cells": 1296,
+      "water_oil_m": 2618.0,
+      "gas_oil_m": 2582.0
+    },
+    {
+      "region": 4,
+      "cells": 5605,
+      "water_oil_m": 2400.0,
+      "gas_oil_m": 2200.0
+    },
+    {
+      "region": 5,
+      "cells": 32108,
+      "water_oil_m": 2693.3,
+      "gas_oil_m": 2585.0
+    }
+  ],
+  "unhandled_summary_keys": [
+    "DATE/DAY",
+    "DATE/MONTH",
+    "DATE/YEAR",
+    "FGCR",
+    "FGCT",
+    "FGSR",
+    "FGST",
+    "ROP"
+  ],
+  "unsupported_network_keys": [
+    "GPR"
+  ]
+}

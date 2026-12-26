@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="614" viewBox="0 0 1100 614" role="img" aria-labelledby="title desc">
+<title id="title">Norne ATW 2013 through day 143</title>
+<desc id="desc">Moving Darcy assembly to the H100 cuts process time from 3.36 to 1.21 seconds. On a separate CPU host Darcy takes 8.28 seconds and Flow takes 14.31 seconds. GPU pressure RMSE against Flow peaks at 1.335 millibars.</desc>
+<rect width="1100" height="614" fill="white"/>
+<g font-family="Helvetica Neue, Arial, sans-serif">
+<text x="36.00" y="42.00" font-size="25" font-weight="700" text-anchor="start" fill="#112c40">Norne   /   6 November 1997 – 29 March 1998</text>
+<text x="1064.00" y="40.00" font-size="15" font-weight="700" text-anchor="end" fill="#007d77">44,431 ACTIVE CELLS</text>
+<rect x="36.00" y="62.00" width="1028.00" height="1" fill="#d9e3e6"/>
+<text x="36.00" y="96.00" font-size="20" font-weight="700" text-anchor="start" fill="#112c40">End-to-end time</text>
+<text x="1064.00" y="96.00" font-size="16" font-weight="400" text-anchor="end" fill="#425d70">Median of three fresh processes per mode</text>
+<text x="36.00" y="135.00" font-size="17" font-weight="600" text-anchor="start" fill="#112c40">Darcy on the H100 host   ·   One CPU thread</text>
+<text x="36.00" y="171.00" font-size="16" font-weight="400" text-anchor="start" fill="#112c40">CPU only</text>
+<rect x="245.00" y="157.00" width="203.40" height="18" fill="#356fa5"/>
+<text x="458.40" y="171.00" font-size="16" font-weight="600" text-anchor="start" fill="#112c40">10.170 s</text>
+<text x="36.00" y="206.00" font-size="16" font-weight="400" text-anchor="start" fill="#112c40">GPU linear solve</text>
+<rect x="245.00" y="192.00" width="67.21" height="18" fill="#6399ba"/>
+<text x="322.21" y="206.00" font-size="16" font-weight="600" text-anchor="start" fill="#112c40">3.361 s</text>
+<text x="36.00" y="241.00" font-size="16" font-weight="400" text-anchor="start" fill="#112c40">GPU assembly and solve</text>
+<rect x="245.00" y="227.00" width="24.25" height="18" fill="#007d77"/>
+<text x="279.25" y="241.00" font-size="16" font-weight="600" text-anchor="start" fill="#112c40">1.213 s</text>
+<text x="36.00" y="280.00" font-size="16" font-weight="600" text-anchor="start" fill="#007d77">2.77× faster after moving assembly to the GPU</text>
+<rect x="550.00" y="117.00" width="1.00" height="169" fill="#d9e3e6"/>
+<text x="582.00" y="135.00" font-size="17" font-weight="600" text-anchor="start" fill="#112c40">Separate CPU host   ·   One core</text>
+<text x="582.00" y="171.00" font-size="16" font-weight="400" text-anchor="start" fill="#112c40">OPM Flow</text>
+<rect x="691.00" y="157.00" width="286.10" height="18" fill="#425d70"/>
+<text x="987.10" y="171.00" font-size="16" font-weight="600" text-anchor="start" fill="#112c40">14.305 s</text>
+<text x="582.00" y="206.00" font-size="16" font-weight="400" text-anchor="start" fill="#112c40">Darcy</text>
+<rect x="691.00" y="192.00" width="165.52" height="18" fill="#356fa5"/>
+<text x="866.52" y="206.00" font-size="16" font-weight="600" text-anchor="start" fill="#112c40">8.276 s</text>
+<text x="582.00" y="280.00" font-size="16" font-weight="600" text-anchor="start" fill="#356fa5">Darcy ran 1.73× faster than CPU Flow</text>
+<rect x="36.00" y="308.00" width="1028.00" height="1" fill="#d9e3e6"/>
+<text x="36.00" y="345.00" font-size="20" font-weight="700" text-anchor="start" fill="#112c40">Cell pressure RMSE against Flow</text>
+<text x="1064.00" y="345.00" font-size="16" font-weight="400" text-anchor="end" fill="#425d70">Darcy GPU   ·   Millibars</text>
+<rect x="83.00" y="535.00" width="967.00" height="1" fill="#425d70"/>
+<text x="70.00" y="540.00" font-size="15" font-weight="400" text-anchor="end" fill="#425d70">0.0</text>
+<rect x="83.00" y="485.00" width="967.00" height="1" fill="#d9e3e6"/>
+<text x="70.00" y="490.00" font-size="15" font-weight="400" text-anchor="end" fill="#425d70">0.5</text>
+<rect x="83.00" y="435.00" width="967.00" height="1" fill="#d9e3e6"/>
+<text x="70.00" y="440.00" font-size="15" font-weight="400" text-anchor="end" fill="#425d70">1.0</text>
+<rect x="83.00" y="385.00" width="967.00" height="1" fill="#d9e3e6"/>
+<text x="70.00" y="390.00" font-size="15" font-weight="400" text-anchor="end" fill="#425d70">1.5</text>
+<polyline points="134.57,445.91 244.17,467.01 347.31,465.55 444.01,454.92 643.86,401.53 824.37,455.35 1004.87,427.66" fill="none" stroke="#007d77" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="134.57" cy="445.91" r="5" stroke="#007d77" stroke-width="3" fill="white"/>
+<rect x="108.57" y="415.91" width="52.00" height="18" fill="white"/>
+<text x="134.57" y="430.91" font-size="16" font-weight="600" text-anchor="middle" fill="#112c40">0.891</text>
+<rect x="134.57" y="535.00" width="1.00" height="6" fill="#425d70"/>
+<text x="134.57" y="562.00" font-size="15" font-weight="400" text-anchor="middle" fill="#425d70">8</text>
+<circle cx="244.17" cy="467.01" r="5" stroke="#007d77" stroke-width="3" fill="white"/>
+<rect x="218.17" y="437.01" width="52.00" height="18" fill="white"/>
+<text x="244.17" y="452.01" font-size="16" font-weight="600" text-anchor="middle" fill="#112c40">0.680</text>
+<rect x="244.17" y="535.00" width="1.00" height="6" fill="#425d70"/>
+<text x="244.17" y="562.00" font-size="15" font-weight="400" text-anchor="middle" fill="#425d70">25</text>
+<circle cx="347.31" cy="465.55" r="5" stroke="#007d77" stroke-width="3" fill="white"/>
+<rect x="321.31" y="435.55" width="52.00" height="18" fill="white"/>
+<text x="347.31" y="450.55" font-size="16" font-weight="600" text-anchor="middle" fill="#112c40">0.695</text>
+<rect x="347.31" y="535.00" width="1.00" height="6" fill="#425d70"/>
+<text x="347.31" y="562.00" font-size="15" font-weight="400" text-anchor="middle" fill="#425d70">41</text>
+<circle cx="444.01" cy="454.92" r="5" stroke="#007d77" stroke-width="3" fill="white"/>
+<rect x="418.01" y="424.92" width="52.00" height="18" fill="white"/>
+<text x="444.01" y="439.92" font-size="16" font-weight="600" text-anchor="middle" fill="#112c40">0.801</text>
+<rect x="444.01" y="535.00" width="1.00" height="6" fill="#425d70"/>
+<text x="444.01" y="562.00" font-size="15" font-weight="400" text-anchor="middle" fill="#425d70">56</text>
+<circle cx="643.86" cy="401.53" r="5" stroke="#007d77" stroke-width="3" fill="white"/>
+<rect x="617.86" y="371.53" width="52.00" height="18" fill="white"/>
+<text x="643.86" y="386.53" font-size="16" font-weight="600" text-anchor="middle" fill="#112c40">1.335</text>
+<rect x="643.86" y="535.00" width="1.00" height="6" fill="#425d70"/>
+<text x="643.86" y="562.00" font-size="15" font-weight="400" text-anchor="middle" fill="#425d70">87</text>
+<circle cx="824.37" cy="455.35" r="5" stroke="#007d77" stroke-width="3" fill="white"/>
+<rect x="798.37" y="425.35" width="52.00" height="18" fill="white"/>
+<text x="824.37" y="440.35" font-size="16" font-weight="600" text-anchor="middle" fill="#112c40">0.796</text>
+<rect x="824.37" y="535.00" width="1.00" height="6" fill="#425d70"/>
+<text x="824.37" y="562.00" font-size="15" font-weight="400" text-anchor="middle" fill="#425d70">115</text>
+<circle cx="1004.87" cy="427.66" r="5" stroke="#007d77" stroke-width="3" fill="white"/>
+<rect x="978.87" y="397.66" width="52.00" height="18" fill="white"/>
+<text x="1004.87" y="412.66" font-size="16" font-weight="600" text-anchor="middle" fill="#112c40">1.073</text>
+<rect x="1004.87" y="535.00" width="1.00" height="6" fill="#425d70"/>
+<text x="1004.87" y="562.00" font-size="15" font-weight="400" text-anchor="middle" fill="#425d70">143</text>
+<text x="566.00" y="592.00" font-size="16" font-weight="400" text-anchor="middle" fill="#425d70">Elapsed days</text>
+</g></svg>

@@ -1,0 +1,190 @@
+0.6s    12 Reading CPR      in .data/spe10/SPE10-MOD02-01.DATA line 129
+1.2s Warning: Unsupported keywords or keyword items:
+1.2s   NSTACK: keyword not supported
+1.2s   MESSAGES(STOPPROB): option is not supported
+1.2s   OLDTRAN: keyword not supported
+1.2s   NOECHO: keyword not supported
+1.2s   ECHO: keyword not supported
+1.2s   NOECHO: keyword not supported
+1.2s   ECHO: keyword not supported
+1.2s   NOECHO: keyword not supported
+1.2s   ECHO: keyword not supported
+7.6s Initializing report step 0/33 at 1967-02-01 0 DAYS line 385
+7.6s Warning: Problem with COMPDAT keyword
+7.6s Warning: Problem with COMPDAT keyword
+7.6s Warning: Problem with COMPDAT keyword
+7.6s Warning: Problem with COMPDAT keyword
+7.6s Warning: Problem with COMPDAT keyword
+7.6s Warning: Problem with COMPDAT keyword
+7.6s Warning: Problem with COMPDAT keyword
+7.6s Warning: Problem with COMPDAT keyword
+7.6s Warning: Problem with COMPDAT keyword
+7.6s Warning: Problem with COMPDAT keyword
+7.6s Warning: Problem with COMPDAT keyword
+7.6s Complete report step 1 (1 DAYS) at 1967-02-02 (0 DAYS)
+7.6s Initializing report step 2/33 at 1967-02-02 (0 DAYS) line 450
+7.6s Complete report step 2 (2 DAYS) at 1967-02-04 (1 DAYS)
+7.6s Initializing report step 3/33 at 1967-02-04 (1 DAYS) line 450
+7.6s Complete report step 3 (3 DAYS) at 1967-02-07 (3 DAYS)
+7.6s Initializing report step 4/33 at 1967-02-07 (3 DAYS) line 450
+7.6s Complete report step 4 (4 DAYS) at 1967-02-11 (6 DAYS)
+7.6s Initializing report step 5/33 at 1967-02-11 (6 DAYS) line 450
+7.6s Complete report step 5 (5 DAYS) at 1967-02-16 (10 DAYS)
+10.3s Total number of active cells: 1094421 / total pore volume: 13636601 RB
+23.4s Load balancing distributes 1094421 active cells on 16 processes as follows:
+23.4s   rank   owned cells   overlap cells   total cells
+23.4s   well name            ranks with perforated cells
+31.7s Report step  0/33 at day 0/2000, date = 01-Feb-1967
+32.0s Restart file written for report step  0/33, date = 01-Feb-1967 00:00:00
+32.0s Starting time step 0, stepsize 1 days, at day 0/1, date = 01-Feb-1967
+50.9s Starting time step 0, stepsize 0.33 days, at day 0/1, date = 01-Feb-1967
+60.7s  Newton its=12, linearizations=13 (2.7sec), linear its= 22 (5.3sec)
+60.7s Starting time step 1, stepsize 0.22 days, at day 0.33/1, date = 01-Feb-1967
+63.6s  Newton its= 3, linearizations= 4 (0.9sec), linear its= 11 (1.7sec)
+63.6s Starting time step 2, stepsize 0.45 days, at day 0.55/1, date = 01-Feb-1967
+66.9s  Newton its= 3, linearizations= 4 (0.8sec), linear its= 11 (1.8sec)
+66.9s Report step  1/33 at day 1/2000, date = 02-Feb-1967
+66.9s Starting time step 0, stepsize 1 days, at day 1/3, date = 02-Feb-1967
+73.7s  Newton its=10, linearizations=11 (2.2sec), linear its= 21 (3.6sec)
+73.7s Starting time step 1, stepsize 0.5 days, at day 2/3, date = 03-Feb-1967
+76.3s  Newton its= 3, linearizations= 4 (0.8sec), linear its= 10 (1.4sec)
+76.3s Starting time step 2, stepsize 0.5 days, at day 2.5/3, date = 03-Feb-1967
+79.8s  Newton its= 5, linearizations= 6 (1.2sec), linear its= 10 (1.7sec)
+79.8s Report step  2/33 at day 3/2000, date = 04-Feb-1967
+79.8s Starting time step 0, stepsize 1.1 days, at day 3/6, date = 04-Feb-1967
+83.9s  Newton its= 4, linearizations= 5 (1.0sec), linear its= 15 (2.6sec)
+83.9s Starting time step 1, stepsize 1.9 days, at day 4.1/6, date = 05-Feb-1967
+88.2s  Newton its= 5, linearizations= 6 (1.2sec), linear its= 16 (2.5sec)
+88.2s Report step  3/33 at day 6/2000, date = 07-Feb-1967
+88.2s Starting time step 0, stepsize 4 days, at day 6/10, date = 07-Feb-1967
+97.7s  Newton its=14, linearizations=15 (2.9sec), linear its= 28 (5.1sec)
+97.7s Report step  4/33 at day 10/2000, date = 11-Feb-1967
+97.7s Starting time step 0, stepsize 2.28571 days, at day 10/15, date = 11-Feb-1967
+101.3s  Newton its= 4, linearizations= 5 (1.0sec), linear its= 18 (2.2sec)
+101.3s Starting time step 1, stepsize 2.71429 days, at day 12.2857/15, date = 13-Feb-1967
+104.9s  Newton its= 4, linearizations= 5 (0.9sec), linear its= 18 (2.2sec)
+104.9s Report step  5/33 at day 15/2000, date = 16-Feb-1967
+104.9s Starting time step 0, stepsize 5 days, at day 15/20, date = 16-Feb-1967
+110.3s  Newton its= 5, linearizations= 6 (1.2sec), linear its= 21 (3.6sec)
+110.3s Report step  6/33 at day 20/2000, date = 21-Feb-1967
+110.3s Starting time step 0, stepsize 10 days, at day 20/30, date = 21-Feb-1967
+116.7s  Newton its= 7, linearizations= 8 (1.5sec), linear its= 27 (4.1sec)
+116.7s Report step  7/33 at day 30/2000, date = 03-Mar-1967
+116.7s Starting time step 0, stepsize 10 days, at day 30/40, date = 03-Mar-1967
+122.9s  Newton its= 6, linearizations= 7 (1.4sec), linear its= 29 (4.1sec)
+122.9s Report step  8/33 at day 40/2000, date = 13-Mar-1967
+123.0s Starting time step 0, stepsize 10 days, at day 40/60, date = 13-Mar-1967
+128.2s  Newton its= 4, linearizations= 5 (1.1sec), linear its= 25 (3.7sec)
+128.2s Starting time step 1, stepsize 10 days, at day 50/60, date = 23-Mar-1967
+132.7s  Newton its= 4, linearizations= 5 (0.9sec), linear its= 23 (3.1sec)
+132.7s Report step  9/33 at day 60/2000, date = 02-Apr-1967
+132.7s Starting time step 0, stepsize 20 days, at day 60/80, date = 02-Apr-1967
+138.7s  Newton its= 6, linearizations= 7 (1.2sec), linear its= 37 (4.1sec)
+138.8s Report step 10/33 at day 80/2000, date = 22-Apr-1967
+138.8s Starting time step 0, stepsize 30 days, at day 80/110, date = 22-Apr-1967
+155.5s Starting time step 0, stepsize 9.9 days, at day 80/110, date = 22-Apr-1967
+160.1s  Newton its= 4, linearizations= 5 (0.9sec), linear its= 30 (3.1sec)
+160.1s Starting time step 1, stepsize 20.1 days, at day 89.9/110, date = 01-May-1967
+167.7s  Newton its= 7, linearizations= 8 (1.6sec), linear its= 37 (5.2sec)
+167.7s Report step 11/33 at day 110/2000, date = 22-May-1967
+167.7s Starting time step 0, stepsize 15 days, at day 110/140, date = 22-May-1967
+173.4s  Newton its= 5, linearizations= 6 (1.2sec), linear its= 31 (4.0sec)
+173.4s Starting time step 1, stepsize 15 days, at day 125/140, date = 06-Jun-1967
+178.5s  Newton its= 4, linearizations= 5 (1.1sec), linear its= 25 (3.5sec)
+178.6s Report step 12/33 at day 140/2000, date = 21-Jun-1967
+178.6s Starting time step 0, stepsize 30 days, at day 140/170, date = 21-Jun-1967
+185.8s  Newton its= 6, linearizations= 7 (1.4sec), linear its= 41 (5.1sec)
+185.9s Report step 13/33 at day 170/2000, date = 21-Jul-1967
+185.9s Starting time step 0, stepsize 30 days, at day 170/200, date = 21-Jul-1967
+192.1s  Newton its= 5, linearizations= 6 (1.1sec), linear its= 36 (4.5sec)
+192.1s Report step 14/33 at day 200/2000, date = 20-Aug-1967
+192.1s Starting time step 0, stepsize 50 days, at day 200/250, date = 20-Aug-1967
+199.2s  Newton its= 6, linearizations= 7 (1.3sec), linear its= 46 (5.1sec)
+199.2s Report step 15/33 at day 250/2000, date = 09-Oct-1967
+199.2s Starting time step 0, stepsize 50 days, at day 250/300, date = 09-Oct-1967
+206.7s  Newton its= 6, linearizations= 7 (1.3sec), linear its= 41 (5.5sec)
+206.7s Report step 16/33 at day 300/2000, date = 28-Nov-1967
+206.7s Starting time step 0, stepsize 50 days, at day 300/400, date = 28-Nov-1967
+213.7s  Newton its= 5, linearizations= 6 (1.3sec), linear its= 39 (5.1sec)
+213.7s Starting time step 1, stepsize 50 days, at day 350/400, date = 17-Jan-1968
+219.2s  Newton its= 5, linearizations= 6 (1.1sec), linear its= 37 (3.9sec)
+219.2s Report step 17/33 at day 400/2000, date = 07-Mar-1968
+219.2s Starting time step 0, stepsize 100 days, at day 400/500, date = 07-Mar-1968
+221.0s Starting time step 0, stepsize 33 days, at day 400/500, date = 07-Mar-1968
+225.3s  Newton its= 4, linearizations= 5 (0.9sec), linear its= 28 (2.8sec)
+225.3s Starting time step 1, stepsize 67 days, at day 433/500, date = 09-Apr-1968
+226.9s Warning: Full linear solver tolerance not achieved. The reduction is:0.00748951 after 20 iterations
+229.8s  Newton its= 4, linearizations= 5 (0.9sec), linear its= 38 (3.2sec)
+229.8s Report step 18/33 at day 500/2000, date = 15-Jun-1968
+229.9s Starting time step 0, stepsize 100 days, at day 500/600, date = 15-Jun-1968
+232.1s Warning: Full linear solver tolerance not achieved. The reduction is:0.00837373 after 20 iterations
+237.1s  Newton its= 6, linearizations= 7 (1.3sec), linear its= 45 (5.3sec)
+237.1s Report step 19/33 at day 600/2000, date = 23-Sep-1968
+237.2s Starting time step 0, stepsize 100 days, at day 600/700, date = 23-Sep-1968
+239.5s Warning: Full linear solver tolerance not achieved. The reduction is:0.00584125 after 20 iterations
+245.7s  Newton its= 6, linearizations= 7 (1.4sec), linear its= 48 (6.4sec)
+245.7s Report step 20/33 at day 700/2000, date = 01-Jan-1969
+245.8s Starting time step 0, stepsize 100 days, at day 700/800, date = 01-Jan-1969
+248.1s Warning: Full linear solver tolerance not achieved. The reduction is:0.00549075 after 20 iterations
+253.0s  Newton its= 6, linearizations= 7 (1.4sec), linear its= 45 (5.2sec)
+253.0s Report step 21/33 at day 800/2000, date = 11-Apr-1969
+253.1s Starting time step 0, stepsize 100 days, at day 800/900, date = 11-Apr-1969
+255.1s Warning: Full linear solver tolerance not achieved. The reduction is:0.00712092 after 20 iterations
+258.7s  Newton its= 5, linearizations= 6 (1.1sec), linear its= 36 (4.0sec)
+258.7s Report step 22/33 at day 900/2000, date = 20-Jul-1969
+258.7s Starting time step 0, stepsize 100 days, at day 900/1000, date = 20-Jul-1969
+260.6s Starting time step 0, stepsize 33 days, at day 900/1000, date = 20-Jul-1969
+262.6s Starting time step 0, stepsize 10.89 days, at day 900/1000, date = 20-Jul-1969
+265.1s  Newton its= 2, linearizations= 3 (0.6sec), linear its= 14 (1.5sec)
+265.1s Starting time step 1, stepsize 21.78 days, at day 910.89/1000, date = 30-Jul-1969
+269.5s  Newton its= 3, linearizations= 4 (0.7sec), linear its= 28 (3.3sec)
+269.5s Starting time step 2, stepsize 67.33 days, at day 932.67/1000, date = 21-Aug-1969
+271.9s Starting time step 2, stepsize 22.2189 days, at day 932.67/1000, date = 21-Aug-1969
+276.0s  Newton its= 3, linearizations= 4 (0.8sec), linear its= 24 (2.8sec)
+276.0s Starting time step 3, stepsize 45.1111 days, at day 954.889/1000, date = 12-Sep-1969
+281.7s  Newton its= 4, linearizations= 5 (1.0sec), linear its= 32 (4.1sec)
+281.7s Report step 23/33 at day 1000/2000, date = 28-Oct-1969
+281.8s Starting time step 0, stepsize 100 days, at day 1000/1100, date = 28-Oct-1969
+284.3s Starting time step 0, stepsize 33 days, at day 1000/1100, date = 28-Oct-1969
+288.4s  Newton its= 3, linearizations= 4 (0.8sec), linear its= 21 (2.8sec)
+288.4s Starting time step 1, stepsize 67 days, at day 1033/1100, date = 30-Nov-1969
+290.7s Starting time step 1, stepsize 22.11 days, at day 1033/1100, date = 30-Nov-1969
+294.3s  Newton its= 2, linearizations= 3 (0.6sec), linear its= 22 (2.5sec)
+294.3s Starting time step 2, stepsize 44.89 days, at day 1055.11/1100, date = 22-Dec-1969
+298.4s  Newton its= 3, linearizations= 4 (0.8sec), linear its= 26 (3.0sec)
+298.4s Report step 24/33 at day 1100/2000, date = 05-Feb-1970
+298.5s Starting time step 0, stepsize 100 days, at day 1100/1200, date = 05-Feb-1970
+300.8s Starting time step 0, stepsize 33 days, at day 1100/1200, date = 05-Feb-1970
+304.6s  Newton its= 3, linearizations= 4 (0.7sec), linear its= 24 (2.6sec)
+304.6s Starting time step 1, stepsize 67 days, at day 1133/1200, date = 10-Mar-1970
+310.1s  Newton its= 5, linearizations= 6 (1.2sec), linear its= 33 (3.7sec)
+310.1s Report step 25/33 at day 1200/2000, date = 16-May-1970
+310.1s Starting time step 0, stepsize 100 days, at day 1200/1300, date = 16-May-1970
+317.0s  Newton its= 6, linearizations= 7 (1.4sec), linear its= 37 (4.8sec)
+317.1s Report step 26/33 at day 1300/2000, date = 24-Aug-1970
+317.1s Starting time step 0, stepsize 100 days, at day 1300/1400, date = 24-Aug-1970
+323.4s  Newton its= 5, linearizations= 6 (1.2sec), linear its= 33 (4.5sec)
+323.4s Report step 27/33 at day 1400/2000, date = 02-Dec-1970
+323.5s Starting time step 0, stepsize 100 days, at day 1400/1500, date = 02-Dec-1970
+330.3s  Newton its= 4, linearizations= 5 (1.1sec), linear its= 45 (5.3sec)
+330.4s Report step 28/33 at day 1500/2000, date = 12-Mar-1971
+330.4s Starting time step 0, stepsize 100 days, at day 1500/1600, date = 12-Mar-1971
+333.1s Starting time step 0, stepsize 33 days, at day 1500/1600, date = 12-Mar-1971
+338.3s  Newton its= 3, linearizations= 4 (1.0sec), linear its= 26 (3.6sec)
+338.3s Starting time step 1, stepsize 67 days, at day 1533/1600, date = 14-Apr-1971
+343.2s  Newton its= 3, linearizations= 4 (0.9sec), linear its= 29 (3.5sec)
+343.2s Report step 29/33 at day 1600/2000, date = 20-Jun-1971
+343.2s Starting time step 0, stepsize 100 days, at day 1600/1700, date = 20-Jun-1971
+345.5s Starting time step 0, stepsize 33 days, at day 1600/1700, date = 20-Jun-1971
+349.2s  Newton its= 3, linearizations= 4 (0.8sec), linear its= 23 (2.4sec)
+349.2s Starting time step 1, stepsize 67 days, at day 1633/1700, date = 23-Jul-1971
+353.2s  Newton its= 3, linearizations= 4 (0.8sec), linear its= 26 (2.8sec)
+353.2s Report step 30/33 at day 1700/2000, date = 28-Sep-1971
+353.2s Starting time step 0, stepsize 100 days, at day 1700/1800, date = 28-Sep-1971
+358.7s  Newton its= 4, linearizations= 5 (1.0sec), linear its= 35 (3.9sec)
+358.7s Report step 31/33 at day 1800/2000, date = 06-Jan-1972
+358.7s Starting time step 0, stepsize 100 days, at day 1800/1900, date = 06-Jan-1972
+363.6s  Newton its= 4, linearizations= 5 (1.0sec), linear its= 30 (3.4sec)
+363.6s Report step 32/33 at day 1900/2000, date = 15-Apr-1972
+363.7s Starting time step 0, stepsize 100 days, at day 1900/2000, date = 15-Apr-1972
+368.5s  Newton its= 4, linearizations= 5 (0.9sec), linear its= 27 (3.4sec)

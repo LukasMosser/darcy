@@ -1,0 +1,141 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="758" viewBox="0 0 1100 758" role="img" aria-labelledby="title desc">
+<title id="title">Norne field shutdown and tracer production</title>
+<desc id="desc">Oil production and gas injection stopped from day 341 to 345. Flow recorded 32.57 standard cubic metres per day circulating through C-1H. At day 360, Flow reported 11,021.3 mL of seawater tracer with its original steps and 106.9 mL with half-day reports and tighter tolerances.</desc>
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="Helvetica Neue,Arial,sans-serif">
+<text x="36.00" y="43.00" font-size="27" font-weight="700" text-anchor="start" fill="#102e43">Norne   /   Four-day field shutdown</text>
+<text x="1064.00" y="42.00" font-size="16" font-weight="700" text-anchor="end" fill="#007d77">DAY 360   /   1 NOVEMBER 1998</text>
+<rect x="36.00" y="62.00" width="1028.00" height="1.00" fill="#d5e0e5"/>
+<text x="36.00" y="98.00" font-size="21" font-weight="700" text-anchor="start" fill="#102e43">Surface rates</text>
+<rect x="333.00" y="90.00" width="30.00" height="3.00" fill="#007d77"/>
+<text x="372.00" y="97.00" font-size="16" font-weight="400" text-anchor="start" fill="#102e43">Darcy H100</text>
+<circle cx="517.00" cy="91.00" r="4.2" fill="white" stroke="#102e43" stroke-width="2.2"/>
+<text x="530.00" y="97.00" font-size="16" font-weight="400" text-anchor="start" fill="#102e43">OPM Flow</text>
+<text x="36.00" y="128.00" font-size="16" font-weight="400" text-anchor="start" fill="#465e70">Oil production   ·   Sm³/day</text>
+<rect x="391.45" y="146.00" width="47.27" height="74.00" fill="#ffeed2"/>
+<rect x="96.00" y="220.00" width="520.00" height="1.00" fill="#d5e0e5"/>
+<text x="85.00" y="225.00" font-size="15" font-weight="400" text-anchor="end" fill="#465e70">0</text>
+<rect x="96.00" y="183.00" width="520.00" height="1.00" fill="#d5e0e5"/>
+<text x="85.00" y="188.00" font-size="15" font-weight="400" text-anchor="end" fill="#465e70">15,000</text>
+<rect x="96.00" y="146.00" width="520.00" height="1.00" fill="#d5e0e5"/>
+<text x="85.00" y="151.00" font-size="15" font-weight="400" text-anchor="end" fill="#465e70">30,000</text>
+<path d="M96 156.98V156.98H214.18V157.39H249.64V166.00H341.82V166.11H391.45V220.00H438.73V165.17H527.36V165.69H616.00" fill="none" stroke="#007d77" stroke-width="3.5" stroke-linejoin="round"/>
+<circle cx="214.18" cy="156.98" r="4.2" fill="white" stroke="#102e43" stroke-width="2.2"/>
+<circle cx="249.64" cy="157.39" r="4.2" fill="white" stroke="#102e43" stroke-width="2.2"/>
+<circle cx="341.82" cy="166.00" r="4.2" fill="white" stroke="#102e43" stroke-width="2.2"/>
+<circle cx="391.45" cy="166.11" r="4.2" fill="white" stroke="#102e43" stroke-width="2.2"/>
+<circle cx="438.73" cy="220.00" r="4.2" fill="white" stroke="#102e43" stroke-width="2.2"/>
+<circle cx="527.36" cy="165.17" r="4.2" fill="white" stroke="#102e43" stroke-width="2.2"/>
+<circle cx="616.00" cy="165.69" r="4.2" fill="white" stroke="#102e43" stroke-width="2.2"/>
+<text x="36.00" y="258.00" font-size="16" font-weight="400" text-anchor="start" fill="#465e70">Gas injection   ·   million Sm³/day</text>
+<rect x="391.45" y="276.00" width="47.27" height="74.00" fill="#ffeed2"/>
+<rect x="96.00" y="350.00" width="520.00" height="1.00" fill="#d5e0e5"/>
+<text x="85.00" y="355.00" font-size="15" font-weight="400" text-anchor="end" fill="#465e70">0</text>
+<rect x="96.00" y="313.00" width="520.00" height="1.00" fill="#d5e0e5"/>
+<text x="85.00" y="318.00" font-size="15" font-weight="400" text-anchor="end" fill="#465e70">2.5</text>
+<rect x="96.00" y="276.00" width="520.00" height="1.00" fill="#d5e0e5"/>
+<text x="85.00" y="281.00" font-size="15" font-weight="400" text-anchor="end" fill="#465e70">5</text>
+<path d="M96 291.51V291.51H214.18V316.04H249.64V299.77H341.82V299.77H391.45V350.00H438.73V312.47H527.36V312.47H616.00" fill="none" stroke="#007d77" stroke-width="3.5" stroke-linejoin="round"/>
+<circle cx="214.18" cy="291.51" r="4.2" fill="white" stroke="#102e43" stroke-width="2.2"/>
+<circle cx="249.64" cy="316.04" r="4.2" fill="white" stroke="#102e43" stroke-width="2.2"/>
+<circle cx="341.82" cy="299.77" r="4.2" fill="white" stroke="#102e43" stroke-width="2.2"/>
+<circle cx="391.45" cy="299.77" r="4.2" fill="white" stroke="#102e43" stroke-width="2.2"/>
+<circle cx="438.73" cy="350.00" r="4.2" fill="white" stroke="#102e43" stroke-width="2.2"/>
+<circle cx="527.36" cy="312.47" r="4.2" fill="white" stroke="#102e43" stroke-width="2.2"/>
+<circle cx="616.00" cy="312.47" r="4.2" fill="white" stroke="#102e43" stroke-width="2.2"/>
+<text x="415.09" y="128.00" font-size="15" font-weight="600" text-anchor="middle" fill="#9b4d0a">Shutdown</text>
+<text x="36.00" y="379.00" font-size="15" font-weight="400" text-anchor="start" fill="#465e70">Day</text>
+<rect x="96.00" y="357.00" width="1.00" height="5.00" fill="#465e70"/>
+<text x="96.00" y="379.00" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">316</text>
+<rect x="214.18" y="357.00" width="1.00" height="5.00" fill="#465e70"/>
+<text x="214.18" y="379.00" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">326</text>
+<rect x="249.64" y="357.00" width="1.00" height="5.00" fill="#465e70"/>
+<text x="249.64" y="379.00" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">329</text>
+<rect x="391.45" y="357.00" width="1.00" height="5.00" fill="#465e70"/>
+<text x="391.45" y="379.00" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">341</text>
+<rect x="438.73" y="357.00" width="1.00" height="5.00" fill="#465e70"/>
+<text x="438.73" y="379.00" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">345</text>
+<rect x="527.36" y="357.00" width="1.00" height="5.00" fill="#465e70"/>
+<text x="527.36" y="379.00" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">352.5</text>
+<rect x="616.00" y="357.00" width="1.00" height="5.00" fill="#465e70"/>
+<text x="616.00" y="379.00" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">360</text>
+<rect x="650.00" y="83.00" width="1.00" height="300.00" fill="#d5e0e5"/>
+<text x="680.00" y="98.00" font-size="21" font-weight="700" text-anchor="start" fill="#102e43">Water crossflow in C-1H</text>
+<text x="680.00" y="128.00" font-size="16" font-weight="400" text-anchor="start" fill="#465e70">OPM Flow   ·   Day 345   ·   Sm³/day</text>
+<text x="800.00" y="163.00" font-size="15" font-weight="600" text-anchor="middle" fill="#356fa5">To reservoir</text>
+<text x="969.00" y="163.00" font-size="15" font-weight="600" text-anchor="middle" fill="#007d77">Into well</text>
+<text x="680.00" y="198.00" font-size="15" font-weight="400" text-anchor="start" fill="#465e70">K 16</text>
+<rect x="797.77" y="184.00" width="93.23" height="18.00" fill="#356fa5"/>
+<text x="789.77" y="198.00" font-size="15" font-weight="600" text-anchor="end" fill="#356fa5">24.22</text>
+<text x="680.00" y="232.00" font-size="15" font-weight="400" text-anchor="start" fill="#465e70">K 18</text>
+<rect x="858.84" y="218.00" width="32.16" height="18.00" fill="#356fa5"/>
+<text x="850.84" y="232.00" font-size="15" font-weight="600" text-anchor="end" fill="#356fa5">8.35</text>
+<text x="680.00" y="266.00" font-size="15" font-weight="400" text-anchor="start" fill="#465e70">K 19</text>
+<rect x="891.00" y="252.00" width="14.16" height="18.00" fill="#007d77"/>
+<text x="913.16" y="266.00" font-size="15" font-weight="600" text-anchor="start" fill="#007d77">3.68</text>
+<text x="680.00" y="300.00" font-size="15" font-weight="400" text-anchor="start" fill="#465e70">K 20</text>
+<rect x="891.00" y="286.00" width="111.23" height="18.00" fill="#007d77"/>
+<text x="1010.23" y="300.00" font-size="15" font-weight="600" text-anchor="start" fill="#007d77">28.89</text>
+<rect x="891.00" y="174.00" width="1.00" height="140.00" fill="#102e43"/>
+<text x="680.00" y="347.00" font-size="16" font-weight="600" text-anchor="start" fill="#102e43">32.57 Sm³/day circulated between layers.</text>
+<text x="680.00" y="374.00" font-size="16" font-weight="400" text-anchor="start" fill="#465e70">Net water injection at the surface was zero.</text>
+<rect x="36.00" y="404.00" width="1028.00" height="1.00" fill="#d5e0e5"/>
+<text x="36.00" y="442.00" font-size="21" font-weight="700" text-anchor="start" fill="#102e43">Cumulative seawater tracer produced</text>
+<text x="1064.00" y="441.00" font-size="16" font-weight="400" text-anchor="end" fill="#465e70">Day 360   ·   Standard mL   ·   Log scale</text>
+<text x="36.00" y="481.00" font-size="15" font-weight="600" text-anchor="start" fill="#465e70">Step selection</text>
+<text x="261.00" y="481.00" font-size="15" font-weight="600" text-anchor="end" fill="#465e70">GPU steps</text>
+<circle cx="849.00" cy="475.00" r="4.5" fill="#007d77"/>
+<text x="940.00" y="481.00" font-size="15" font-weight="700" text-anchor="end" fill="#007d77">Darcy</text>
+<circle cx="981.00" cy="475.00" r="6" fill="white" stroke="#102e43" stroke-width="2.2"/>
+<text x="1064.00" y="481.00" font-size="15" font-weight="700" text-anchor="end" fill="#102e43">Flow</text>
+<text x="340.33" y="481.00" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">100</text>
+<rect x="340.33" y="492.00" width="1.00" height="211.00" fill="#d5e0e5"/>
+<text x="437.50" y="481.00" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">300</text>
+<rect x="437.50" y="492.00" width="1.00" height="211.00" fill="#d5e0e5"/>
+<text x="543.99" y="481.00" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">1,000</text>
+<rect x="543.99" y="492.00" width="1.00" height="211.00" fill="#d5e0e5"/>
+<text x="641.16" y="481.00" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">3,000</text>
+<rect x="641.16" y="492.00" width="1.00" height="211.00" fill="#d5e0e5"/>
+<text x="747.65" y="481.00" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">10,000</text>
+<rect x="747.65" y="492.00" width="1.00" height="211.00" fill="#d5e0e5"/>
+<text x="36.00" y="515.00" font-size="16" font-weight="600" text-anchor="start" fill="#102e43">Flow steps</text>
+<text x="261.00" y="515.00" font-size="16" font-weight="400" text-anchor="end" fill="#465e70">42</text>
+<rect x="295.00" y="510.00" width="502.00" height="1.00" fill="#e5edef"/>
+<circle cx="756.26" cy="510.00" r="7.5" fill="white" stroke="#102e43" stroke-width="2.2"/>
+<circle cx="756.27" cy="510.00" r="4.5" fill="#007d77"/>
+<text x="940.00" y="515.00" font-size="16" font-weight="600" text-anchor="end" fill="#007d77">11,022.68</text>
+<text x="1064.00" y="515.00" font-size="16" font-weight="600" text-anchor="end" fill="#102e43">11,021.30</text>
+<text x="36.00" y="549.00" font-size="16" font-weight="600" text-anchor="start" fill="#102e43">Newton only</text>
+<text x="261.00" y="549.00" font-size="16" font-weight="400" text-anchor="end" fill="#465e70">53</text>
+<rect x="295.00" y="544.00" width="502.00" height="1.00" fill="#e5edef"/>
+<circle cx="590.18" cy="544.00" r="4.5" fill="#007d77"/>
+<text x="940.00" y="549.00" font-size="16" font-weight="600" text-anchor="end" fill="#007d77">1,685.73</text>
+<text x="1064.00" y="549.00" font-size="16" font-weight="600" text-anchor="end" fill="#d5e0e5">—</text>
+<text x="36.00" y="583.00" font-size="16" font-weight="600" text-anchor="start" fill="#102e43">Tracer-aware</text>
+<text x="261.00" y="583.00" font-size="16" font-weight="400" text-anchor="end" fill="#465e70">273</text>
+<rect x="295.00" y="578.00" width="502.00" height="1.00" fill="#e5edef"/>
+<circle cx="345.28" cy="578.00" r="4.5" fill="#007d77"/>
+<text x="940.00" y="583.00" font-size="16" font-weight="600" text-anchor="end" fill="#007d77">105.76</text>
+<text x="1064.00" y="583.00" font-size="16" font-weight="600" text-anchor="end" fill="#d5e0e5">—</text>
+<text x="36.00" y="627.00" font-size="16" font-weight="600" text-anchor="start" fill="#102e43">24-hour cap</text>
+<text x="261.00" y="627.00" font-size="16" font-weight="400" text-anchor="end" fill="#465e70">138</text>
+<rect x="295.00" y="622.00" width="502.00" height="1.00" fill="#e5edef"/>
+<circle cx="365.81" cy="622.00" r="4.5" fill="#007d77"/>
+<text x="940.00" y="627.00" font-size="16" font-weight="600" text-anchor="end" fill="#007d77">133.39</text>
+<text x="1064.00" y="627.00" font-size="16" font-weight="600" text-anchor="end" fill="#d5e0e5">—</text>
+<text x="36.00" y="661.00" font-size="16" font-weight="600" text-anchor="start" fill="#102e43">12-hour cap</text>
+<text x="261.00" y="661.00" font-size="16" font-weight="400" text-anchor="end" fill="#465e70">245</text>
+<rect x="295.00" y="656.00" width="502.00" height="1.00" fill="#e5edef"/>
+<circle cx="346.23" cy="656.00" r="7.5" fill="white" stroke="#102e43" stroke-width="2.2"/>
+<circle cx="346.07" cy="656.00" r="4.5" fill="#007d77"/>
+<text x="940.00" y="661.00" font-size="16" font-weight="600" text-anchor="end" fill="#007d77">106.71</text>
+<text x="1064.00" y="661.00" font-size="16" font-weight="600" text-anchor="end" fill="#102e43">106.90</text>
+<text x="36.00" y="695.00" font-size="16" font-weight="600" text-anchor="start" fill="#102e43">6-hour cap</text>
+<text x="261.00" y="695.00" font-size="16" font-weight="400" text-anchor="end" fill="#465e70">461</text>
+<rect x="295.00" y="690.00" width="502.00" height="1.00" fill="#e5edef"/>
+<circle cx="335.77" cy="690.00" r="7.5" fill="white" stroke="#102e43" stroke-width="2.2"/>
+<circle cx="335.73" cy="690.00" r="4.5" fill="#007d77"/>
+<text x="940.00" y="695.00" font-size="16" font-weight="600" text-anchor="end" fill="#007d77">94.94</text>
+<text x="1064.00" y="695.00" font-size="16" font-weight="600" text-anchor="end" fill="#102e43">94.98</text>
+<text x="36.00" y="737.00" font-size="16" font-weight="400" text-anchor="start" fill="#465e70">Caps apply after day 252. Flow uses intermediate reports and tighter solver tolerances for the capped runs.</text>
+</g></svg>

@@ -1,0 +1,13 @@
+{
+  "needs triage": ["fef2c0", "Awaiting classification, reproduction or acceptance criteria"],
+  "needs evidence": ["fff2b3", "A reproducer, reference or acceptance threshold is missing"],
+  "ready for agent": ["15803d", "A maintainer has scoped this issue for an agent"],
+  "in progress": ["2563eb", "Assigned to a contributor or coding agent"],
+  "numerics": ["3557a3", "Reservoir equations, timesteps, PVT or solver accuracy"],
+  "deck": ["7c3aed", "Input parsing, keywords or schedule semantics"],
+  "cuda": ["166534", "GPU implementation or CPU and CUDA parity"],
+  "benchmarks": ["047a83", "Reference runs, performance or reproducibility"],
+  "automation": ["475569", "Continuous integration, releases and repository tooling"],
+  "dependencies": ["0369a1", "Dependency or pinned action updates"],
+  "regression": ["b91c1c", "Previously passing behavior or performance has changed"]
+}

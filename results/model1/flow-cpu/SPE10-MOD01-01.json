@@ -1,0 +1,82 @@
+{
+  "case": "SPE10-MOD01-01",
+  "image": "openporousmedia/opmreleases:2026.10_nvidia",
+  "cpu": {
+    "vendor_id": "AuthenticAMD",
+    "cpu family": "25",
+    "model": "1"
+  },
+  "gpu": "NVIDIA H100 80GB HBM3, 81559 MiB, 620.70.10",
+  "report_steps": 800,
+  "end_day": 8000,
+  "version": "flow 2026.10",
+  "deck_sha256": "cde2a28f8042d1ddeef868994d5d7c9f5da5cb2b64e5d3dab3b6abdb25c3178f",
+  "include_sha256": "edcf2cf6019a2f97d602cbf48b6662cc63ec1342118df14ab3fa4fc26c955e59",
+  "options": [
+    "--threads-per-process=1",
+    "--linear-solver-accelerator=cpu",
+    "--linear-solver=cprw"
+  ],
+  "runs": [
+    {
+      "wall_s": 14.604922,
+      "user_s": 13.5,
+      "kernel_s": 0.6,
+      "peak_rss_kib": 1491924,
+      "threads": 1,
+      "steps": 820,
+      "newton": 1998,
+      "linear": 4051,
+      "simulation_s": 13.63,
+      "io_s": 0.0,
+      "assembly_s": 3.98,
+      "linear_s": 5.88
+    },
+    {
+      "wall_s": 14.569943,
+      "user_s": 13.59,
+      "kernel_s": 0.44,
+      "peak_rss_kib": 1492396,
+      "threads": 1,
+      "steps": 820,
+      "newton": 1998,
+      "linear": 4051,
+      "simulation_s": 13.63,
+      "io_s": 0.0,
+      "assembly_s": 3.96,
+      "linear_s": 5.89
+    },
+    {
+      "wall_s": 14.564359,
+      "user_s": 13.62,
+      "kernel_s": 0.44999999999999996,
+      "peak_rss_kib": 1490576,
+      "threads": 1,
+      "steps": 820,
+      "newton": 1998,
+      "linear": 4051,
+      "simulation_s": 13.7,
+      "io_s": 0.0,
+      "assembly_s": 3.99,
+      "linear_s": 5.9
+    }
+  ],
+  "with_output": {
+    "wall_s": 24.924665,
+    "user_s": 25.7,
+    "kernel_s": 2.41,
+    "peak_rss_kib": 1492352,
+    "threads": 1,
+    "steps": 820,
+    "newton": 1998,
+    "linear": 4051,
+    "simulation_s": 23.98,
+    "io_s": 9.1,
+    "assembly_s": 4.1,
+    "linear_s": 6.18
+  },
+  "median_wall_s": 14.569943,
+  "median_simulation_s": 13.63,
+  "median_linear_s": 5.89,
+  "median_peak_rss_kib": 1491924
+}

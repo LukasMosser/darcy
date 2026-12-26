@@ -1,0 +1,60 @@
+{
+  "deck": "SPE1CASE2.DATA",
+  "deck_sha256": "b6071774001ac05b37ef66a73fa33843fdc8e4bd517315d5bed6bae43f7b5e83",
+  "julia": "1.11.6",
+  "jutuldarcy": "0.4.2",
+  "jutul": "0.5.13",
+  "geoenergyio": "1.2.4",
+  "cpu": "unknown",
+  "platform": "x86_64-linux-gnu",
+  "threads": 1,
+  "blas_threads": 1,
+  "cold_script_s": 27.593675571,
+  "imports_s": 19.87904999,
+  "first_call_s": 3.270959774,
+  "warm_s": [
+    1.173945661,
+    1.169537835,
+    1.174167958
+  ],
+  "median_warm_s": 1.173945661,
+  "solver_s": [
+    1.0695442149999999,
+    1.0776701110000002,
+    1.0821356839999998
+  ],
+  "median_solver_s": 1.0776701110000002,
+  "peak_rss_bytes": 1940037632,
+  "active_cells": 300,
+  "report_steps": 120,
+  "accepted_steps": 128,
+  "attempted_steps": 128,
+  "newton_iterations": 413,
+  "linear_iterations": 1375,
+  "linearizations": 541,
+  "wasted": {
+    "newtons": 0,
+    "linearizations": 0,
+    "linear_iterations": 0,
+    "linear_precond_iterations": 0
+  },
+  "manifest_sha256": "ad977cdfd4db6e9770f38d25c1ee935cba99e8728694a0ddab2df866449b1714",
+  "unsupported_keywords": [],
+  "mode": "default",
+  "proof": {
+    "solver": "GenericKrylov",
+    "preconditioner": "CPRPreconditioner",
+    "variant": "cprw",
+    "algorithm": "gmres"
+  },
+  "hardware": {
+    "cpu": {
+      "vendor_id": "AuthenticAMD",
+      "cpu family": "25",
+      "model": "1",
+      "model name": "unknown"
+    }
+  },
+  "wall_s": 35.078071514,
+  "returncode": 0
+}

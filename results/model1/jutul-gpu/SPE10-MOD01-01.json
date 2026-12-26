@@ -1,0 +1,72 @@
+{
+  "deck": "SPE10-MOD01-01.DATA",
+  "deck_sha256": "cde2a28f8042d1ddeef868994d5d7c9f5da5cb2b64e5d3dab3b6abdb25c3178f",
+  "julia": "1.11.6",
+  "jutuldarcy": "0.4.2",
+  "jutul": "0.5.13",
+  "geoenergyio": "1.2.4",
+  "cpu": "unknown",
+  "platform": "x86_64-linux-gnu",
+  "threads": 1,
+  "blas_threads": 1,
+  "cold_script_s": 323.851704215,
+  "imports_s": 19.785729684,
+  "first_call_s": 291.281657482,
+  "warm_s": [
+    28.3478928,
+    30.220741178,
+    29.056808099
+  ],
+  "median_warm_s": 29.056808099,
+  "solver_s": [
+    26.972731968000023,
+    28.797572476000006,
+    26.837162309000043
+  ],
+  "median_solver_s": 26.972731968000023,
+  "peak_rss_bytes": 6536179712,
+  "active_cells": 2000,
+  "report_steps": 800,
+  "accepted_steps": 863,
+  "attempted_steps": 863,
+  "newton_iterations": 2118,
+  "linear_iterations": 9838,
+  "linearizations": 2981,
+  "wasted": {
+    "newtons": 0,
+    "linearizations": 0,
+    "linear_iterations": 0,
+    "linear_precond_iterations": 0
+  },
+  "manifest_sha256": "ad977cdfd4db6e9770f38d25c1ee935cba99e8728694a0ddab2df866449b1714",
+  "unsupported_keywords": [],
+  "mode": "ka_cuda",
+  "proof": {
+    "solver": "GenericKrylov",
+    "preconditioner": "CPRPreconditioner",
+    "variant": "cprw",
+    "algorithm": "gmres",
+    "gpu": "NVIDIA H100 80GB HBM3",
+    "cuda_jl": "6.6.0",
+    "runtime": "12.8.0",
+    "driver": "13.5.0",
+    "reservoir_execution": "SolveFullyOnDevice",
+    "linear_residual_type": "CUDACore.CuArray{Float64, 1, CUDACore.DeviceMemory}",
+    "host_evaluation": [
+      "OP01",
+      "GI01",
+      "Facility"
+    ]
+  },
+  "hardware": {
+    "nvidia_smi": "NVIDIA H100 80GB HBM3, 620.70.10, 81559 MiB",
+    "cpu": {
+      "vendor_id": "AuthenticAMD",
+      "cpu family": "25",
+      "model": "1",
+      "model name": "unknown"
+    }
+  },
+  "wall_s": 426.19991594600003,
+  "returncode": 0
+}

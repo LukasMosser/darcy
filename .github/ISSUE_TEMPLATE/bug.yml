@@ -1,0 +1,41 @@
+name: Report a bug
+description: Report a crash, incorrect result or regression.
+labels: ["bug", "needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: "Remove credentials, proprietary decks and sensitive paths. See SECURITY.md for sensitive reports."
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Numerics
+        - Deck
+        - CUDA
+        - Benchmarks
+        - Automation
+        - Documentation
+    validations:
+      required: true
+  - type: textarea
+    id: field-1
+    attributes:
+      label: Reproducer
+      description: Give the command, commit, OS, compiler, hardware and smallest shareable deck. Include relevant controls and units.
+    validations:
+      required: true
+  - type: textarea
+    id: field-2
+    attributes:
+      label: Observed and expected behavior
+      description: Include the first affected date, cell or well, expected behavior and observed error.
+    validations:
+      required: true
+  - type: textarea
+    id: field-3
+    attributes:
+      label: Acceptance criteria
+      description: Describe a passing regression test, including numeric tolerances where relevant.
+    validations:
+      required: true

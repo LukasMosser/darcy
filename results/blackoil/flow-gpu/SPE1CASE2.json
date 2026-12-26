@@ -1,0 +1,165 @@
+{
+  "case": "SPE1CASE2",
+  "cpu": {
+    "vendor_id": "GenuineIntel",
+    "cpu family": "6",
+    "model": "143"
+  },
+  "gpu": "NVIDIA H100 80GB HBM3, 81559 MiB, 620.70.10",
+  "version": "flow 2026.10",
+  "image": "openporousmedia/opmreleases:2026.10_nvidia",
+  "options": [
+    "--linear-solver=dilu",
+    "--linear-solver-accelerator=gpu",
+    "--matrix-add-well-contributions=true",
+    "--threads-per-process=1"
+  ],
+  "deck_sha256": "b6071774001ac05b37ef66a73fa33843fdc8e4bd517315d5bed6bae43f7b5e83",
+  "runs": [
+    {
+      "wall_s": 2.867983,
+      "user_s": 2.26,
+      "kernel_s": 0.31,
+      "peak_rss_kib": 1499732,
+      "threads": 1,
+      "steps": 125,
+      "newton": 448,
+      "linear": 3365,
+      "simulation_s": 2.16,
+      "io_s": 0.0,
+      "assembly_s": 0.14,
+      "linear_s": 1.84,
+      "gpu_log": [
+        "rank: 0, GPU: NVIDIA H100 80GB HBM3, Compute Capability: 9.0 (device 0 out of 1)",
+        "[Kernel tuning completed] (in DILU update) Move data to reordered matrix: Tuned Blocksize = 512, Fastest Runtime = 0.209312ms.",
+        "[Kernel tuning completed] (in DILU update) DILU factorization: Tuned Blocksize = 384, Fastest Runtime = 0.122752ms.",
+        "[Kernel tuning completed] (in DILU apply) Triangular lower solve: Tuned Blocksize = 256, Fastest Runtime = 0.18624ms.",
+        "[Kernel tuning completed] (in DILU apply) Triangular upper solve: Tuned Blocksize = 256, Fastest Runtime = 0.185856ms."
+      ]
+    },
+    {
+      "wall_s": 2.877204,
+      "user_s": 2.2399999999999998,
+      "kernel_s": 0.32,
+      "peak_rss_kib": 1498168,
+      "threads": 1,
+      "steps": 125,
+      "newton": 448,
+      "linear": 3365,
+      "simulation_s": 2.17,
+      "io_s": 0.0,
+      "assembly_s": 0.14,
+      "linear_s": 1.85,
+      "gpu_log": [
+        "rank: 0, GPU: NVIDIA H100 80GB HBM3, Compute Capability: 9.0 (device 0 out of 1)",
+        "[Kernel tuning completed] (in DILU update) Move data to reordered matrix: Tuned Blocksize = 320, Fastest Runtime = 0.21008ms.",
+        "[Kernel tuning completed] (in DILU update) DILU factorization: Tuned Blocksize = 320, Fastest Runtime = 0.12496ms.",
+        "[Kernel tuning completed] (in DILU apply) Triangular lower solve: Tuned Blocksize = 576, Fastest Runtime = 0.19264ms.",
+        "[Kernel tuning completed] (in DILU apply) Triangular upper solve: Tuned Blocksize = 256, Fastest Runtime = 0.192704ms."
+      ]
+    },
+    {
+      "wall_s": 2.886298,
+      "user_s": 2.25,
+      "kernel_s": 0.32999999999999996,
+      "peak_rss_kib": 1498080,
+      "threads": 1,
+      "steps": 125,
+      "newton": 448,
+      "linear": 3365,
+      "simulation_s": 2.16,
+      "io_s": 0.0,
+      "assembly_s": 0.14,
+      "linear_s": 1.84,
+      "gpu_log": [
+        "rank: 0, GPU: NVIDIA H100 80GB HBM3, Compute Capability: 9.0 (device 0 out of 1)",
+        "[Kernel tuning completed] (in DILU update) Move data to reordered matrix: Tuned Blocksize = 896, Fastest Runtime = 0.207872ms.",
+        "[Kernel tuning completed] (in DILU update) DILU factorization: Tuned Blocksize = 128, Fastest Runtime = 0.121344ms.",
+        "[Kernel tuning completed] (in DILU apply) Triangular lower solve: Tuned Blocksize = 128, Fastest Runtime = 0.187264ms.",
+        "[Kernel tuning completed] (in DILU apply) Triangular upper solve: Tuned Blocksize = 320, Fastest Runtime = 0.18752ms."
+      ]
+    }
+  ],
+  "with_output": {
+    "wall_s": 3.64188,
+    "user_s": 3.98,
+    "kernel_s": 0.76,
+    "peak_rss_kib": 1539840,
+    "threads": 1,
+    "steps": 125,
+    "newton": 448,
+    "linear": 3365,
+    "simulation_s": 2.88,
+    "io_s": 0.18,
+    "assembly_s": 0.15,
+    "linear_s": 2.38,
+    "gpu_log": [
+      "rank: 0, GPU: NVIDIA H100 80GB HBM3, Compute Capability: 9.0 (device 0 out of 1)",
+      "[Kernel tuning completed] (in DILU update) Move data to reordered matrix: Tuned Blocksize = 1024, Fastest Runtime = 0.228864ms.",
+      "[Kernel tuning completed] (in DILU update) DILU factorization: Tuned Blocksize = 256, Fastest Runtime = 0.127072ms.",
+      "[Kernel tuning completed] (in DILU apply) Triangular lower solve: Tuned Blocksize = 320, Fastest Runtime = 0.198368ms.",
+      "[Kernel tuning completed] (in DILU apply) Triangular upper solve: Tuned Blocksize = 192, Fastest Runtime = 0.198656ms."
+    ]
+  },
+  "cupti": [
+    {
+      "kernel": "void Opm::gpuistl::detail::DILU::(anonymous namespace)::cuSolveLowerLevelSetSplit<3, double, double, double>(double*, int*, int*, int*, int, int, double const*, double const*, double*)",
+      "launches": 148197,
+      "time_ns": 526981887
+    },
+    {
+      "kernel": "void Opm::gpuistl::detail::DILU::(anonymous namespace)::cuSolveUpperLevelSetSplit<3, double, double, double>(double*, int*, int*, int*, int, int, double const*, double*)",
+      "launches": 148197,
+      "time_ns": 508026583
+    },
+    {
+      "kernel": "void nrm2_kernel<double, double, double, 0, 0, 128>(cublasNrm2Params<int, double, double>)",
+      "launches": 14882,
+      "time_ns": 118397138
+    },
+    {
+      "kernel": "void Opm::gpuistl::detail::DILU::(anonymous namespace)::cuComputeDiluDiagonalSplit<3, double, float, (Opm::gpuistl::MatrixStorageMPScheme)0>(double const*, int*, int*, double const*, int*, int*, double const*, int*, int*, int, int, double*, float*, float*, float*)",
+      "launches": 10752,
+      "time_ns": 37500765
+    },
+    {
+      "kernel": "void axpy_kernel_val<double, double>(cublasAxpyParamsVal<double, double, double>)",
+      "launches": 20346,
+      "time_ns": 24537657
+    },
+    {
+      "kernel": "void reduce_1Block_kernel<double, 128, 7, cublasGemvTensorStridedBatched<double>, cublasGemvTensorStridedBatched<double>, cublasGemvTensorStridedBatched<double> >(double const*, double, cublasGemvTensorStridedBatched<double>, int, double const*, double, cublasGemvTensorStridedBatched<double>, cublasGemvTensorStridedBatched<double>, cublasPointerMode_t, cublasLtEpilogue_t, cublasGemvTensorStridedBatched<biasType<cublasGemvTensorStridedBatched<double>::value_type, double>::type const>)",
+      "launches": 13986,
+      "time_ns": 20722698
+    },
+    {
+      "kernel": "void dot_kernel<double, 128, 0, cublasDotParams<cublasGemvTensor<double const>, cublasGemvTensorStridedBatched<double> > >(cublasDotParams<cublasGemvTensor<double const>, cublasGemvTensorStridedBatched<double> >)",
+      "launches": 13986,
+      "time_ns": 20174705
+    },
+    {
+      "kernel": "void bsrmv_tiny_core<double, 2, 3, 2, 5, false>(cusparseBsrmvParams<double>)",
+      "launches": 7441,
+      "time_ns": 19735936
+    },
+    {
+      "kernel": "void Opm::gpuistl::detail::(anonymous namespace)::cuMoveDataToReorderedSplit<double, 3>(double const*, int const*, int const*, double*, int*, double*, int*, double*, int*, unsigned long)",
+      "launches": 512,
+      "time_ns": 11065805
+    },
+    {
+      "kernel": "void Opm::gpuistl::detail::(anonymous namespace)::setVectorValueKernel<double>(double*, unsigned long, double)",
+      "launches": 7890,
+      "time_ns": 7917813
+    },
+    {
+      "kernel": "void scal_kernel_val<double, double>(cublasScalParamsVal<double, double>)",
+      "launches": 3180,
+      "time_ns": 3447950
+    }
+  ],
+  "median_wall_s": 2.877204,
+  "median_simulation_s": 2.16,
+  "median_linear_s": 1.84,
+  "median_peak_rss_kib": 1498168
+}

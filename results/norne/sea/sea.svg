@@ -1,0 +1,176 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="940" viewBox="0 0 1080 940" role="img" aria-labelledby="title desc">
+<title id="title">Seawater tracer at Norne on day 341</title>
+<desc id="desc">Layer 18 near C-1H, with matched concentrations and Darcy minus Flow. The largest absolute difference is 0.475 percentage points at (25, 41, 18). Cumulative tracer production in standard litres. OPM Flow 6.1234, Darcy matched 6.1244, Darcy adaptive 0.58598, Darcy 10-day cap 0.54031, Darcy 5-day cap 0.1365, Darcy 2-day cap 0.041706, Darcy 1-day cap 0.026526.</desc>
+<defs><pattern id="mask" width="7" height="7" patternUnits="userSpaceOnUse"><rect width="7" height="7" fill="#fbfcfd"/><path d="M0 7L7 0" stroke="#c3d0d7" stroke-width="1.4"/></pattern></defs>
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="Helvetica Neue,Arial,sans-serif">
+<text x="36" y="41" font-size="27" font-weight="700" text-anchor="start" fill="#102e43">Seawater tracer at Norne</text>
+<text x="1044" y="40" font-size="16" font-weight="700" text-anchor="end" fill="#007e78">DAY 341   /   13 OCTOBER 1998</text>
+<rect x="36" y="59" width="1008" height="1" fill="#d5e0e5"/>
+<text x="36" y="90" font-size="17" font-weight="400" text-anchor="start" fill="#465e70">Layer K = 18   ·   39 matched timesteps   ·   SEA injection from day 252 to 326</text>
+<circle cx="730" cy="84" r="5.5" fill="none" stroke="#102e43" stroke-width="5"/>
+<circle cx="730" cy="84" r="5.5" fill="none" stroke="white" stroke-width="2.5"/>
+<text x="749" y="90" font-size="16" font-weight="400" text-anchor="start" fill="#102e43">C-1H injector</text>
+<rect x="886" y="75" width="20" height="20" fill="url(#mask)"/>
+<text x="916" y="90" font-size="16" font-weight="400" text-anchor="start" fill="#102e43">Inactive cells</text>
+<text x="196.5" y="128" font-size="20" font-weight="700" text-anchor="middle" fill="#102e43">OPM Flow</text>
+<rect x="69" y="144" width="255" height="300" fill="url(#mask)"/>
+<text x="76.5" y="465" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">16</text>
+<text x="136.5" y="465" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">20</text>
+<text x="196.5" y="465" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">24</text>
+<text x="256.5" y="465" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">28</text>
+<text x="316.5" y="465" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">32</text>
+<text x="60" y="187" font-size="15" font-weight="400" text-anchor="end" fill="#465e70">36</text>
+<text x="60" y="247" font-size="15" font-weight="400" text-anchor="end" fill="#465e70">40</text>
+<text x="60" y="307" font-size="15" font-weight="400" text-anchor="end" fill="#465e70">44</text>
+<text x="60" y="367" font-size="15" font-weight="400" text-anchor="end" fill="#465e70">48</text>
+<text x="60" y="427" font-size="15" font-weight="400" text-anchor="end" fill="#465e70">52</text>
+<path d="M69 144h15v15h-15zM84 144h15v15h-15zM99 144h15v15h-15zM114 144h15v15h-15zM129 144h15v15h-15zM144 144h15v15h-15zM159 144h15v15h-15zM204 144h15v15h-15zM249 144h15v15h-15zM264 144h15v15h-15zM69 159h15v15h-15zM84 159h15v15h-15zM99 159h15v15h-15zM114 159h15v15h-15zM129 159h15v15h-15zM144 159h15v15h-15zM249 159h15v15h-15zM264 159h15v15h-15zM69 174h15v15h-15zM84 174h15v15h-15zM99 174h15v15h-15zM114 174h15v15h-15zM249 174h15v15h-15zM264 174h15v15h-15zM69 189h15v15h-15zM84 189h15v15h-15zM99 189h15v15h-15zM249 189h15v15h-15zM264 189h15v15h-15zM69 204h15v15h-15zM84 204h15v15h-15zM264 204h15v15h-15zM69 219h15v15h-15zM84 219h15v15h-15zM264 219h15v15h-15zM69 234h15v15h-15zM264 234h15v15h-15zM69 249h15v15h-15zM84 249h15v15h-15zM69 264h15v15h-15zM84 264h15v15h-15zM99 264h15v15h-15zM114 264h15v15h-15zM69 279h15v15h-15zM84 279h15v15h-15zM99 279h15v15h-15zM114 279h15v15h-15zM69 294h15v15h-15zM84 294h15v15h-15zM99 294h15v15h-15zM114 294h15v15h-15zM129 294h15v15h-15zM69 309h15v15h-15zM84 309h15v15h-15zM99 309h15v15h-15zM114 309h15v15h-15zM129 309h15v15h-15zM144 309h15v15h-15zM159 309h15v15h-15zM69 324h15v15h-15zM84 324h15v15h-15zM99 324h15v15h-15zM114 324h15v15h-15zM129 324h15v15h-15zM144 324h15v15h-15zM159 324h15v15h-15zM174 324h15v15h-15zM69 339h15v15h-15zM84 339h15v15h-15zM99 339h15v15h-15zM114 339h15v15h-15zM129 339h15v15h-15zM144 339h15v15h-15zM159 339h15v15h-15zM174 339h15v15h-15zM189 339h15v15h-15zM69 354h15v15h-15zM84 354h15v15h-15zM99 354h15v15h-15zM114 354h15v15h-15zM129 354h15v15h-15zM144 354h15v15h-15zM159 354h15v15h-15zM174 354h15v15h-15zM189 354h15v15h-15zM69 369h15v15h-15zM84 369h15v15h-15zM99 369h15v15h-15zM114 369h15v15h-15zM129 369h15v15h-15zM144 369h15v15h-15zM159 369h15v15h-15zM174 369h15v15h-15zM189 369h15v15h-15zM204 369h15v15h-15zM69 384h15v15h-15zM84 384h15v15h-15zM99 384h15v15h-15zM114 384h15v15h-15zM129 384h15v15h-15zM144 384h15v15h-15zM159 384h15v15h-15zM174 384h15v15h-15zM189 384h15v15h-15zM204 384h15v15h-15zM69 399h15v15h-15zM84 399h15v15h-15zM99 399h15v15h-15zM114 399h15v15h-15zM129 399h15v15h-15zM144 399h15v15h-15zM159 399h15v15h-15zM174 399h15v15h-15zM189 399h15v15h-15zM204 399h15v15h-15zM279 399h15v15h-15zM69 414h15v15h-15zM84 414h15v15h-15zM99 414h15v15h-15zM114 414h15v15h-15zM129 414h15v15h-15zM144 414h15v15h-15zM159 414h15v15h-15zM174 414h15v15h-15zM189 414h15v15h-15zM264 414h15v15h-15zM279 414h15v15h-15zM294 414h15v15h-15zM69 429h15v15h-15zM84 429h15v15h-15zM99 429h15v15h-15zM114 429h15v15h-15zM129 429h15v15h-15zM144 429h15v15h-15zM159 429h15v15h-15zM174 429h15v15h-15zM249 429h15v15h-15zM264 429h15v15h-15zM279 429h15v15h-15zM294 429h15v15h-15zM309 429h15v15h-15z" fill="#edf3f5" stroke="white" stroke-opacity=".45" stroke-width=".5"/>
+<path d="M174 144h15v15h-15zM189 144h15v15h-15zM219 144h15v15h-15zM234 144h15v15h-15zM159 159h15v15h-15zM174 159h15v15h-15zM204 159h15v15h-15zM129 174h15v15h-15zM144 174h15v15h-15zM159 174h15v15h-15zM114 189h15v15h-15zM129 189h15v15h-15zM144 189h15v15h-15zM99 204h15v15h-15zM114 204h15v15h-15zM249 204h15v15h-15zM99 219h15v15h-15zM84 234h15v15h-15zM99 249h15v15h-15zM114 249h15v15h-15zM264 249h15v15h-15zM129 264h15v15h-15zM144 264h15v15h-15zM264 264h15v15h-15zM129 279h15v15h-15zM144 279h15v15h-15zM144 294h15v15h-15zM159 294h15v15h-15zM174 309h15v15h-15zM264 309h15v15h-15zM189 324h15v15h-15zM264 324h15v15h-15zM204 339h15v15h-15zM264 339h15v15h-15zM204 354h15v15h-15zM279 384h15v15h-15zM264 399h15v15h-15zM204 414h15v15h-15zM189 429h15v15h-15zM234 429h15v15h-15z" fill="#c3e9e5" stroke="white" stroke-opacity=".45" stroke-width=".5"/>
+<path d="M189 159h15v15h-15zM219 159h15v15h-15zM234 159h15v15h-15zM174 174h15v15h-15zM189 174h15v15h-15zM159 189h15v15h-15zM174 189h15v15h-15zM129 204h15v15h-15zM144 204h15v15h-15zM159 204h15v15h-15zM114 219h15v15h-15zM129 219h15v15h-15zM144 219h15v15h-15zM249 219h15v15h-15zM99 234h15v15h-15zM114 234h15v15h-15zM129 234h15v15h-15zM249 234h15v15h-15zM129 249h15v15h-15zM144 249h15v15h-15zM159 249h15v15h-15zM159 264h15v15h-15zM174 264h15v15h-15zM159 279h15v15h-15zM174 279h15v15h-15zM264 279h15v15h-15zM174 294h15v15h-15zM264 294h15v15h-15zM189 309h15v15h-15zM204 324h15v15h-15zM264 354h15v15h-15zM264 384h15v15h-15zM249 414h15v15h-15zM204 429h15v15h-15zM219 429h15v15h-15z" fill="#8fd9cd" stroke="white" stroke-opacity=".45" stroke-width=".5"/>
+<path d="M204 174h15v15h-15zM219 174h15v15h-15zM234 174h15v15h-15zM189 189h15v15h-15zM204 189h15v15h-15zM174 204h15v15h-15zM159 219h15v15h-15zM144 234h15v15h-15zM174 249h15v15h-15zM249 249h15v15h-15zM189 264h15v15h-15zM249 264h15v15h-15zM189 279h15v15h-15zM189 294h15v15h-15zM204 309h15v15h-15zM249 309h15v15h-15zM249 324h15v15h-15zM249 339h15v15h-15zM249 354h15v15h-15zM264 369h15v15h-15zM249 399h15v15h-15zM219 414h15v15h-15zM234 414h15v15h-15z" fill="#51c5b3" stroke="white" stroke-opacity=".45" stroke-width=".5"/>
+<path d="M219 189h15v15h-15zM234 189h15v15h-15zM189 204h15v15h-15zM174 219h15v15h-15zM159 234h15v15h-15zM249 279h15v15h-15zM249 294h15v15h-15zM249 384h15v15h-15zM234 399h15v15h-15z" fill="#17a499" stroke="white" stroke-opacity=".45" stroke-width=".5"/>
+<path d="M204 204h15v15h-15zM219 204h15v15h-15zM234 204h15v15h-15zM189 219h15v15h-15zM174 234h15v15h-15zM189 249h15v15h-15zM204 249h15v15h-15zM204 264h15v15h-15zM204 279h15v15h-15zM204 294h15v15h-15zM249 369h15v15h-15zM219 399h15v15h-15z" fill="#09818a" stroke="white" stroke-opacity=".45" stroke-width=".5"/>
+<path d="M204 219h15v15h-15zM219 219h15v15h-15zM234 219h15v15h-15zM189 234h15v15h-15zM219 369h15v15h-15zM234 369h15v15h-15zM219 384h15v15h-15zM234 384h15v15h-15z" fill="#116074" stroke="white" stroke-opacity=".45" stroke-width=".5"/>
+<path d="M204 234h15v15h-15zM219 234h15v15h-15zM234 234h15v15h-15zM219 249h15v15h-15zM234 249h15v15h-15zM234 264h15v15h-15zM234 324h15v15h-15zM219 339h15v15h-15zM234 339h15v15h-15zM219 354h15v15h-15zM234 354h15v15h-15z" fill="#164569" stroke="white" stroke-opacity=".45" stroke-width=".5"/>
+<path d="M219 264h15v15h-15zM219 279h15v15h-15zM234 279h15v15h-15zM219 294h15v15h-15zM234 294h15v15h-15zM219 309h15v15h-15zM234 309h15v15h-15zM219 324h15v15h-15z" fill="#10274f" stroke="white" stroke-opacity=".45" stroke-width=".5"/>
+<circle cx="226.5" cy="301.5" r="5.5" fill="none" stroke="#102e43" stroke-width="5"/>
+<circle cx="226.5" cy="301.5" r="5.5" fill="none" stroke="white" stroke-width="2.5"/>
+<text x="50" y="159" font-size="15" font-weight="700" text-anchor="middle" fill="#102e43">J</text>
+<text x="341" y="465" font-size="15" font-weight="700" text-anchor="start" fill="#102e43">I</text>
+<text x="543.5" y="128" font-size="20" font-weight="700" text-anchor="middle" fill="#102e43">Darcy H100</text>
+<rect x="416" y="144" width="255" height="300" fill="url(#mask)"/>
+<text x="423.5" y="465" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">16</text>
+<text x="483.5" y="465" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">20</text>
+<text x="543.5" y="465" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">24</text>
+<text x="603.5" y="465" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">28</text>
+<text x="663.5" y="465" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">32</text>
+<text x="407" y="187" font-size="15" font-weight="400" text-anchor="end" fill="#465e70">36</text>
+<text x="407" y="247" font-size="15" font-weight="400" text-anchor="end" fill="#465e70">40</text>
+<text x="407" y="307" font-size="15" font-weight="400" text-anchor="end" fill="#465e70">44</text>
+<text x="407" y="367" font-size="15" font-weight="400" text-anchor="end" fill="#465e70">48</text>
+<text x="407" y="427" font-size="15" font-weight="400" text-anchor="end" fill="#465e70">52</text>
+<path d="M416 144h15v15h-15zM431 144h15v15h-15zM446 144h15v15h-15zM461 144h15v15h-15zM476 144h15v15h-15zM491 144h15v15h-15zM506 144h15v15h-15zM551 144h15v15h-15zM596 144h15v15h-15zM611 144h15v15h-15zM416 159h15v15h-15zM431 159h15v15h-15zM446 159h15v15h-15zM461 159h15v15h-15zM476 159h15v15h-15zM491 159h15v15h-15zM596 159h15v15h-15zM611 159h15v15h-15zM416 174h15v15h-15zM431 174h15v15h-15zM446 174h15v15h-15zM461 174h15v15h-15zM596 174h15v15h-15zM611 174h15v15h-15zM416 189h15v15h-15zM431 189h15v15h-15zM446 189h15v15h-15zM596 189h15v15h-15zM611 189h15v15h-15zM416 204h15v15h-15zM431 204h15v15h-15zM611 204h15v15h-15zM416 219h15v15h-15zM431 219h15v15h-15zM611 219h15v15h-15zM416 234h15v15h-15zM611 234h15v15h-15zM416 249h15v15h-15zM431 249h15v15h-15zM416 264h15v15h-15zM431 264h15v15h-15zM446 264h15v15h-15zM416 279h15v15h-15zM431 279h15v15h-15zM446 279h15v15h-15zM461 279h15v15h-15zM416 294h15v15h-15zM431 294h15v15h-15zM446 294h15v15h-15zM461 294h15v15h-15zM476 294h15v15h-15zM416 309h15v15h-15zM431 309h15v15h-15zM446 309h15v15h-15zM461 309h15v15h-15zM476 309h15v15h-15zM491 309h15v15h-15zM506 309h15v15h-15zM416 324h15v15h-15zM431 324h15v15h-15zM446 324h15v15h-15zM461 324h15v15h-15zM476 324h15v15h-15zM491 324h15v15h-15zM506 324h15v15h-15zM521 324h15v15h-15zM416 339h15v15h-15zM431 339h15v15h-15zM446 339h15v15h-15zM461 339h15v15h-15zM476 339h15v15h-15zM491 339h15v15h-15zM506 339h15v15h-15zM521 339h15v15h-15zM536 339h15v15h-15zM416 354h15v15h-15zM431 354h15v15h-15zM446 354h15v15h-15zM461 354h15v15h-15zM476 354h15v15h-15zM491 354h15v15h-15zM506 354h15v15h-15zM521 354h15v15h-15zM536 354h15v15h-15zM416 369h15v15h-15zM431 369h15v15h-15zM446 369h15v15h-15zM461 369h15v15h-15zM476 369h15v15h-15zM491 369h15v15h-15zM506 369h15v15h-15zM521 369h15v15h-15zM536 369h15v15h-15zM551 369h15v15h-15zM416 384h15v15h-15zM431 384h15v15h-15zM446 384h15v15h-15zM461 384h15v15h-15zM476 384h15v15h-15zM491 384h15v15h-15zM506 384h15v15h-15zM521 384h15v15h-15zM536 384h15v15h-15zM551 384h15v15h-15zM416 399h15v15h-15zM431 399h15v15h-15zM446 399h15v15h-15zM461 399h15v15h-15zM476 399h15v15h-15zM491 399h15v15h-15zM506 399h15v15h-15zM521 399h15v15h-15zM536 399h15v15h-15zM551 399h15v15h-15zM626 399h15v15h-15zM416 414h15v15h-15zM431 414h15v15h-15zM446 414h15v15h-15zM461 414h15v15h-15zM476 414h15v15h-15zM491 414h15v15h-15zM506 414h15v15h-15zM521 414h15v15h-15zM536 414h15v15h-15zM611 414h15v15h-15zM626 414h15v15h-15zM641 414h15v15h-15zM416 429h15v15h-15zM431 429h15v15h-15zM446 429h15v15h-15zM461 429h15v15h-15zM476 429h15v15h-15zM491 429h15v15h-15zM506 429h15v15h-15zM521 429h15v15h-15zM596 429h15v15h-15zM611 429h15v15h-15zM626 429h15v15h-15zM641 429h15v15h-15zM656 429h15v15h-15z" fill="#edf3f5" stroke="white" stroke-opacity=".45" stroke-width=".5"/>
+<path d="M521 144h15v15h-15zM536 144h15v15h-15zM566 144h15v15h-15zM581 144h15v15h-15zM506 159h15v15h-15zM521 159h15v15h-15zM551 159h15v15h-15zM476 174h15v15h-15zM491 174h15v15h-15zM506 174h15v15h-15zM461 189h15v15h-15zM476 189h15v15h-15zM491 189h15v15h-15zM446 204h15v15h-15zM461 204h15v15h-15zM596 204h15v15h-15zM446 219h15v15h-15zM431 234h15v15h-15zM446 249h15v15h-15zM461 249h15v15h-15zM611 249h15v15h-15zM461 264h15v15h-15zM476 264h15v15h-15zM491 264h15v15h-15zM611 264h15v15h-15zM476 279h15v15h-15zM491 279h15v15h-15zM491 294h15v15h-15zM506 294h15v15h-15zM521 309h15v15h-15zM611 309h15v15h-15zM536 324h15v15h-15zM611 324h15v15h-15zM551 339h15v15h-15zM611 339h15v15h-15zM551 354h15v15h-15zM626 384h15v15h-15zM611 399h15v15h-15zM551 414h15v15h-15zM536 429h15v15h-15zM581 429h15v15h-15z" fill="#c3e9e5" stroke="white" stroke-opacity=".45" stroke-width=".5"/>
+<path d="M536 159h15v15h-15zM566 159h15v15h-15zM581 159h15v15h-15zM521 174h15v15h-15zM536 174h15v15h-15zM506 189h15v15h-15zM521 189h15v15h-15zM476 204h15v15h-15zM491 204h15v15h-15zM506 204h15v15h-15zM461 219h15v15h-15zM476 219h15v15h-15zM491 219h15v15h-15zM596 219h15v15h-15zM446 234h15v15h-15zM461 234h15v15h-15zM476 234h15v15h-15zM596 234h15v15h-15zM476 249h15v15h-15zM491 249h15v15h-15zM506 249h15v15h-15zM506 264h15v15h-15zM521 264h15v15h-15zM506 279h15v15h-15zM521 279h15v15h-15zM611 279h15v15h-15zM521 294h15v15h-15zM611 294h15v15h-15zM536 309h15v15h-15zM551 324h15v15h-15zM611 354h15v15h-15zM611 384h15v15h-15zM596 414h15v15h-15zM551 429h15v15h-15zM566 429h15v15h-15z" fill="#8fd9cd" stroke="white" stroke-opacity=".45" stroke-width=".5"/>
+<path d="M551 174h15v15h-15zM566 174h15v15h-15zM581 174h15v15h-15zM536 189h15v15h-15zM551 189h15v15h-15zM521 204h15v15h-15zM506 219h15v15h-15zM491 234h15v15h-15zM521 249h15v15h-15zM596 249h15v15h-15zM536 264h15v15h-15zM596 264h15v15h-15zM536 279h15v15h-15zM536 294h15v15h-15zM551 309h15v15h-15zM596 309h15v15h-15zM596 324h15v15h-15zM596 339h15v15h-15zM596 354h15v15h-15zM611 369h15v15h-15zM596 399h15v15h-15zM566 414h15v15h-15zM581 414h15v15h-15z" fill="#51c5b3" stroke="white" stroke-opacity=".45" stroke-width=".5"/>
+<path d="M566 189h15v15h-15zM581 189h15v15h-15zM536 204h15v15h-15zM521 219h15v15h-15zM506 234h15v15h-15zM596 279h15v15h-15zM596 294h15v15h-15zM596 384h15v15h-15zM581 399h15v15h-15z" fill="#17a499" stroke="white" stroke-opacity=".45" stroke-width=".5"/>
+<path d="M551 204h15v15h-15zM566 204h15v15h-15zM581 204h15v15h-15zM536 219h15v15h-15zM521 234h15v15h-15zM536 249h15v15h-15zM551 264h15v15h-15zM551 279h15v15h-15zM551 294h15v15h-15zM596 369h15v15h-15zM566 399h15v15h-15z" fill="#09818a" stroke="white" stroke-opacity=".45" stroke-width=".5"/>
+<path d="M551 219h15v15h-15zM566 219h15v15h-15zM581 219h15v15h-15zM536 234h15v15h-15zM551 249h15v15h-15zM581 369h15v15h-15zM566 384h15v15h-15zM581 384h15v15h-15z" fill="#116074" stroke="white" stroke-opacity=".45" stroke-width=".5"/>
+<path d="M551 234h15v15h-15zM566 234h15v15h-15zM581 234h15v15h-15zM566 249h15v15h-15zM581 249h15v15h-15zM581 264h15v15h-15zM581 324h15v15h-15zM566 339h15v15h-15zM581 339h15v15h-15zM566 354h15v15h-15zM581 354h15v15h-15zM566 369h15v15h-15z" fill="#164569" stroke="white" stroke-opacity=".45" stroke-width=".5"/>
+<path d="M566 264h15v15h-15zM566 279h15v15h-15zM581 279h15v15h-15zM566 294h15v15h-15zM581 294h15v15h-15zM566 309h15v15h-15zM581 309h15v15h-15zM566 324h15v15h-15z" fill="#10274f" stroke="white" stroke-opacity=".45" stroke-width=".5"/>
+<circle cx="573.5" cy="301.5" r="5.5" fill="none" stroke="#102e43" stroke-width="5"/>
+<circle cx="573.5" cy="301.5" r="5.5" fill="none" stroke="white" stroke-width="2.5"/>
+<text x="397" y="159" font-size="15" font-weight="700" text-anchor="middle" fill="#102e43">J</text>
+<text x="688" y="465" font-size="15" font-weight="700" text-anchor="start" fill="#102e43">I</text>
+<text x="890.5" y="128" font-size="20" font-weight="700" text-anchor="middle" fill="#102e43">Darcy − Flow</text>
+<rect x="763" y="144" width="255" height="300" fill="url(#mask)"/>
+<text x="770.5" y="465" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">16</text>
+<text x="830.5" y="465" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">20</text>
+<text x="890.5" y="465" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">24</text>
+<text x="950.5" y="465" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">28</text>
+<text x="1010.5" y="465" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">32</text>
+<text x="754" y="187" font-size="15" font-weight="400" text-anchor="end" fill="#465e70">36</text>
+<text x="754" y="247" font-size="15" font-weight="400" text-anchor="end" fill="#465e70">40</text>
+<text x="754" y="307" font-size="15" font-weight="400" text-anchor="end" fill="#465e70">44</text>
+<text x="754" y="367" font-size="15" font-weight="400" text-anchor="end" fill="#465e70">48</text>
+<text x="754" y="427" font-size="15" font-weight="400" text-anchor="end" fill="#465e70">52</text>
+<path d="M928 279h15v15h-15z" fill="#68a4ca" stroke="white" stroke-opacity=".45" stroke-width=".5"/>
+<path d="M928 264h15v15h-15zM898 279h15v15h-15zM913 294h15v15h-15zM928 309h15v15h-15zM928 324h15v15h-15zM928 339h15v15h-15zM928 354h15v15h-15z" fill="#b0d5e6" stroke="white" stroke-opacity=".45" stroke-width=".5"/>
+<path d="M763 144h15v15h-15zM778 144h15v15h-15zM793 144h15v15h-15zM808 144h15v15h-15zM823 144h15v15h-15zM838 144h15v15h-15zM853 144h15v15h-15zM868 144h15v15h-15zM883 144h15v15h-15zM898 144h15v15h-15zM913 144h15v15h-15zM928 144h15v15h-15zM943 144h15v15h-15zM958 144h15v15h-15zM763 159h15v15h-15zM778 159h15v15h-15zM793 159h15v15h-15zM808 159h15v15h-15zM823 159h15v15h-15zM838 159h15v15h-15zM853 159h15v15h-15zM868 159h15v15h-15zM883 159h15v15h-15zM898 159h15v15h-15zM913 159h15v15h-15zM928 159h15v15h-15zM943 159h15v15h-15zM958 159h15v15h-15zM763 174h15v15h-15zM778 174h15v15h-15zM793 174h15v15h-15zM808 174h15v15h-15zM823 174h15v15h-15zM838 174h15v15h-15zM853 174h15v15h-15zM868 174h15v15h-15zM883 174h15v15h-15zM898 174h15v15h-15zM913 174h15v15h-15zM928 174h15v15h-15zM943 174h15v15h-15zM958 174h15v15h-15zM763 189h15v15h-15zM778 189h15v15h-15zM793 189h15v15h-15zM808 189h15v15h-15zM823 189h15v15h-15zM838 189h15v15h-15zM853 189h15v15h-15zM868 189h15v15h-15zM928 189h15v15h-15zM943 189h15v15h-15zM958 189h15v15h-15zM763 204h15v15h-15zM778 204h15v15h-15zM793 204h15v15h-15zM808 204h15v15h-15zM823 204h15v15h-15zM838 204h15v15h-15zM853 204h15v15h-15zM868 204h15v15h-15zM943 204h15v15h-15zM958 204h15v15h-15zM763 219h15v15h-15zM778 219h15v15h-15zM793 219h15v15h-15zM808 219h15v15h-15zM823 219h15v15h-15zM838 219h15v15h-15zM943 219h15v15h-15zM958 219h15v15h-15zM763 234h15v15h-15zM778 234h15v15h-15zM793 234h15v15h-15zM808 234h15v15h-15zM823 234h15v15h-15zM928 234h15v15h-15zM958 234h15v15h-15zM763 249h15v15h-15zM778 249h15v15h-15zM793 249h15v15h-15zM808 249h15v15h-15zM928 249h15v15h-15zM958 249h15v15h-15zM763 264h15v15h-15zM778 264h15v15h-15zM793 264h15v15h-15zM808 264h15v15h-15zM913 264h15v15h-15zM958 264h15v15h-15zM763 279h15v15h-15zM778 279h15v15h-15zM793 279h15v15h-15zM808 279h15v15h-15zM823 279h15v15h-15zM838 279h15v15h-15zM913 279h15v15h-15zM943 279h15v15h-15zM958 279h15v15h-15zM763 294h15v15h-15zM778 294h15v15h-15zM793 294h15v15h-15zM808 294h15v15h-15zM823 294h15v15h-15zM838 294h15v15h-15zM853 294h15v15h-15zM868 294h15v15h-15zM898 294h15v15h-15zM928 294h15v15h-15zM943 294h15v15h-15zM958 294h15v15h-15zM763 309h15v15h-15zM778 309h15v15h-15zM793 309h15v15h-15zM808 309h15v15h-15zM823 309h15v15h-15zM838 309h15v15h-15zM853 309h15v15h-15zM868 309h15v15h-15zM883 309h15v15h-15zM898 309h15v15h-15zM943 309h15v15h-15zM958 309h15v15h-15zM763 324h15v15h-15zM778 324h15v15h-15zM793 324h15v15h-15zM808 324h15v15h-15zM823 324h15v15h-15zM838 324h15v15h-15zM853 324h15v15h-15zM868 324h15v15h-15zM883 324h15v15h-15zM898 324h15v15h-15zM943 324h15v15h-15zM958 324h15v15h-15zM763 339h15v15h-15zM778 339h15v15h-15zM793 339h15v15h-15zM808 339h15v15h-15zM823 339h15v15h-15zM838 339h15v15h-15zM853 339h15v15h-15zM868 339h15v15h-15zM883 339h15v15h-15zM898 339h15v15h-15zM943 339h15v15h-15zM958 339h15v15h-15zM763 354h15v15h-15zM778 354h15v15h-15zM793 354h15v15h-15zM808 354h15v15h-15zM823 354h15v15h-15zM838 354h15v15h-15zM853 354h15v15h-15zM868 354h15v15h-15zM883 354h15v15h-15zM898 354h15v15h-15zM943 354h15v15h-15zM958 354h15v15h-15zM763 369h15v15h-15zM778 369h15v15h-15zM793 369h15v15h-15zM808 369h15v15h-15zM823 369h15v15h-15zM838 369h15v15h-15zM853 369h15v15h-15zM868 369h15v15h-15zM883 369h15v15h-15zM898 369h15v15h-15zM943 369h15v15h-15zM958 369h15v15h-15zM763 384h15v15h-15zM778 384h15v15h-15zM793 384h15v15h-15zM808 384h15v15h-15zM823 384h15v15h-15zM838 384h15v15h-15zM853 384h15v15h-15zM868 384h15v15h-15zM883 384h15v15h-15zM898 384h15v15h-15zM928 384h15v15h-15zM943 384h15v15h-15zM958 384h15v15h-15zM973 384h15v15h-15zM763 399h15v15h-15zM778 399h15v15h-15zM793 399h15v15h-15zM808 399h15v15h-15zM823 399h15v15h-15zM838 399h15v15h-15zM853 399h15v15h-15zM868 399h15v15h-15zM883 399h15v15h-15zM898 399h15v15h-15zM928 399h15v15h-15zM943 399h15v15h-15zM958 399h15v15h-15zM973 399h15v15h-15zM763 414h15v15h-15zM778 414h15v15h-15zM793 414h15v15h-15zM808 414h15v15h-15zM823 414h15v15h-15zM838 414h15v15h-15zM853 414h15v15h-15zM868 414h15v15h-15zM883 414h15v15h-15zM898 414h15v15h-15zM913 414h15v15h-15zM928 414h15v15h-15zM943 414h15v15h-15zM958 414h15v15h-15zM973 414h15v15h-15zM988 414h15v15h-15zM763 429h15v15h-15zM778 429h15v15h-15zM793 429h15v15h-15zM808 429h15v15h-15zM823 429h15v15h-15zM838 429h15v15h-15zM853 429h15v15h-15zM868 429h15v15h-15zM883 429h15v15h-15zM898 429h15v15h-15zM913 429h15v15h-15zM928 429h15v15h-15zM943 429h15v15h-15zM958 429h15v15h-15zM973 429h15v15h-15zM988 429h15v15h-15zM1003 429h15v15h-15z" fill="#edf3f5" stroke="white" stroke-opacity=".45" stroke-width=".5"/>
+<path d="M883 189h15v15h-15zM898 189h15v15h-15zM913 189h15v15h-15zM883 204h15v15h-15zM928 204h15v15h-15zM853 219h15v15h-15zM868 219h15v15h-15zM928 219h15v15h-15zM838 234h15v15h-15zM853 234h15v15h-15zM943 234h15v15h-15zM823 249h15v15h-15zM838 249h15v15h-15zM853 249h15v15h-15zM943 249h15v15h-15zM823 264h15v15h-15zM838 264h15v15h-15zM853 264h15v15h-15zM853 279h15v15h-15zM868 279h15v15h-15zM883 279h15v15h-15zM883 294h15v15h-15zM913 309h15v15h-15zM913 324h15v15h-15zM928 369h15v15h-15zM913 399h15v15h-15z" fill="#f8d5ad" stroke="white" stroke-opacity=".45" stroke-width=".5"/>
+<path d="M898 204h15v15h-15zM913 204h15v15h-15zM883 219h15v15h-15zM898 219h15v15h-15zM913 219h15v15h-15zM868 234h15v15h-15zM883 234h15v15h-15zM898 234h15v15h-15zM913 234h15v15h-15zM913 249h15v15h-15zM868 264h15v15h-15zM898 264h15v15h-15zM943 264h15v15h-15zM913 339h15v15h-15z" fill="#f6a05e" stroke="white" stroke-opacity=".45" stroke-width=".5"/>
+<path d="M868 249h15v15h-15zM883 264h15v15h-15zM913 354h15v15h-15zM913 369h15v15h-15zM913 384h15v15h-15z" fill="#dc632a" stroke="white" stroke-opacity=".45" stroke-width=".5"/>
+<path d="M883 249h15v15h-15zM898 249h15v15h-15z" fill="#a13017" stroke="white" stroke-opacity=".45" stroke-width=".5"/>
+<circle cx="920.5" cy="301.5" r="5.5" fill="none" stroke="#102e43" stroke-width="5"/>
+<circle cx="920.5" cy="301.5" r="5.5" fill="none" stroke="white" stroke-width="2.5"/>
+<text x="744" y="159" font-size="15" font-weight="700" text-anchor="middle" fill="#102e43">J</text>
+<text x="1035" y="465" font-size="15" font-weight="700" text-anchor="start" fill="#102e43">I</text>
+<text x="36" y="500" font-size="17" font-weight="600" text-anchor="start" fill="#102e43">SEA concentration in water (%)</text>
+<rect x="36" y="513" width="51" height="16" fill="#edf3f5"/>
+<rect x="88" y="513" width="51" height="16" fill="#c3e9e5"/>
+<rect x="140" y="513" width="51" height="16" fill="#8fd9cd"/>
+<rect x="192" y="513" width="51" height="16" fill="#51c5b3"/>
+<rect x="244" y="513" width="51" height="16" fill="#17a499"/>
+<rect x="296" y="513" width="51" height="16" fill="#09818a"/>
+<rect x="348" y="513" width="51" height="16" fill="#116074"/>
+<rect x="400" y="513" width="51" height="16" fill="#164569"/>
+<rect x="452" y="513" width="51" height="16" fill="#10274f"/>
+<text x="88" y="549" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">0.01</text>
+<text x="140" y="549" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">0.1</text>
+<text x="192" y="549" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">1</text>
+<text x="244" y="549" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">5</text>
+<text x="296" y="549" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">10</text>
+<text x="348" y="549" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">25</text>
+<text x="400" y="549" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">50</text>
+<text x="452" y="549" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">90</text>
+<text x="576" y="500" font-size="17" font-weight="600" text-anchor="start" fill="#102e43">Signed difference (percentage points)</text>
+<rect x="576" y="513" width="51" height="16" fill="#193b71"/>
+<rect x="628" y="513" width="51" height="16" fill="#2b69a1"/>
+<rect x="680" y="513" width="51" height="16" fill="#68a4ca"/>
+<rect x="732" y="513" width="51" height="16" fill="#b0d5e6"/>
+<rect x="784" y="513" width="51" height="16" fill="#edf3f5"/>
+<rect x="836" y="513" width="51" height="16" fill="#f8d5ad"/>
+<rect x="888" y="513" width="51" height="16" fill="#f6a05e"/>
+<rect x="940" y="513" width="51" height="16" fill="#dc632a"/>
+<rect x="992" y="513" width="51" height="16" fill="#a13017"/>
+<text x="628" y="549" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">−0.2</text>
+<text x="680" y="549" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">−0.1</text>
+<text x="732" y="549" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">−0.05</text>
+<text x="784" y="549" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">−0.01</text>
+<text x="836" y="549" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">0.01</text>
+<text x="888" y="549" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">0.05</text>
+<text x="940" y="549" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">0.1</text>
+<text x="992" y="549" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">0.2</text>
+<text x="36" y="583" font-size="16" font-weight="400" text-anchor="start" fill="#465e70">All 44,431 cells   ·   RMSE 0.0059 percentage points</text>
+<text x="1044" y="583" font-size="16" font-weight="400" text-anchor="end" fill="#465e70">Peak difference   ·   +0.475 percentage points at (25, 41, 18)</text>
+<rect x="36" y="601" width="1008" height="1" fill="#d5e0e5"/>
+<text x="36" y="636" font-size="21" font-weight="700" text-anchor="start" fill="#102e43">Cumulative SEA production</text>
+<text x="1044" y="635" font-size="16" font-weight="400" text-anchor="end" fill="#465e70">FTPTSEA   ·   Litres at standard conditions   ·   Log scale</text>
+<text x="255" y="672" font-size="15" font-weight="600" text-anchor="end" fill="#465e70">Steps</text>
+<text x="1044" y="672" font-size="15" font-weight="600" text-anchor="end" fill="#465e70">Litres</text>
+<text x="308" y="672" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">0.01</text>
+<rect x="308" y="681" width="1" height="210" fill="#d5e0e5"/>
+<text x="510.667" y="672" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">0.1</text>
+<rect x="510.667" y="681" width="1" height="210" fill="#d5e0e5"/>
+<text x="713.333" y="672" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">1</text>
+<rect x="713.333" y="681" width="1" height="210" fill="#d5e0e5"/>
+<text x="916" y="672" font-size="15" font-weight="400" text-anchor="middle" fill="#465e70">10</text>
+<rect x="916" y="681" width="1" height="210" fill="#d5e0e5"/>
+<text x="36" y="703" font-size="16" font-weight="600" text-anchor="start" fill="#102e43">OPM Flow</text>
+<text x="255" y="703" font-size="16" font-weight="400" text-anchor="end" fill="#102e43">39</text>
+<rect x="308" y="698" width="608" height="1" fill="#e5edef"/>
+<circle cx="872.83" cy="698" r="6.5" fill="#102e43" stroke="white" stroke-width="1.5"/>
+<text x="1044" y="703" font-size="16" font-weight="600" text-anchor="end" fill="#102e43">6.1234</text>
+<text x="36" y="732" font-size="16" font-weight="600" text-anchor="start" fill="#007e78">Darcy matched</text>
+<text x="255" y="732" font-size="16" font-weight="400" text-anchor="end" fill="#102e43">39</text>
+<rect x="308" y="727" width="608" height="1" fill="#e5edef"/>
+<circle cx="872.84" cy="727" r="6.5" fill="#007e78" stroke="white" stroke-width="1.5"/>
+<text x="1044" y="732" font-size="16" font-weight="600" text-anchor="end" fill="#007e78">6.1244</text>
+<text x="36" y="761" font-size="16" font-weight="600" text-anchor="start" fill="#007e78">Darcy adaptive</text>
+<text x="255" y="761" font-size="16" font-weight="400" text-anchor="end" fill="#102e43">50</text>
+<rect x="308" y="756" width="608" height="1" fill="#e5edef"/>
+<circle cx="666.29" cy="756" r="6.5" fill="#007e78" stroke="white" stroke-width="1.5"/>
+<text x="1044" y="761" font-size="16" font-weight="600" text-anchor="end" fill="#007e78">0.58598</text>
+<text x="36" y="798" font-size="16" font-weight="600" text-anchor="start" fill="#326ba1">Darcy 10-day cap</text>
+<text x="255" y="798" font-size="16" font-weight="400" text-anchor="end" fill="#102e43">42</text>
+<rect x="308" y="793" width="608" height="1" fill="#e5edef"/>
+<circle cx="659.15" cy="793" r="6.5" fill="#326ba1" stroke="white" stroke-width="1.5"/>
+<text x="1044" y="798" font-size="16" font-weight="600" text-anchor="end" fill="#326ba1">0.54031</text>
+<text x="36" y="827" font-size="16" font-weight="600" text-anchor="start" fill="#326ba1">Darcy 5-day cap</text>
+<text x="255" y="827" font-size="16" font-weight="400" text-anchor="end" fill="#102e43">50</text>
+<rect x="308" y="822" width="608" height="1" fill="#e5edef"/>
+<circle cx="538.05" cy="822" r="6.5" fill="#326ba1" stroke="white" stroke-width="1.5"/>
+<text x="1044" y="827" font-size="16" font-weight="600" text-anchor="end" fill="#326ba1">0.1365</text>
+<text x="36" y="856" font-size="16" font-weight="600" text-anchor="start" fill="#326ba1">Darcy 2-day cap</text>
+<text x="255" y="856" font-size="16" font-weight="400" text-anchor="end" fill="#102e43">77</text>
+<rect x="308" y="851" width="608" height="1" fill="#e5edef"/>
+<circle cx="433.69" cy="851" r="6.5" fill="#326ba1" stroke="white" stroke-width="1.5"/>
+<text x="1044" y="856" font-size="16" font-weight="600" text-anchor="end" fill="#326ba1">0.041706</text>
+<text x="36" y="885" font-size="16" font-weight="600" text-anchor="start" fill="#326ba1">Darcy 1-day cap</text>
+<text x="255" y="885" font-size="16" font-weight="400" text-anchor="end" fill="#102e43">118</text>
+<rect x="308" y="880" width="608" height="1" fill="#e5edef"/>
+<circle cx="393.86" cy="880" r="6.5" fill="#326ba1" stroke="white" stroke-width="1.5"/>
+<text x="1044" y="885" font-size="16" font-weight="600" text-anchor="end" fill="#326ba1">0.026526</text>
+<text x="36" y="922" font-size="16" font-weight="400" text-anchor="start" fill="#465e70">Capped runs use Flow’s timesteps through day 252, then split only the steps longer than the cap.</text>
+</g></svg>

@@ -1,0 +1,43 @@
+{
+  "deck": "SPE9.DATA",
+  "deck_sha256": "fb0ff9c203b2ecdb87e75a23cb574e47eaf6576aee2a5c0730f05b13ec39f709",
+  "julia": "1.11.6",
+  "jutuldarcy": "0.3.10",
+  "jutul": "0.4.27",
+  "geoenergyio": "1.1.34",
+  "cpu": "Apple M1 Pro",
+  "platform": "arm64-apple-darwin24.0.0",
+  "threads": 1,
+  "blas_threads": 1,
+  "cold_script_s": 38.286529208,
+  "imports_s": 7.794522417,
+  "first_call_s": 29.065467541,
+  "warm_s": [
+    15.256127958,
+    15.416209542,
+    15.115393959,
+    14.654154666,
+    14.486749666
+  ],
+  "median_warm_s": 15.115393959,
+  "solver_s": [
+    13.296984581000004,
+    13.137409873000001,
+    12.752746209000005,
+    12.603134423000002,
+    12.474079656000006
+  ],
+  "median_solver_s": 12.752746209000005,
+  "peak_rss_bytes": 1354809344,
+  "active_cells": 9000,
+  "report_steps": 90,
+  "accepted_steps": 97,
+  "attempted_steps": 97,
+  "newton_iterations": 316,
+  "linear_iterations": 1573,
+  "linearizations": 413,
+  "normalized_actnum": false,
+  "unsupported_keywords": [
+    "TUNING"
+  ]
+}

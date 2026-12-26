@@ -1,0 +1,140 @@
+{
+  "deck": "SPE1CASE1.DATA",
+  "deck_sha256": "c2fbc2d9e29af0c9abcc5d27ec1fcdf9543fc23fb945d481639a0eddd950266f",
+  "cpu": "Apple M1 Pro",
+  "arch": "arm64",
+  "rustc": "rustc 1.92.0 (ded5c06cf 2025-12-08)",
+  "threads": 1,
+  "with_output": {
+    "active_cells": 300,
+    "report_steps": 120,
+    "accepted_steps": 123,
+    "rejected_steps": 0,
+    "newton_iterations": 336,
+    "linear_iterations": 508,
+    "max_cnv": 8.128210231642404e-05,
+    "max_balance": 9.931801000596478e-08,
+    "inventory_error": [
+      -9.929569990722428e-07,
+      -1.0680910017618066e-10,
+      -1.3445624754372841e-07
+    ],
+    "solver_s": 0.118502625,
+    "wall_s": 0.124402625,
+    "process_s": 0.13667337503284216,
+    "user_s": 0.08806399999999999,
+    "kernel_s": 0.006536999999999999,
+    "peak_rss_bytes": 2768896
+  },
+  "runs": [
+    {
+      "active_cells": 300,
+      "report_steps": 120,
+      "accepted_steps": 123,
+      "rejected_steps": 0,
+      "newton_iterations": 336,
+      "linear_iterations": 508,
+      "max_cnv": 8.128210231642404e-05,
+      "max_balance": 9.931801000596478e-08,
+      "inventory_error": [
+        -9.929569990722428e-07,
+        -1.0680910017618066e-10,
+        -1.3445624754372841e-07
+      ],
+      "solver_s": 0.106376125,
+      "wall_s": 0.106719,
+      "process_s": 0.1138092081528157,
+      "user_s": 0.085251,
+      "kernel_s": 0.0049429999999999995,
+      "peak_rss_bytes": 2703360
+    },
+    {
+      "active_cells": 300,
+      "report_steps": 120,
+      "accepted_steps": 123,
+      "rejected_steps": 0,
+      "newton_iterations": 336,
+      "linear_iterations": 508,
+      "max_cnv": 8.128210231642404e-05,
+      "max_balance": 9.931801000596478e-08,
+      "inventory_error": [
+        -9.929569990722428e-07,
+        -1.0680910017618066e-10,
+        -1.3445624754372841e-07
+      ],
+      "solver_s": 0.097087458,
+      "wall_s": 0.097427833,
+      "process_s": 0.10108116711489856,
+      "user_s": 0.08283,
+      "kernel_s": 0.003078,
+      "peak_rss_bytes": 2473984
+    },
+    {
+      "active_cells": 300,
+      "report_steps": 120,
+      "accepted_steps": 123,
+      "rejected_steps": 0,
+      "newton_iterations": 336,
+      "linear_iterations": 508,
+      "max_cnv": 8.128210231642404e-05,
+      "max_balance": 9.931801000596478e-08,
+      "inventory_error": [
+        -9.929569990722428e-07,
+        -1.0680910017618066e-10,
+        -1.3445624754372841e-07
+      ],
+      "solver_s": 0.1037445,
+      "wall_s": 0.103950459,
+      "process_s": 0.10846208315342665,
+      "user_s": 0.08492799999999999,
+      "kernel_s": 0.00356,
+      "peak_rss_bytes": 2686976
+    },
+    {
+      "active_cells": 300,
+      "report_steps": 120,
+      "accepted_steps": 123,
+      "rejected_steps": 0,
+      "newton_iterations": 336,
+      "linear_iterations": 508,
+      "max_cnv": 8.128210231642404e-05,
+      "max_balance": 9.931801000596478e-08,
+      "inventory_error": [
+        -9.929569990722428e-07,
+        -1.0680910017618066e-10,
+        -1.3445624754372841e-07
+      ],
+      "solver_s": 0.102691834,
+      "wall_s": 0.102902708,
+      "process_s": 0.1061359578743577,
+      "user_s": 0.083494,
+      "kernel_s": 0.004698,
+      "peak_rss_bytes": 2588672
+    },
+    {
+      "active_cells": 300,
+      "report_steps": 120,
+      "accepted_steps": 123,
+      "rejected_steps": 0,
+      "newton_iterations": 336,
+      "linear_iterations": 508,
+      "max_cnv": 8.128210231642404e-05,
+      "max_balance": 9.931801000596478e-08,
+      "inventory_error": [
+        -9.929569990722428e-07,
+        -1.0680910017618066e-10,
+        -1.3445624754372841e-07
+      ],
+      "solver_s": 0.09805275,
+      "wall_s": 0.098253833,
+      "process_s": 0.10285491705872118,
+      "user_s": 0.083801,
+      "kernel_s": 0.0039829999999999996,
+      "peak_rss_bytes": 2588672
+    }
+  ],
+  "median_solver_s": 0.102691834,
+  "median_wall_s": 0.102902708,
+  "median_process_s": 0.1061359578743577,
+  "median_peak_rss_bytes": 2588672
+}

@@ -1,0 +1,12 @@
+changelog:
+  categories:
+    - title: Solver and input changes
+      labels: [numerics, deck]
+    - title: GPU and performance
+      labels: [cuda, benchmarks]
+    - title: Bug fixes
+      labels: [bug, regression]
+    - title: Documentation and maintenance
+      labels: [documentation, automation, dependencies]
+    - title: Other changes
+      labels: ['*']

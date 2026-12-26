@@ -1,0 +1,7 @@
+simulator,process_trials,median_process_s,warm_trials,median_warm_s,steps,newton,linear
+darcy-gpu,3,3.0654364869999995,3,2.713888916,843,2497,6105
+darcy-cpu,3,4.43948641499999,3,4.459455758,835,2454,4159
+flow-cpu,3,14.569943,0,,820,1998,4051
+flow-gpu,3,239.343149,0,,895,3266,167993
+jutul-cpu,0,,3,16.840183873,863,2094,9523
+jutul-gpu,0,,3,29.056808099,863,2118,9838
