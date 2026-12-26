@@ -1,0 +1,54 @@
+{
+  "parent_deck_sha256": "bc2716f700cb13284b223aecb0cda92dfcc790a2c6170cc1922efad32a8b9874",
+  "deck_sha256": "0f267fb25f2c8e01896b7377815bca906de1af59f9c4f67aa413b35b1c0f6f1a",
+  "csv_sha256": "3a42c9bc47cd42ca43114d7e27c4faad28a416de0af70ce798f7069a1a21b05d",
+  "version": "flow 2024.10",
+  "command": [
+    "flow",
+    "TARBERT.DATA",
+    "--tolerance-cnv=0.0001",
+    "--tolerance-cnv-relaxed=0.0001",
+    "--tolerance-mb-relaxed=1e-7"
+  ],
+  "durations": [
+    0.35,
+    0.455,
+    0.195,
+    0.585,
+    0.415,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "summary_days": [
+    0.3499884307384491,
+    0.5774884223937988,
+    0.804988443851471,
+    0.9999884366989136,
+    1.5849884748458862,
+    1.9999884366989136,
+    2.999988317489624,
+    3.999988317489624,
+    4.999988555908203,
+    5.999988555908203,
+    6.999988555908203,
+    7.999988555908203
+  ],
+  "with_output": {
+    "wall_s": 25.497673,
+    "user_s": 23.82,
+    "kernel_s": 0.65,
+    "peak_rss_kib": 800816,
+    "threads": 1,
+    "steps": 12,
+    "newton": 57,
+    "linear": 148,
+    "simulation_s": 22.34,
+    "io_s": 0.09,
+    "assembly_s": 8.01,
+    "linear_s": 9.19
+  }
+}
