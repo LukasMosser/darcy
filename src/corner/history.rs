@@ -24,7 +24,9 @@ pub enum Backend {
     Cpu,
     /// Only the coupled linear solve runs on the GPU.
     GpuLinear,
-    /// Assemble and solve the reservoir equations on the GPU.
+    /// GPU assembly and solve, host primary variable updates.
+    GpuAssembly,
+    /// GPU assembly, solve, damped updates and phase switching.
     Gpu,
     /// Also check every GPU residual and matrix block against Rust.
     GpuVerify,
@@ -39,6 +41,8 @@ pub struct HistoryOptions {
     pub snapshots: bool,
     /// Optional ordered substep end times, including every schedule date.
     pub endpoints: Vec<f64>,
+    /// For comparisons, restart at the deck's initial dt after every date.
+    pub legacy_steps: bool,
 }
 
 impl Default for HistoryOptions {
@@ -48,6 +52,7 @@ impl Default for HistoryOptions {
             backend: Backend::Cpu,
             snapshots: false,
             endpoints: vec![],
+            legacy_steps: false,
         }
     }
 }
@@ -63,6 +68,7 @@ pub struct Step {
     pub injected: [f64; 3],
     pub inventory: [f64; 3],
     pub wells: Vec<WellReport>,
+    pub shut_wells: Vec<String>,
 }
 pub struct WellReport {
     pub name: String,
@@ -91,8 +97,11 @@ pub struct Solution {
     pub completions: Vec<Completion>,
     pub snapshots: Vec<(f64, Vec<Sample>)>,
     pub assembly: Duration,
+    pub update: Duration,
     pub assemblies: usize,
     pub gpu_assemblies: usize,
+    pub gpu_updates: usize,
+    pub max_update_difference: f64,
     pub max_matrix_difference: f64,
     pub max_residual_difference: f64,
     pub stats: Stats,
@@ -189,9 +198,78 @@ struct Model {
     stats: Stats,
     linear: Duration,
     assembly: Duration,
+    update: Duration,
     assemblies: usize,
     #[cfg(feature = "cuda")]
     device: Option<crate::blackoil::linear::Solver>,
+}
+
+fn host_update(laws: &Properties, state: &mut [State], corrections: &[V], damping: f64, old: &[V]) {
+    for (i, (s, &x)) in state.iter_mut().zip(corrections).enumerate() {
+        update_primary(laws, i, s, x, damping, old[i]);
+    }
+}
+
+pub(super) fn update_primary(
+    laws: &Properties,
+    i: usize,
+    s: &mut State,
+    x: V,
+    damping: f64,
+    old: V,
+) {
+    let was = s.phase;
+    update_cell(s, x, damping, true, true, |s| {
+        let so = (1. - s.sw - s.sg()).max(0.);
+        (laws.rs_sat(i, s.p, so), laws.rv_sat(i, s.p, so))
+    });
+    // Seed Rs from the last accepted component ratio when gas
+    // disappears. Near the water front, repeatedly resetting to
+    // saturated Rs can cause a two-cycle across the phase boundary.
+    if was == Hydrocarbon::Both && s.phase == Hydrocarbon::Oil && old.0[0] > 0. {
+        s.x = s.x.min(old.0[2] / old.0[0]);
+    }
+    // With no hydrocarbon, neither solution ratio can serve as
+    // an independent variable. Keep the gas saturation column.
+    if s.sw >= 1. {
+        s.phase = Hydrocarbon::Both;
+        s.x = 0.;
+    }
+}
+
+/// Keep the unconstrained proposal across report boundaries. A one-day
+/// shut-in should not force the next long interval to start at one day.
+/// When the maximum step binds, distribute the remainder evenly so the
+/// final substep does not collapse to a sliver.
+fn choose_dt(proposal: f64, cap: f64, remaining: f64) -> f64 {
+    if proposal >= cap && remaining > cap {
+        return (remaining / (remaining / cap).ceil()).min(cap);
+    }
+    let dt = proposal.min(cap);
+    if remaining > dt && remaining < 1.5 * dt {
+        remaining / 2.
+    } else {
+        remaining.min(dt)
+    }
+}
+
+/// The nonlinear solver allows 18 corrections. Slow progress reduces
+/// the next step even after convergence. Do not grow immediately after
+/// a cutback or let a clipped report step shrink a healthy proposal.
+fn next_dt(proposal: f64, dt: f64, iterations: usize, cut: bool, growth: f64) -> f64 {
+    let factor = match iterations {
+        0..=7 => growth,
+        8..=9 => growth.min(1.5),
+        10..=12 => 0.8,
+        _ => 0.5,
+    };
+    if cut {
+        dt * factor.min(1.)
+    } else if factor < 1. {
+        dt * factor
+    } else {
+        proposal.max(dt * factor)
+    }
 }
 
 impl Model {
@@ -303,7 +381,7 @@ impl Model {
             if cnv <= opt.cnv && mb <= opt.balance {
                 #[cfg(feature = "cuda")]
                 if let Some(device) = &mut self.device {
-                    device.accepted(&mut self.props)?;
+                    device.accepted(&mut self.props, &mut self.state)?;
                 }
                 self.stats.max_cnv = self.stats.max_cnv.max(cnv);
                 self.stats.max_balance = self.stats.max_balance.max(mb);
@@ -329,27 +407,26 @@ impl Model {
                 eprintln!("  BiCGSTAB {} success {ok}", self.sys.iterations);
             }
             if !ok {
-                return Ok(false);
+                break;
             }
-            for (i, (s, &x)) in self.state.iter_mut().zip(&self.sys.x).enumerate() {
-                let was = s.phase;
-                update_cell(s, x, damping, true, true, |s| {
-                    let so = (1. - s.sw - s.sg()).max(0.);
-                    (self.laws.rs_sat(i, s.p, so), self.laws.rv_sat(i, s.p, so))
-                });
-                // Seed Rs from the last accepted component ratio when gas
-                // disappears. Near the water front, repeatedly resetting to
-                // saturated Rs can cause a two-cycle across the phase boundary.
-                if was == Hydrocarbon::Both && s.phase == Hydrocarbon::Oil && old[i].0[0] > 0. {
-                    s.x = s.x.min(old[i].0[2] / old[i].0[0]);
-                }
-                // With no hydrocarbon, neither solution ratio can serve as
-                // an independent variable. Keep the gas saturation column.
-                if s.sw >= 1. {
-                    s.phase = Hydrocarbon::Both;
-                    s.x = 0.;
+            let start = Instant::now();
+            #[cfg(feature = "cuda")]
+            if let Some(device) = &mut self.device {
+                if let Some(metric) = device.metric.as_ref().filter(|m| m.device_updates) {
+                    if metric.verifying() {
+                        host_update(&self.laws, &mut self.state, &self.sys.x, damping, old);
+                    }
+                    device.update(&mut self.state, damping)?;
+                    self.update += start.elapsed();
+                    continue;
                 }
             }
+            host_update(&self.laws, &mut self.state, &self.sys.x, damping, old);
+            self.update += start.elapsed();
+        }
+        #[cfg(feature = "cuda")]
+        if let Some(metric) = self.device.as_mut().and_then(|d| d.metric.as_mut()) {
+            metric.rollback();
         }
         Ok(false)
     }
@@ -381,6 +458,7 @@ impl Model {
         let mut injected = V::default();
         let initial = self.inventory();
         let mut ends = run.endpoints.iter().copied().peekable();
+        let mut proposal = None;
         for mut interval in schedule {
             // Transfer only accepted completion state. Use the freshly parsed
             // control and target even if a well keeps the same name.
@@ -390,12 +468,17 @@ impl Model {
                 }
             }
             self.wells = interval.wells;
-            let mut dt = interval.initial_dt;
             let max_dt = opt.max_dt.min(interval.max_dt);
+            let mut planned = proposal.unwrap_or(interval.initial_dt).min(max_dt);
+            let mut dt = interval.initial_dt;
             while day < interval.days {
                 let stop = ends.peek().copied().unwrap_or(interval.days);
                 dt = if run.endpoints.is_empty() {
-                    dt.min(max_dt).min(stop - day)
+                    if run.legacy_steps {
+                        dt.min(max_dt).min(stop - day)
+                    } else {
+                        choose_dt(planned, max_dt, stop - day)
+                    }
                 } else {
                     (stop - day).min(opt.max_dt)
                 };
@@ -420,7 +503,11 @@ impl Model {
                 }
                 let previous = self.state.clone();
                 let wells = self.wells.clone();
+                let mut start_newton = self.stats.newton;
+                let mut cut = false;
                 while !self.step(dt, &old, opt)? {
+                    cut = true;
+                    start_newton = self.stats.newton;
                     self.stats.rejected += 1;
                     dt *= 0.5;
                     if dt < 1e-4 || day + dt <= day {
@@ -470,6 +557,7 @@ impl Model {
                     injection: injection.0,
                     injected: injected.0,
                     inventory: inventory.0,
+                    shut_wells: interval.shut_wells.clone(),
                     wells: self
                         .wells
                         .iter()
@@ -481,8 +569,17 @@ impl Model {
                         })
                         .collect(),
                 });
+                planned = next_dt(
+                    planned,
+                    dt,
+                    self.stats.newton - start_newton,
+                    cut,
+                    interval.growth,
+                )
+                .min(max_dt);
                 dt *= interval.growth;
             }
+            proposal = Some(planned);
         }
         Ok(reports)
     }
@@ -534,6 +631,9 @@ pub fn simulate(
     if schedule.iter().any(|entry| entry.vappars != first.vappars) {
         return Err("changing VAPPARS between intervals is unsupported".into());
     }
+    if run.legacy_steps && !run.endpoints.is_empty() {
+        return Err("legacy steps and prescribed endpoints are mutually exclusive".into());
+    }
     if !run.endpoints.is_empty()
         && (run.endpoints.iter().any(|d| !d.is_finite() || *d <= 0.)
             || run.endpoints.windows(2).any(|p| p[0] >= p[1])
@@ -569,14 +669,7 @@ pub fn simulate(
             }
             slots.sort_unstable();
             slots.dedup();
-            d.init_metric(
-                &sys,
-                &faces,
-                &laws,
-                &pv,
-                &slots,
-                run.backend == Backend::GpuVerify,
-            )?;
+            d.init_metric(&sys, &faces, &laws, &pv, &slots, run.backend)?;
         }
         Some(d)
     } else {
@@ -597,6 +690,7 @@ pub fn simulate(
         },
         linear: Duration::ZERO,
         assembly: Duration::ZERO,
+        update: Duration::ZERO,
         assemblies: 0,
         #[cfg(feature = "cuda")]
         device,
@@ -626,18 +720,41 @@ pub fn simulate(
         }
     }
     #[cfg(feature = "cuda")]
-    let (gpu_assemblies, max_matrix_difference, max_residual_difference) = model
+    let (
+        gpu_assemblies,
+        max_matrix_difference,
+        max_residual_difference,
+        gpu_updates,
+        max_update_difference,
+    ) = model
         .device
         .as_ref()
         .and_then(|d| d.metric.as_ref())
-        .map_or((0, 0., 0.), |m| (m.calls, m.max_matrix, m.max_residual));
+        .map_or((0, 0., 0., 0, 0.), |m| {
+            (
+                m.calls,
+                m.max_matrix,
+                m.max_residual,
+                m.updates,
+                m.max_update,
+            )
+        });
     #[cfg(not(feature = "cuda"))]
-    let (gpu_assemblies, max_matrix_difference, max_residual_difference) = (0, 0., 0.);
+    let (
+        gpu_assemblies,
+        max_matrix_difference,
+        max_residual_difference,
+        gpu_updates,
+        max_update_difference,
+    ) = (0, 0., 0., 0, 0.);
     Ok(Solution {
         snapshots,
         assembly: model.assembly,
+        update: model.update,
         assemblies: model.assemblies,
         gpu_assemblies,
+        gpu_updates,
+        max_update_difference,
         max_matrix_difference,
         max_residual_difference,
         completions,
@@ -656,6 +773,18 @@ pub fn simulate(
 mod tests {
     use super::*;
     use crate::fluid::{c, D};
+
+    #[test]
+    fn adaptive_steps_handle_boundaries_iterations_and_retries() {
+        assert_eq!(choose_dt(10., 10., 21.), 7.);
+        assert_eq!(choose_dt(9., 10., 10.), 5.);
+        assert_eq!(choose_dt(10., 10., 1.), 1.);
+        assert_eq!(next_dt(10., 1., 4, false, 3.), 10.);
+        assert_eq!(next_dt(10., 5., 4, true, 3.), 5.);
+        assert_eq!(next_dt(10., 10., 11, false, 3.), 8.);
+        assert_eq!(next_dt(10., 10., 14, false, 3.), 5.);
+        assert_eq!(next_dt(2., 2., 5, false, 3.), 6.);
+    }
 
     #[test]
     fn threshold_is_symmetric_and_explicit() {

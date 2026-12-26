@@ -196,23 +196,38 @@ struct Fluid {
                 {oil + gas * rv, pv * sw * w.b, oil * rs + gas}};
     }
 
-    // limit includes the current step's DRSDT allowance. As in the CPU solver,
-    // the linear solve computes J dx = residual, so the correction is subtracted.
-    __device__ inline State update(State s, V dx, double damping, double limit) {
+    // Both backends solve J dx = residual. Damp and subtract the correction
+    // before evaluating saturation limits at the new pressure and saturations.
+    template <bool separate_products = false>
+    __device__ static inline State damped(State s, V dx, double damping) {
         double size = fabs(dx.y);
         if (s.phase == Both)
             size = fmax(size, fmax(fabs(dx.z), fabs(dx.y + dx.z)));
         double factor = fmin(damping, size > 0. ? 0.2 / size : damping);
         factor = fmin(factor, dx.x > 0. ? 0.5 * s.p / dx.x : 1.);
+#ifdef __CUDA_ARCH__
+        // Match Rust rounding at the two METRIC phase boundaries. A fused
+        // subtract can turn an exact zero into a phase-changing signed ulp.
+        if constexpr (separate_products) {
+            s.p -= __dmul_rn(factor, dx.x);
+            s.sw = fmin(1., fmax(0., s.sw - __dmul_rn(factor, dx.y)));
+            s.x -= __dmul_rn(factor, dx.z);
+            return s;
+        }
+#endif
         s.p -= factor * dx.x;
         s.sw = fmin(1., fmax(0., s.sw - factor * dx.y));
         s.x -= factor * dx.z;
-        double max_rs = fmin(sat_rs(c(s.p)).v, limit), max_rv = sat_rv(c(s.p)).v;
+        return s;
+    }
+
+    __device__ static inline State switch_phase(State s, double max_rs, double max_rv,
+                                                bool live_oil, bool wet_gas) {
         if (s.phase == Both) {
-            if (s.x < 0. && live()) {
+            if (s.x < 0. && live_oil) {
                 s.phase = Oil;
                 s.x = max_rs;
-            } else if (wet() && s.x > 1. - s.sw) {
+            } else if (wet_gas && s.x > 1. - s.sw) {
                 s.phase = Gas;
                 s.x = max_rv;
             } else {
@@ -234,6 +249,13 @@ struct Fluid {
             }
         }
         return s;
+    }
+
+    // FIELD limit includes the current step's DRSDT allowance.
+    __device__ inline State update(State s, V dx, double damping, double limit) {
+        s = damped(s, dx, damping);
+        double max_rs = fmin(sat_rs(c(s.p)).v, limit), max_rv = sat_rv(c(s.p)).v;
+        return switch_phase(s, max_rs, max_rv, live(), wet());
     }
 
     __device__ inline double mixture_density(V q, double pressure) {

@@ -96,31 +96,31 @@ def benchmark(files):
         yield "timing", meta, {}
 
 
-def save(name, meta, out):
-    OUT.mkdir(parents=True, exist_ok=True)
+def save(name, meta, out, *, folder=OUT, days=DAYS):
+    folder.mkdir(parents=True, exist_ok=True)
     for ext, chunk in out.items():
         data = zlib.decompress(chunk)
         if ext == ".UNRST":
             marker = struct.pack(">I8sI4sII", 16, b"SEQNUM  ", 1, b"INTE", 16, 4)
             records = data.split(marker)
-            if records[0] or len(records) != len(DAYS) + 2:
-                raise ValueError("Expected day-zero restart and seven reports")
+            if records[0] or len(records) != len(days) + 2:
+                raise ValueError("Expected day-zero restart and all reports")
             for seq, (record, day) in enumerate(
-                zip(records[1:], (0, *DAYS), strict=True)
+                zip(records[1:], (0, *days), strict=True)
             ):
                 if struct.unpack_from(">II", record) != (seq, 4):
                     raise ValueError("Restart sequence mismatch")
-                path = OUT / f"day-{day}"
+                path = folder / f"day-{day}"
                 path.mkdir(exist_ok=True)
                 data = marker + record
                 (path / DECK).with_suffix(ext).write_bytes(data)
             # The final individual SEQNUM is convenient for direct comparison.
-        (OUT / DECK).with_suffix(ext).write_bytes(data)
-    (OUT / f"{name}.json").write_text(json.dumps(meta, indent=2) + "\n")
+        (folder / DECK).with_suffix(ext).write_bytes(data)
+    (folder / f"{name}.json").write_text(json.dumps(meta, indent=2) + "\n")
     print("Saved", name, flush=True)
 
 
-def histories(base, arrays, required):
+def histories(base, arrays, required, *, days=DAYS):
     spec = dict(arrays(base.with_suffix(".SMSPEC")))
     names = []
     units = {}
@@ -149,8 +149,8 @@ def histories(base, arrays, required):
                 raise ValueError("Incorrect Flow timeline")
             substeps.append(row)
     reports.append(substeps[-1])
-    if [row["TIME"] for row in reports] != list(DAYS):
-        raise ValueError("Expected seven matching report dates")
+    if [row["TIME"] for row in reports] != list(days):
+        raise ValueError("Expected matching report dates")
     return substeps, reports, units
 
 

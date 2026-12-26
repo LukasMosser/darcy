@@ -675,6 +675,7 @@ struct Solver {
     WellTerm *terms = nullptr;
     int term_capacity = 0;
     MetricValues *values = nullptr;
+    State *metric_probes = nullptr;
     System a{};
     std::vector<AggLevel> levels;
     int perfs = 0, ctas = 1, cache = 0, nnz = 0;
@@ -918,7 +919,8 @@ extern "C" int bo_solve(Solver *s, const Mat *matrix, const V *rhs, V *x, int li
         }
         solve_linear(s, limit, tol);
         check(cudaMemcpy(out, a.out, sizeof(Summary), cudaMemcpyDeviceToHost));
-        if (!out->bad)
+        // A null correction stays on the device for the METRIC Newton update.
+        if (!out->bad && x)
             check(cudaMemcpy(x, a.x, a.n * sizeof(V), cudaMemcpyDeviceToHost));
     });
 }

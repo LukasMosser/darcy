@@ -18,6 +18,51 @@ fn index(s: &str, bound: usize) -> Result<usize, String> {
         .ok_or_else(|| format!("invalid completion index {s:?}, expected 1..={bound}"))
 }
 
+fn shut(status: &str) -> Result<bool, String> {
+    match status {
+        "SHUT" => Ok(true),
+        "OPEN" => Ok(false),
+        _ => Err(format!("unsupported well or connection status {status}")),
+    }
+}
+
+impl Well {
+    fn welopen(&mut self, r: &[&str], grid: &Grid) -> Result<(), String> {
+        let closed = shut(field(r, 1, "OPEN"))?;
+        // Default selectors change the well, preserving individual states.
+        // Explicit zero coordinates select *all* connections on Norne.
+        if r.iter().skip(2).all(|s| s.is_empty()) {
+            self.shut = closed;
+            return Ok(());
+        }
+        let mut selector = [0usize; 5];
+        for (n, value) in selector.iter_mut().enumerate() {
+            *value = field(r, n + 2, "0")
+                .parse()
+                .map_err(|_| format!("invalid WELOPEN selector for {}", self.name))?;
+        }
+        let [i, j, k, first, last] = selector;
+        let [nx, ny, nz] = grid.dims;
+        if i > nx || j > ny || k > nz || (last != 0 && first > last) || r.len() > 7 {
+            return Err(format!("invalid WELOPEN range for {}", self.name));
+        }
+        // No COMPLUMP support. Completion numbers are the original
+        // one-based COMPDAT ordinals, including shut connections.
+        for (n, p) in self.perf.iter_mut().enumerate() {
+            let g = grid.cells[p.cell].global;
+            if (i == 0 || i - 1 == g % nx)
+                && (j == 0 || j - 1 == (g / nx) % ny)
+                && (k == 0 || k - 1 == g / (nx * ny))
+                && n + 1 >= first
+                && (last == 0 || n < last)
+            {
+                p.shut = closed;
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Interval {
     fn record(&mut self, key: &str, r: &[&str], grid: &Grid) -> Result<(), String> {
         let name = r[0];
@@ -38,19 +83,35 @@ impl Interval {
             return Ok(());
         }
         let w = well.ok_or_else(|| format!("{key} before WELSPECS for {name}"))?;
+        if key == "WELOPEN" {
+            return w.welopen(r, grid);
+        }
+        if key == "WCONPROD" {
+            if field(r, 1, "") != "SHUT" || r.iter().skip(2).any(|s| !s.is_empty()) {
+                return Err(format!("only WCONPROD SHUT supported for {name}"));
+            }
+            w.shut = true;
+            return Ok(());
+        }
         if key == "WCONINJE" {
+            w.shut = shut(field(r, 2, "OPEN"))?;
+            if w.shut && field(r, 1, "") == "WATER" {
+                // The C-1H pressure survey defines a shut water injector.
+                // Never accidentally reopen it with its old producer mode.
+                w.control = Control::Unspecified;
+                return Ok(());
+            }
             if field(r, 1, "") != "GAS"
-                || field(r, 2, "OPEN") != "OPEN"
                 || field(r, 3, "") != "RATE"
                 || !field(r, 5, "").is_empty()
                 || r.iter().skip(7).any(|s| !s.is_empty())
             {
                 return Err(format!(
-                    "expected open WCONINJE GAS RATE and BHP limit for {name}"
+                    "expected WCONINJE GAS RATE and BHP limit for {name}"
                 ));
             }
             w.target = num(field(r, 4, "0"))?;
-            w.limit = num(field(r, 6, "0"))?;
+            w.limit = num(field(r, 6, "6895"))?;
             if w.target <= 0. || w.limit <= 0. {
                 return Err(format!(
                     "expected positive gas rate and BHP limit for {name}"
@@ -59,10 +120,8 @@ impl Interval {
             w.control = Control::GasRate;
             return Ok(());
         }
-        if field(r, if key == "COMPDAT" { 5 } else { 1 }, "OPEN") != "OPEN" {
-            return Err(format!("only OPEN {key} supported for {name}"));
-        }
         if key == "WCONHIST" {
+            w.shut = shut(field(r, 1, "OPEN"))?;
             w.observed = [
                 num(field(r, 3, "0"))?,
                 num(field(r, 4, "0"))?,
@@ -85,6 +144,7 @@ impl Interval {
         let j = index(field(r, 2, ""), ny)?;
         let k1 = index(field(r, 3, ""), nz)?;
         let k2 = index(field(r, 4, ""), nz)?;
+        let closed = shut(field(r, 5, "OPEN"))?;
         let wi = num(field(r, 7, "0"))?;
         if wi <= 0.
             || k2 < k1
@@ -96,13 +156,21 @@ impl Interval {
         }
         for k in k1..=k2 {
             let cell = grid.local[i + nx * (j + ny * k)];
-            if cell == usize::MAX || w.cells().any(|c| c == cell) {
-                return Err(format!("inactive or repeated completion for {name}"));
+            if cell == usize::MAX {
+                return Err(format!("inactive completion for {name}"));
+            }
+            if let Some(p) = w.perf.iter_mut().find(|p| p.cell == cell) {
+                // A workover can reopen a subset with revised connection
+                // factors. Keep the original path order and datum.
+                p.shut = closed;
+                p.wi = wi;
+                continue;
             }
             let depth = grid.cells[cell].depth;
             w.datum.get_or_insert(depth);
             w.perf.push(Perf {
                 cell,
+                shut: closed,
                 wi,
                 depth,
                 ..Default::default()
@@ -166,12 +234,13 @@ impl Interval {
                         src.runs(|_, _, _| Ok(()))?;
                     }
                 }
-                "WELSPECS" | "COMPDAT" | "WCONHIST" | "WCONINJE" | "GRUPTREE" => loop {
+                "WELSPECS" | "COMPDAT" | "WCONHIST" | "WCONINJE" | "WELOPEN" | "WCONPROD"
+                | "GRUPTREE" | "WRFTPLT" => loop {
                     let r = src.record()?;
                     if r.is_empty() {
                         break;
                     }
-                    if key != "GRUPTREE" {
+                    if !matches!(key, "GRUPTREE" | "WRFTPLT") {
                         self.record(key, &r, grid)?;
                     }
                 },
@@ -203,10 +272,7 @@ impl Interval {
                             return Err("DATES must increase strictly after START".into());
                         }
                         self.days = day;
-                        self.validate()?;
-                        // The controls preceding this date apply until that date.
-                        // Subsequent edits affect only future snapshots.
-                        schedule.push(self.clone());
+                        schedule.push(self.snapshot()?);
                     }
                 }
                 "END" => break,
@@ -221,24 +287,39 @@ impl Interval {
         Ok(())
     }
 
-    fn validate(&self) -> Result<(), String> {
+    fn snapshot(&mut self) -> Result<Self, String> {
         if self.drsdt.is_some() {
             return Err("active DRSDT not supported in metric history".into());
         }
         if self.initial_dt <= 0. || self.max_dt <= 0. || self.growth < 1. {
             return Err("expected valid TUNING timesteps".into());
         }
-        for w in &self.wells {
-            if w.perf.is_empty() || matches!(w.control, Control::Unspecified) {
+        // Apply all edits at this date before testing for a well with no
+        // open connections. Only prune the snapshot, keeping the parser's
+        // complete well paths for future WELOPEN and COMPDAT records.
+        for w in &mut self.wells {
+            if !w.perf.is_empty() && w.perf.iter().all(|p| p.shut) {
+                w.shut = true;
+            }
+            if !w.shut && (w.perf.is_empty() || matches!(w.control, Control::Unspecified)) {
                 return Err(format!("missing COMPDAT or well controls for {}", w.name));
             }
         }
-        Ok(())
+        let mut result = self.clone();
+        result.wells.retain_mut(|w| {
+            if w.shut {
+                result.shut_wells.push(w.name.clone());
+                return false;
+            }
+            w.perf.retain(|p| !p.shut);
+            true
+        });
+        Ok(result)
     }
 }
 
-/// Parse the first count report dates. Each snapshot contains all wells
-/// and controls in effect for the interval ending on that date.
+/// Parse the first count report dates. Each snapshot contains the open
+/// wells and completions in effect for its interval plus shut well names.
 pub fn read_schedule(
     path: impl AsRef<Path>,
     reservoir: &Reservoir,

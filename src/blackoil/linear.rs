@@ -111,7 +111,15 @@ impl Solver {
                     system.a.as_ptr()
                 },
                 system.rhs.as_ptr(),
-                system.x.as_mut_ptr(),
+                if self
+                    .metric
+                    .as_ref()
+                    .is_some_and(|m| m.device_updates && !m.verifying())
+                {
+                    std::ptr::null_mut()
+                } else {
+                    system.x.as_mut_ptr()
+                },
                 idx(limit)?,
                 tol,
                 &mut summary,

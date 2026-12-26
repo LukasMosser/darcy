@@ -1,4 +1,4 @@
-"""Compare the first seven Norne DATES with archived CPU Flow results."""
+"""Compare selected Norne DATES with archived CPU Flow results."""
 
 import math
 from pathlib import Path
@@ -18,10 +18,10 @@ def compare(path: Path, day: int) -> dict:
     return compare_cells(path, restart, seqnum=seqnum, day=day)
 
 
-def balance(run):
+def balance(run, days=DAYS):
     """Recompute balance from the full accepted history, including gas injection."""
     rows = run["reports"]
-    if len(rows) != run["accepted"] or not rows or rows[-1]["TIME"] != DAYS[-1]:
+    if len(rows) != run["accepted"] or not rows or rows[-1]["TIME"] != days[-1]:
         raise ValueError("Incomplete accepted history")
     initial = run["initial"]
     if len(initial) != 3 or any(not math.isfinite(x) or x <= 0 for x in initial):
@@ -31,7 +31,7 @@ def balance(run):
     for row in rows:
         if not all(map(math.isfinite, row.values())):
             raise ValueError("Nonfinite Darcy report")
-        if row["TIME"] <= previous or row["report"] is not (row["TIME"] in DAYS):
+        if row["TIME"] <= previous or row["report"] is not (row["TIME"] in days):
             raise ValueError("Incorrect Darcy timeline")
         previous = row["TIME"]
         for i, p in enumerate("OWG"):
@@ -46,27 +46,24 @@ def balance(run):
     return maxima
 
 
-def compare_reports(run, flow) -> dict:
+def compare_reports(run, flow, days=DAYS) -> dict:
     """Compare end-of-interval values even when accepted substeps differ.
 
     Errors are Darcy minus Flow. Rate RMSEs use the absolute Flow peak for
     each vector, and pressure errors are absolute values in bar. D-2H does
     not exist until after the third report. C-4H injects after day eight.
     """
-    maxima = balance(run)
+    maxima = balance(run, days)
     actual = [row for row in run["reports"] if row["report"]]
     reference = flow["reports"]
     for rows in (actual, reference):
-        if [row["TIME"] for row in rows] != list(DAYS):
-            raise ValueError("Expected seven matching report dates")
+        if [row["TIME"] for row in rows] != list(days):
+            raise ValueError("Expected matching report dates")
         if any(not math.isfinite(x) for row in rows for x in row.values()):
             raise ValueError("Nonfinite history vector")
 
-    def diff(key, first=0):
-        return [
-            a[key] - b[key]
-            for a, b in zip(actual[first:], reference[first:], strict=True)
-        ]
+    def diff(key):
+        return [a[key] - b[key] for a, b in zip(actual, reference, strict=True)]
 
     final = {k: diff(k)[-1] for k in ("FPR", "FOPT", "FGPT", "FWPT", "FGIT")}
     rates = {}
@@ -74,11 +71,15 @@ def compare_reports(run, flow) -> dict:
         peak = max(abs(r[key]) for r in reference)
         if peak <= 0:
             raise ValueError(f"Expected positive Flow peak for {key}")
-        rates[key] = math.hypot(*diff(key)) / math.sqrt(len(DAYS)) / peak
+        rates[key] = math.hypot(*diff(key)) / math.sqrt(len(days)) / peak
     wells = {}
-    for name in ("C-4H", "B-2H", "D-1H", "D-2H"):
-        key = "WBHP_" + name
-        wells[key] = max(map(abs, diff(key, 3 if name == "D-2H" else 0)))
+    for key in sorted(k for k in reference[-1] if k.startswith("WBHP_")):
+        # Before the first completion, a well has no Darcy vector. Flow
+        # uses zero for those reports and for wells which have been shut.
+        wells[key] = max(
+            abs(a.get(key, 0.0) - b.get(key, 0.0))
+            for a, b in zip(actual, reference, strict=True)
+        )
     return {
         "signed_final_errors": final,
         "peak_normalized_rate_rmse": rates,

@@ -116,13 +116,13 @@ and [material law manager](https://github.com/OPM/opm-common/blob/release%2F2024
 
 The [history solver](../src/corner/history.rs) initializes directly from
 the original deck. The default stops after the first `DATES` record on
-14 November 1997. Use `--intervals 7` to advance through 29 March 1998.
-See the [seven-date comparison](../results/norne/extended/README.md).
+14 November 1997. Use `--intervals 19` to advance through 16 July 1998.
+See the [shut-in and reopening study](../results/norne/events/README.md).
 
 ```sh
 python3 bench/norne/fetch.py
 cargo build --release --locked --bin darcy-history
-DARCY_AMG_THREADS=1 target/release/darcy-history .data/norne/NORNE_ATW2013.DATA --intervals 7 --snapshots .data/states
+DARCY_AMG_THREADS=1 target/release/darcy-history .data/norne/NORNE_ATW2013.DATA --intervals 19 --snapshots .data/states
 ```
 
 Call `darcy::corner::history::simulate(path, &options, &history_options)`
@@ -158,7 +158,7 @@ Component arrays use oil, water, gas order.
   differences within 1e−10 bar of zero, CPU and GPU select the lower
   active cell index for upwinding to avoid roundoff-dependent Jacobians.
 - The [schedule reader](../src/corner/wells/schedule.rs) expands includes
-  after `SCHEDULE`. It requires open `WELSPECS` and `COMPDAT` completions
+  after `SCHEDULE`. It requires `WELSPECS` and `COMPDAT` records
   with explicit positive connection factors. These already account for
   direction and skin. It does not calculate missing directional factors.
   The deck's `VAPPARS` supersedes the earlier `DRSDT`. An active `DRSDT`
@@ -180,21 +180,48 @@ Component arrays use oil, water, gas order.
   pressure fixed and solves for injection rate. C-4H converts to gas
   injection after day 8. B-2H changes from zero ORAT to RESV after day 25.
   D-2H starts producing after day 41 with nine Y-direction connections.
-- `TUNING` supplies the initial step for each interval, maximum step size
-  and growth factor.
-  Other iteration limits and tolerances use Darcy defaults. A failed
-  Newton or Krylov iteration restores the accepted primary variables and
-  well state and halves the timestep. Invalid productivity, unreachable
-  targets and CUDA setup errors stop the run. Use `--max-dt 1` for daily
-  substeps. Default CNV, material balance and relative linear tolerances
-  are 1e-4, 1e-7 and 0.01.
+- `WCONPROD SHUT` removes a well from the equations while preserving its
+  connections. A shut well has zero reported rates, a zero BHP placeholder
+  and a `SHUT_<name>` flag. A zero-target `ORAT` well can sustain
+  internal crossflow. A shut `WCONINJE WATER` is accepted for C-1H.
+- `WELOPEN` with default selectors changes whole-well status. Explicit
+  coordinates and completion number ranges edit individual connections.
+  Three explicit zeros select every connection. A repeated `COMPDAT`
+  can change the connection factor and reopen just that interval.
+  On Norne, `WCONHIST` resumes production on B-4H after day 168 with
+  three open connections and on D-4H after day 220 with seven.
+  `WRFTPLT` requests are parsed without generating RFT files.
 
-For a controlled timestep comparison, pass `--endpoints bench/norne/steps.txt`.
-This file contains the ten substep end days from Flow. The list must be
-strictly increasing, include every requested date and end at the last
-one. This mode replaces the deck's step sizes. An explicit `--max-dt`
-or convergence failure can still split a step. The file supplies no
-solution values. Use independent stepping to test timestep sensitivity.
+### Timestep selection
+
+The default controller uses the initial step, cap and growth factor in
+`TUNING`. It carries its proposal across dates. A short report interval
+can clip the actual step without shrinking the next proposal. When the
+cap binds, the remaining time is split evenly into the fewest legal steps.
+Otherwise, the controller divides the remaining time in half if taking
+the proposed step would leave less than half a step.
+
+| Newton corrections in the accepted step | Next step |
+|---|---|
+| 0–7 | Allow growth up to the deck factor |
+| 8–9 | Limit growth to 1.5× |
+| 10–12 | Reduce to 80% |
+| 13–18 | Halve |
+
+A failed Newton or Krylov solve restores accepted primary variables and
+well state, halves the step and suppresses immediate regrowth. Hysteresis
+and cumulative production advance only on acceptance. Default CNV, material
+balance and relative linear tolerances are 1e-4, 1e-7 and 0.01.
+`--max-dt` can reduce the cap. `--legacy-steps` reproduces the former
+controller that restarted at the initial step on every date.
+
+For the controlled comparison use
+`--endpoints results/norne/events/steps.txt`. These 28 end days come
+from the Flow reference. The ordered list must include every requested
+date and end at the last one. It replaces the deck's step sizes, including
+the cap, while `--max-dt` and convergence failures can still split a step.
+The list contains no solution values. It cannot be combined with
+`--legacy-steps`.
 
 ### CPU and CUDA options
 
@@ -203,25 +230,30 @@ via `DARCY_AMG_THREADS`. The paired CPU runs used one thread. Build with
 `--features cuda` to enable the following modes. A GPU request fails
 explicitly when CUDA is unavailable.
 
-| Flag | Reservoir assembly | Linear solve |
-|---|---|---|
-| `--gpu-linear` | Rust sends the normalized system each Newton iteration | CUDA |
-| `--gpu` | CUDA keeps the matrix and residual on the device | CUDA |
-| `--verify-assembly` | Both implementations at every identical iterate | CUDA |
+| Flag | Reservoir assembly | Linear solve | Newton correction and phase switching |
+|---|---|---|---|
+| `--gpu-linear` | Rust | CUDA | Rust |
+| `--gpu-assembly` | CUDA | CUDA | Rust |
+| `--gpu` | CUDA | CUDA | CUDA |
+| `--verify-assembly` | Both | CUDA | Both |
 
-Rust packs regional fluid tables, geometry and well slots once. Each step
-uploads saturation history and previous component masses. Each Newton
-iteration sends primary variables and sparse well contributions. Rust
-evaluates completion properties, solves well constraints, applies Newton
-updates and switches phases. CUDA computes reservoir properties and
-derivatives, accumulation, thresholded flux, the block Jacobian and
-residual, and volume normalization. The device updates the Galerkin
-operators and applies pressure AMG and block DILU inside BiCGSTAB.
-Corrections and convergence summaries return each iteration. On acceptance
-the device also returns component masses and solution ratios. Verification
-reads back the full normalized system for comparison.
+Rust uploads regional fluid tables, geometry and the union of scheduled
+well slots once. Each step uploads saturation history and previous
+component masses. CUDA evaluates regional properties, accumulation,
+thresholded fluxes, the block Jacobian, residual and volume normalization.
+BiCGSTAB uses pressure AMG and block DILU.
 
-The validated prefix stops before the B-4H shut-in using `WCONPROD`.
-VFP tables, network settings and group definitions are consumed without
-activating THP, network or group equations. The remaining schedule,
-tracer transport, general injection controls and restart output remain open.
+With `--gpu`, the current primary variables and linear correction remain
+on the device between Newton iterations. Rust selects damping and solves
+well constraints from the returned completion states. CUDA applies
+the damped update, bounds saturations and switches between Sg, Rs and
+Rv. On acceptance the full state, masses and solution ratios return for
+history updates and reporting. A rejected step forces a fresh upload.
+Verification checks the normalized system, every updated primary value
+and the exact phase flag against Rust at the same iterate. JSON includes
+the device update count, update time and maximum scaled differences.
+
+The next event after day 252 opens C-1H for active water injection with
+`WTRACER`. Both remain unsupported. VFP tables, network settings and group
+definitions are consumed without activating THP, network or group equations.
+The remaining schedule and restart output remain open.

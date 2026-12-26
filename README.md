@@ -2,7 +2,7 @@
 
 A fully implicit black-oil simulator in Rust. Darcy models oil, water and gas, including gas dissolving into oil and oil condensing from wet gas. The default build uses only the Rust standard library. Large pressure systems can use multithreaded algebraic multigrid. The optional CUDA backend runs three-phase black oil and has a specialized solver for large waterfloods.
 
-The general CPU solver runs 11 unmodified decks from [OPM/opm-tests](https://github.com/OPM/opm-tests/tree/9707edc3cc965f107bd00234b61dd8f4b180f586) covering SPE1, SPE3, SPE9 and SPE10 model 1. The CUDA solver also runs the full [SPE10 model 2 benchmark](results/spe10/README.md). The Cartesian solvers support a [documented subset of OPM Flow keywords](docs/keywords.md) in FIELD units. The METRIC corner-point solver runs [Norne ATW 2013 through day 143](results/norne/extended/README.md) with CPU or CUDA reservoir assembly and linear solves. Later history intervals, general group controls, aquifers, solvents, restart files and SPE5 remain open.
+The general CPU solver runs 11 unmodified decks from [OPM/opm-tests](https://github.com/OPM/opm-tests/tree/9707edc3cc965f107bd00234b61dd8f4b180f586) covering SPE1, SPE3, SPE9 and SPE10 model 1. The CUDA solver also runs the full [SPE10 model 2 benchmark](results/spe10/README.md). The Cartesian solvers support a [documented subset of OPM Flow keywords](docs/keywords.md) in FIELD units. The METRIC corner-point solver runs [Norne ATW 2013 through day 252](results/norne/events/README.md) with CPU or CUDA reservoir assembly, linear solves and Newton updates. Later history intervals, general group controls, aquifers, solvents, restart files and SPE5 remain open.
 
 ## Run a case
 
@@ -38,16 +38,20 @@ Input decks can open local files through `INCLUDE`. Use trusted inputs. CSV goes
 
 ## Norne corner-point simulation
 
-`darcy-history` advances Norne from 6 November 1997 through 29 March 1998 on 44,431 active cells. The first seven report dates include a conversion to gas injection, production target changes and a fourth well. The default stops after the first date. Use `--intervals 7` for the longer run.
+`darcy-history` runs the first 19 Norne reports through 16 July 1998 on 44,431 active cells. B-4H and D-4H shut in and later resume production with a subset of their original connections. The default stops at the first date. Use `--intervals 19` to include both reopenings.
 
 ```sh
 python3 bench/norne/fetch.py
-DARCY_AMG_THREADS=1 cargo run --release --locked --bin darcy-history -- .data/norne/NORNE_ATW2013.DATA --intervals 7
-# With CUDA and the ten substep endpoints used in the Flow comparison
-cargo run --release --locked --features cuda --bin darcy-history -- .data/norne/NORNE_ATW2013.DATA --intervals 7 --endpoints bench/norne/steps.txt --gpu
+DARCY_AMG_THREADS=1 cargo run --release --locked --bin darcy-history -- .data/norne/NORNE_ATW2013.DATA --intervals 19
+# GPU with independent adaptive steps
+cargo run --release --locked --features cuda --bin darcy-history -- .data/norne/NORNE_ATW2013.DATA --intervals 19 --gpu
+# Match the 28 substep endpoints from the Flow reference
+target/release/darcy-history .data/norne/NORNE_ATW2013.DATA --intervals 19 --gpu --endpoints results/norne/events/steps.txt
 ```
 
-On the same H100 host, median elapsed time fell from **3.36 s to 1.21 s** when CUDA assembled the reservoir residual and Jacobian in addition to solving the linear system. CPU-only Darcy took **10.17 s** there. On a separate one-core worker, Darcy took **8.28 s** and OPM Flow took **14.31 s**. Both comparisons used the same substep endpoints. Day-143 H100 pressure RMSE against Flow was **0.00107 bar**. See the [timings, validation and reproduction commands](results/norne/extended/README.md), [schedule and GPU options](docs/corner-point.md#norne-history) and [earlier eight-day study](results/norne/history/README.md).
+On one H100, CUDA Newton updates reduced median process time from **1.74 s to 1.46 s** at matched steps. Final pressure RMSE against Flow was **0.000834 bar**. With independent timesteps, Darcy took **1.61 s** over 37 steps with **0.0609 bar** RMSE. On a separate one-core worker with matched steps, Darcy took **19.19 s** and Flow took **35.30 s**.
+
+See the [timings, well histories and accuracy checks](results/norne/events/README.md), [supported controls and CUDA modes](docs/corner-point.md#norne-history), and the earlier [day-143](results/norne/extended/README.md) and [day-eight](results/norne/history/README.md) studies.
 
 ### Inspect the initial state
 

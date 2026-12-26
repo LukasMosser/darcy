@@ -1,0 +1,66 @@
+{
+  "blas_threads": 1,
+  "comparable": false,
+  "deck_sha256": "14727979bd68765e91df273938b365e178803de3a969b94dc73529bb6958c240",
+  "error_type": "InvalidIRError",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "julia": "1.11.6",
+  "julia_manifest_sha256": "ad977cdfd4db6e9770f38d25c1ee935cba99e8728694a0ddab2df866449b1714",
+  "limit_s": 540,
+  "manifest_sha256": "8c755885fe0b7eb50a370abed996f7c747843757ee179911defa6729782493d5",
+  "messages": [
+    "Parser: RUNSPEC/SATOPTS - Unsupported keyword. It will be ignored.",
+    "Parser: RUNSPEC/EQLOPTS - Unsupported keyword. It will be ignored.",
+    "Parser: GRID/MESSAGES - Unsupported keyword. It will be ignored.",
+    "Parser: GRID/PINCH - PINCH is only partially supported by JutulDarcy solvers.",
+    "Parser: GRID/FLUXNUM - FLUXNUM is not supported by JutulDarcy solvers. It will be ignored in simulations.",
+    "Parser: PROPS/EHYSTR - EHYSTR is only partially supported by JutulDarcy solvers.",
+    "Parser: SOLUTION/THPRES - Unsupported keyword. It will be ignored.",
+    "Parser: SCHEDULE/DRSDT - Unsupported keyword. It will be ignored.",
+    "Parser: SCHEDULE/VFPPROD - Unsupported keyword. It will be ignored.",
+    "Parser: SCHEDULE/VFPINJ - Unsupported keyword. It will be ignored.",
+    "Parser: SCHEDULE/TUNING - TUNING is only partially supported by JutulDarcy solvers.",
+    "Parser: SCHEDULE/ZIPPY2 - Unsupported keyword. It will be ignored.",
+    "Parser: SCHEDULE/WPAVE - Unsupported keyword. It will be ignored.",
+    "Parser: SCHEDULE/VAPPARS - Unsupported keyword. It will be ignored.",
+    "Parser: SCHEDULE/NETBALAN - Unsupported keyword. It will be ignored.",
+    "Parser: SCHEDULE/WRFTPLT - Unsupported keyword. It will be ignored.",
+    "Unsupported keyword: Keyword DRSDT was present, but is not supported.",
+    "Unsupported keyword: Keyword ZIPPY2 was present, but is not supported.",
+    "Unsupported keyword: Keyword WPAVE was present, but is not supported.",
+    "Unsupported keyword: Keyword NETBALAN was present, but is not supported.",
+    "Unsupported keyword: Keyword VAPPARS was present, but is not supported.",
+    "Initialization: Negative saturation in 215 cells for phase 2. Normalizing."
+  ],
+  "mode": "ka_cuda",
+  "packages": {
+    "CUDA": "6.6.0",
+    "GeoEnergyIO": "1.2.4",
+    "Jutul": "0.5.13",
+    "JutulDarcy": "0.4.2"
+  },
+  "process_s": 263.59262871500005,
+  "reasons": [
+    "Reason: unsupported dynamic function invocation (call to arrayref(A::CUDACore.CuDeviceArray{T}, index::Integer) where T @ CUDACore none:0)"
+  ],
+  "returncode": 1,
+  "runtime": "12.8.0",
+  "schedule_sha256": "211f6adcb8e2a907de026191dbd3964e3f9632ceca18b0d22203ace06141372e",
+  "scope": "Separate Modal H100 worker. One Julia and BLAS thread. Warm calls time parsing, case construction, simulation and synchronization. Reservoir execution uses ka_cuda. See host_evaluation for CPU components. No automatic CPU fallback.",
+  "secondary_scheme": "fused",
+  "stage": "ka_cuda simulation",
+  "status": "failed",
+  "threads": 1,
+  "trials": [],
+  "units": "Standard m3, standard m3/day, bar absolute",
+  "worker": {
+    "cpu": {
+      "cpu family": "6",
+      "model": "143",
+      "vendor_id": "GenuineIntel"
+    },
+    "cpu_cores": 4,
+    "gpu": "NVIDIA H100 80GB HBM3, 620.70.10, 81559 MiB",
+    "memory_mib": 16384
+  }
+}

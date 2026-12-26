@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="756" viewBox="0 0 1100 756" role="img" aria-labelledby="title desc">
+<title id="title">Norne ATW 2013 through day 252</title>
+<desc id="desc">H100 simulation times for host versus GPU Newton updates and two timestep controllers. B-4H and D-4H remain shut until day 168 and day 220 respectively. Circles mark the Flow rates at the end of each Darcy step.</desc>
+<rect width="1100" height="756" fill="white"/>
+<g font-family="Helvetica Neue, Arial, sans-serif">
+<text x="36.00" y="41.00" font-size="25" font-weight="700" text-anchor="start" fill="#112c40">Norne   /   6 November 1997 – 16 July 1998</text>
+<text x="1064.00" y="40.00" font-size="15" font-weight="700" text-anchor="end" fill="#007d77">44,431 ACTIVE CELLS</text>
+<rect x="36.00" y="61.00" width="1028.00" height="1.00" fill="#d9e3e6"/>
+<text x="36.00" y="95.00" font-size="21" font-weight="700" text-anchor="start" fill="#112c40">H100 simulation time</text>
+<text x="1064.00" y="95.00" font-size="16" font-weight="400" text-anchor="end" fill="#425d70">Median of 3 runs per mode   ·   Excludes setup</text>
+<text x="36.00" y="137.00" font-size="17" font-weight="600" text-anchor="start" fill="#112c40">Newton updates   ·   28 matched steps</text>
+<text x="36.00" y="176.00" font-size="16" font-weight="400" text-anchor="start" fill="#112c40">Host updates</text>
+<rect x="201.00" y="162.00" width="177.95" height="18.00" fill="#356fa5"/>
+<text x="388.95" y="176.00" font-size="16" font-weight="600" text-anchor="start" fill="#112c40">0.984 s</text>
+<text x="36.00" y="211.00" font-size="16" font-weight="400" text-anchor="start" fill="#112c40">GPU updates</text>
+<rect x="201.00" y="197.00" width="131.45" height="18.00" fill="#007d77"/>
+<text x="342.45" y="211.00" font-size="16" font-weight="600" text-anchor="start" fill="#112c40">0.727 s</text>
+<text x="36.00" y="248.00" font-size="16" font-weight="600" text-anchor="start" fill="#007d77">Update stage alone fell from 199.1 to 3.8 ms</text>
+<rect x="550.00" y="119.00" width="1.00" height="137.00" fill="#d9e3e6"/>
+<text x="580.00" y="137.00" font-size="17" font-weight="600" text-anchor="start" fill="#112c40">Timestep selection   ·   GPU updates</text>
+<text x="580.00" y="176.00" font-size="16" font-weight="400" text-anchor="start" fill="#112c40">Legacy, 63 steps</text>
+<rect x="745.00" y="162.00" width="228.00" height="18.00" fill="#356fa5"/>
+<text x="983.00" y="176.00" font-size="16" font-weight="600" text-anchor="start" fill="#112c40">1.261 s</text>
+<text x="580.00" y="211.00" font-size="16" font-weight="400" text-anchor="start" fill="#112c40">Adaptive, 37 steps</text>
+<rect x="745.00" y="197.00" width="150.13" height="18.00" fill="#007d77"/>
+<text x="905.13" y="211.00" font-size="16" font-weight="600" text-anchor="start" fill="#112c40">0.830 s</text>
+<text x="580.00" y="248.00" font-size="16" font-weight="600" text-anchor="start" fill="#007d77">41% fewer accepted steps with adaptive control</text>
+<rect x="36.00" y="279.00" width="1028.00" height="1.00" fill="#d9e3e6"/>
+<text x="36.00" y="318.00" font-size="21" font-weight="700" text-anchor="start" fill="#112c40">Oil production after shut-ins</text>
+<rect x="709.00" y="310.00" width="32.00" height="3.00" fill="#007d77"/>
+<text x="752.00" y="317.00" font-size="16" font-weight="400" text-anchor="start" fill="#112c40">Darcy GPU</text>
+<circle cx="884.00" cy="311.00" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<text x="898.00" y="317.00" font-size="16" font-weight="400" text-anchor="start" fill="#112c40">OPM Flow</text>
+<text x="36.00" y="350.00" font-size="16" font-weight="400" text-anchor="start" fill="#425d70">Standard m³/day   ·   End-of-step rates over matched intervals</text>
+<text x="36.00" y="453.00" font-size="20" font-weight="700" text-anchor="start" fill="#112c40">B-4H</text>
+<rect x="178.00" y="382.00" width="199.54" height="124.00" fill="#fff1da"/>
+<text x="164.00" y="511.00" font-size="15" font-weight="400" text-anchor="end" fill="#425d70">0</text>
+<rect x="178.00" y="506.00" width="870.00" height="1.00" fill="#425d70"/>
+<text x="164.00" y="449.00" font-size="15" font-weight="400" text-anchor="end" fill="#425d70">3,000</text>
+<rect x="178.00" y="444.00" width="870.00" height="1.00" fill="#d9e3e6"/>
+<text x="164.00" y="387.00" font-size="15" font-weight="400" text-anchor="end" fill="#425d70">6,000</text>
+<rect x="178.00" y="382.00" width="870.00" height="1.00" fill="#d9e3e6"/>
+<text x="277.77" y="419.00" font-size="15" font-weight="600" text-anchor="middle" fill="#a0500d">Shut for 25 days</text>
+<path d="M178.00,506 V506.00 H185.98 V506.00 H201.94 V506.00 H249.83 V506.00 H377.54 V464.35 H441.39 V401.01 H541.17 V407.97 H640.94 V405.43 H648.92 V412.19 H672.86 V413.31 H688.83 V419.41 H736.72 V421.96 H792.59 V422.66 H864.42 V418.80 H872.40 V432.45 H896.35 V433.40 H928.28 V442.77 H988.14 V443.55 H1048.00" fill="none" stroke="#007d77" stroke-width="3.5" stroke-linejoin="round"/>
+<circle cx="185.98" cy="506.00" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<circle cx="201.94" cy="506.00" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<circle cx="249.83" cy="506.00" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<circle cx="377.54" cy="506.00" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<circle cx="441.39" cy="464.35" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<circle cx="541.17" cy="400.93" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<circle cx="640.94" cy="407.98" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<circle cx="648.92" cy="405.44" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<circle cx="672.86" cy="412.20" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<circle cx="688.83" cy="413.32" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<circle cx="736.72" cy="419.42" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<circle cx="792.59" cy="421.97" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<circle cx="864.42" cy="422.67" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<circle cx="872.40" cy="418.80" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<circle cx="896.35" cy="432.46" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<circle cx="928.28" cy="433.40" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<circle cx="988.14" cy="442.77" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<circle cx="1048.00" cy="443.55" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<text x="36.00" y="618.00" font-size="20" font-weight="700" text-anchor="start" fill="#112c40">D-4H</text>
+<rect x="640.94" y="547.00" width="151.65" height="124.00" fill="#fff1da"/>
+<text x="164.00" y="676.00" font-size="15" font-weight="400" text-anchor="end" fill="#425d70">0</text>
+<rect x="178.00" y="671.00" width="870.00" height="1.00" fill="#425d70"/>
+<text x="164.00" y="614.00" font-size="15" font-weight="400" text-anchor="end" fill="#425d70">3,000</text>
+<rect x="178.00" y="609.00" width="870.00" height="1.00" fill="#d9e3e6"/>
+<text x="164.00" y="552.00" font-size="15" font-weight="400" text-anchor="end" fill="#425d70">6,000</text>
+<rect x="178.00" y="547.00" width="870.00" height="1.00" fill="#d9e3e6"/>
+<text x="716.76" y="584.00" font-size="15" font-weight="600" text-anchor="middle" fill="#a0500d">Shut for 19 days</text>
+<text x="409.47" y="584.00" font-size="15" font-weight="400" text-anchor="middle" fill="#425d70">D-4H enters the schedule on day 201</text>
+<path d="M640.94,671 V671.00 H648.92 V671.00 H672.86 V671.00 H688.83 V671.00 H736.72 V671.00 H792.59 V624.47 H864.42 V556.29 H872.40 V574.99 H896.35 V575.02 H928.28 V574.71 H988.14 V574.71 H1048.00" fill="none" stroke="#007d77" stroke-width="3.5" stroke-linejoin="round"/>
+<circle cx="648.92" cy="671.00" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<circle cx="672.86" cy="671.00" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<circle cx="688.83" cy="671.00" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<circle cx="736.72" cy="671.00" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<circle cx="792.59" cy="671.00" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<circle cx="864.42" cy="624.47" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<circle cx="872.40" cy="556.29" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<circle cx="896.35" cy="575.00" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<circle cx="928.28" cy="575.05" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<circle cx="988.14" cy="574.73" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<circle cx="1048.00" cy="574.71" r="3.8" fill="white" stroke="#112c40" stroke-width="2"/>
+<text x="36.00" y="736.00" font-size="16" font-weight="400" text-anchor="start" fill="#425d70">Largest absolute rate difference   ·   B-4H  4.05   /   D-4H  1.30 standard m³/day</text>
+<rect x="178.00" y="675.00" width="1.00" height="5.00" fill="#425d70"/>
+<text x="178.00" y="701.00" font-size="15" font-weight="400" text-anchor="middle" fill="#425d70">143</text>
+<rect x="249.83" y="675.00" width="1.00" height="5.00" fill="#425d70"/>
+<text x="249.83" y="701.00" font-size="15" font-weight="400" text-anchor="middle" fill="#425d70">152</text>
+<rect x="377.54" y="675.00" width="1.00" height="5.00" fill="#425d70"/>
+<text x="377.54" y="701.00" font-size="15" font-weight="400" text-anchor="middle" fill="#425d70">168</text>
+<rect x="441.39" y="675.00" width="1.00" height="5.00" fill="#425d70"/>
+<text x="441.39" y="701.00" font-size="15" font-weight="400" text-anchor="middle" fill="#425d70">176</text>
+<rect x="541.17" y="675.00" width="1.00" height="5.00" fill="#425d70"/>
+<text x="541.17" y="701.00" font-size="15" font-weight="400" text-anchor="middle" fill="#425d70">188.5</text>
+<rect x="640.94" y="675.00" width="1.00" height="5.00" fill="#425d70"/>
+<text x="640.94" y="701.00" font-size="15" font-weight="400" text-anchor="middle" fill="#425d70">201</text>
+<rect x="688.83" y="675.00" width="1.00" height="5.00" fill="#425d70"/>
+<text x="688.83" y="701.00" font-size="15" font-weight="400" text-anchor="middle" fill="#425d70">207</text>
+<rect x="792.59" y="675.00" width="1.00" height="5.00" fill="#425d70"/>
+<text x="792.59" y="701.00" font-size="15" font-weight="400" text-anchor="middle" fill="#425d70">220</text>
+<rect x="864.42" y="675.00" width="1.00" height="5.00" fill="#425d70"/>
+<text x="864.42" y="701.00" font-size="15" font-weight="400" text-anchor="middle" fill="#425d70">229</text>
+<rect x="928.28" y="675.00" width="1.00" height="5.00" fill="#425d70"/>
+<text x="928.28" y="701.00" font-size="15" font-weight="400" text-anchor="middle" fill="#425d70">237</text>
+<rect x="988.14" y="675.00" width="1.00" height="5.00" fill="#425d70"/>
+<text x="988.14" y="701.00" font-size="15" font-weight="400" text-anchor="middle" fill="#425d70">244.5</text>
+<rect x="1048.00" y="675.00" width="1.00" height="5.00" fill="#425d70"/>
+<text x="1048.00" y="701.00" font-size="15" font-weight="400" text-anchor="middle" fill="#425d70">252</text>
+<text x="1048.00" y="736.00" font-size="16" font-weight="400" text-anchor="end" fill="#425d70">Elapsed days</text>
+</g></svg>

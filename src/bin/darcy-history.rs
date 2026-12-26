@@ -10,8 +10,8 @@ use std::{
 };
 
 const USAGE: &str = concat!(
-    "darcy-history DECK.DATA [--intervals N] [--gpu | --gpu-linear | --verify-assembly] ",
-    "[--max-dt DAYS] [--endpoints FILE] [--cells FILE] [--snapshots DIR] [--verbose] ",
+    "darcy-history DECK.DATA [--intervals N] [--gpu | --gpu-assembly | --gpu-linear | --verify-assembly] ",
+    "[--max-dt DAYS] [--endpoints FILE | --legacy-steps] [--cells FILE] [--snapshots DIR] [--verbose] ",
     "[--cnv FLOAT] [--balance FLOAT] [--linear-tolerance FLOAT]"
 );
 
@@ -35,11 +35,17 @@ fn summary(result: &Solution) -> Result<(), String> {
     #[cfg(feature = "cuda")]
     let (levels, cycles) = s.gpu_cpr.map_or((0, 0), |c| (c.levels, c.cycles));
     for step in &result.steps {
-        if step.wells.iter().any(|w| {
-            !w.name
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
-        }) {
+        if step
+            .wells
+            .iter()
+            .map(|w| &w.name)
+            .chain(&step.shut_wells)
+            .any(|name| {
+                !name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+            })
+        {
             return Err("unsupported well name in JSON report".into());
         }
     }
@@ -54,6 +60,12 @@ fn summary(result: &Solution) -> Result<(), String> {
         result.gpu_assemblies,
         result.max_matrix_difference,
         result.max_residual_difference
+    );
+    println!(
+        r#""gpu_updates":{},"max_update_difference":{},"update_s":{},"#,
+        result.gpu_updates,
+        result.max_update_difference,
+        result.update.as_secs_f64()
     );
     println!(
         r#""setup_s":{},"simulation_s":{},"linear_s":{},"max_cnv":{},"max_balance":{},"inventory_error":{:?},"initial":{:?},"reports":["#,
@@ -80,6 +92,11 @@ fn summary(result: &Solution) -> Result<(), String> {
             r#","report":{},"FGIR":{},"FGIT":{}"#,
             step.report, step.injection[2], step.injected[2]
         );
+        for name in &step.shut_wells {
+            print!(
+                r#","SHUT_{name}":true,"WBHP_{name}":0,"WOPR_{name}":0,"WWPR_{name}":0,"WGPR_{name}":0"#
+            );
+        }
         for well in &step.wells {
             let name = &well.name;
             let [o, w, g] = well.rates;
@@ -124,12 +141,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut opt = Options::default();
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--gpu" | "--gpu-linear" | "--verify-assembly" => {
+            "--gpu" | "--gpu-assembly" | "--gpu-linear" | "--verify-assembly" => {
                 if run.backend != Backend::Cpu {
                     return Err(USAGE.into());
                 }
                 run.backend = match arg.as_str() {
                     "--gpu" => Backend::Gpu,
+                    "--gpu-assembly" => Backend::GpuAssembly,
                     "--gpu-linear" => Backend::GpuLinear,
                     _ => Backend::GpuVerify,
                 };
@@ -145,6 +163,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .map(str::parse)
                     .collect::<Result<_, _>>()?
             }
+            "--legacy-steps" => run.legacy_steps = true,
             "--verbose" => opt.verbose = true,
             "--cells" => cells = Some(args.next().ok_or(USAGE)?),
             "--max-dt" => opt.max_dt = args.next().ok_or(USAGE)?.parse()?,

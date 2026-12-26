@@ -50,6 +50,8 @@ UNSUPPORTED
     {
         let other = first_interval(&path, &opt, true).unwrap();
         assert!(other.stats.gpu_cpr.unwrap().cycles > 0);
+        assert!(other.gpu_updates > 0);
+        assert_eq!(other.gpu_updates, other.stats.newton);
         assert!((other.steps.last().unwrap().pressure - end.pressure).abs() < 1e-4);
     }
     #[cfg(not(feature = "cuda"))]
@@ -85,6 +87,9 @@ END",
         assert!(simulate(&path, &opt, &run).is_err());
     }
     run.endpoints = vec![2., 3.];
+    run.legacy_steps = true;
+    assert!(simulate(&path, &opt, &run).is_err());
+    run.legacy_steps = false;
     let extended = simulate(&path, &opt, &run).unwrap();
     assert_eq!(extended.snapshots.len(), 2);
     assert_eq!(extended.steps.len(), 6);
@@ -92,6 +97,38 @@ END",
     assert!(extended.steps[5].rates[0] > 1.9 * end.rates[0]);
     assert!(extended.steps[5].produced[0] > end.produced[0]);
     assert!(extended.stats.inventory_error.iter().all(|&x| x < 1e-6));
+    // The whole well closes. No surface flux or internal crossflow is
+    // permitted during that report. WELOPEN restores the prior target.
+    let events = text.replace(
+        "UNSUPPORTED",
+        "WCONPROD
+ 'P' SHUT 15* /
+/
+DATES
+ 9 NOV 1997 /
+/
+WELOPEN
+ 'P' OPEN 5* /
+/
+DATES
+ 10 NOV 1997 /
+/
+END",
+    );
+    std::fs::write(&path, events).unwrap();
+    run.intervals = 3;
+    run.endpoints.clear();
+    let closed = simulate(&path, &opt, &run).unwrap();
+    let rows: Vec<_> = closed.steps.iter().filter(|s| s.report).collect();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[1].shut_wells, ["P"]);
+    assert!(rows[1].wells.is_empty());
+    assert_eq!(rows[1].rates, [0.; 3]);
+    assert_eq!(rows[0].produced, rows[1].produced);
+    assert!(rows[2].rates[0] > 0.);
+    assert!(rows[2].shut_wells.is_empty());
+    assert!(rows[2].produced[0] > rows[1].produced[0]);
+    assert!(closed.stats.inventory_error.iter().all(|&x| x < 1e-6));
     std::fs::remove_file(path).unwrap();
 }
 
@@ -168,4 +205,45 @@ fn norne_gas_injection_and_new_producer() {
         assert!((q / reference - 1.).abs() < 0.001);
     }
     assert!(result.stats.inventory_error.iter().all(|&x| x < 1e-6));
+}
+
+#[test]
+#[ignore = "run python3 bench/norne/fetch.py first"]
+fn norne_shut_reopen_and_step_selection() {
+    let path = ".data/norne/NORNE_ATW2013.DATA";
+    let options = HistoryOptions {
+        intervals: 19,
+        ..Default::default()
+    };
+    let result = simulate(path, &Options::default(), &options).unwrap();
+    let mut previous = 0.;
+    for step in &result.steps {
+        assert!(step.day > previous && step.day - previous <= 10. + 1e-10);
+        previous = step.day;
+        for (name, start, end) in [("B-4H", 143., 168.), ("D-4H", 201., 220.)] {
+            let producer = step.wells.iter().find(|w| w.name == name);
+            let shut = step.day > start && step.day <= end;
+            assert_eq!(step.shut_wells.iter().any(|w| w == name), shut);
+            if step.day > end {
+                assert!(producer.unwrap().rates[0] > 0.);
+            } else {
+                assert!(producer.is_none());
+            }
+        }
+        if step.day > 229. {
+            assert_eq!(step.shut_wells, ["C-1H"]);
+        }
+    }
+    assert!(result.stats.accepted < 63);
+    assert_eq!(result.stats.rejected, 0);
+    assert!(result.stats.inventory_error.iter().all(|&v| v < 1e-6));
+    assert_eq!(result.completions.len(), 37);
+    assert_eq!(result.steps.iter().filter(|s| s.report).count(), 19);
+    let last = result.steps.last().unwrap();
+    assert_eq!(last.day, 252.);
+    assert!((last.pressure - 249.21127).abs() < 0.02);
+    assert!((last.injected[2] - 440180768.).abs() < 5.);
+    for (actual, reference) in last.produced.iter().zip([3748051.75, 4668.193, 422363008.]) {
+        assert!((actual / reference - 1.).abs() < 0.015);
+    }
 }

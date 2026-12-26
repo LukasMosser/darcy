@@ -1,5 +1,10 @@
 # Norne ATW 2013 through day 143
 
+The [day-252 study](../events/README.md) adds shut-ins, selective reopenings,
+adaptive stepping and GPU primary updates. To reproduce this earlier study,
+use `--gpu-assembly` for device assembly with host updates and
+`--legacy-steps` for the earlier timestep controller.
+
 Moving reservoir residual and Jacobian assembly to CUDA cut median
 end-to-end time from **3.36 s to 1.21 s** on one H100 host. That is a
 **2.77×** speedup over GPU linear solves alone and **8.39×** over Darcy
@@ -136,8 +141,8 @@ The grid and control differences preclude a matched timing comparison.
 ## Reproduce
 
 The checker and plot work offline with the published files. For a local
-simulation, fetch the 58 verified inputs first. Omit `--endpoints` to
-run with Darcy's own step choices.
+simulation, fetch the 58 verified inputs first. Replace `--endpoints` and
+its file with `--legacy-steps` to repeat the independent control.
 
 ```sh
 python3 bench/norne/check_extended.py
@@ -145,7 +150,7 @@ python3 bench/norne/plot_extended.py
 python3 bench/norne/fetch.py
 DARCY_AMG_THREADS=1 cargo test --locked --release --test history -- --include-ignored
 cargo build --locked --release --features cuda --bin darcy-history
-target/release/darcy-history .data/norne/NORNE_ATW2013.DATA --intervals 7 --endpoints bench/norne/steps.txt --gpu
+target/release/darcy-history .data/norne/NORNE_ATW2013.DATA --intervals 7 --endpoints bench/norne/steps.txt --gpu-assembly
 ```
 
 The following three Modal jobs use paid compute. Run from the repository
@@ -164,7 +169,7 @@ and to recheck the full cell exports from all runs, use the following commands.
 
 ```sh
 cargo build --release --locked --bin darcy-history
-DARCY_AMG_THREADS=1 target/release/darcy-history .data/norne/NORNE_ATW2013.DATA --intervals 7 --snapshots .data/norne-143/adaptive | python3 bench/norne/adaptive.py
+DARCY_AMG_THREADS=1 target/release/darcy-history .data/norne/NORNE_ATW2013.DATA --intervals 7 --legacy-steps --snapshots .data/norne-143/adaptive | python3 bench/norne/adaptive.py
 python3 bench/norne/check_extended.py --cells
 ```
 

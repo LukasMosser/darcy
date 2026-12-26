@@ -225,3 +225,130 @@ fn crossflow_conservation_and_voidage_jacobian() {
     w.prepare(&props, f, 50., 20., 0.001);
     assert!(w.assemble(&props, f, &mut system()).is_err());
 }
+
+#[test]
+#[ignore = "run python3 bench/norne/fetch.py first"]
+fn norne_workovers() {
+    let path = ".data/norne/NORNE_ATW2013.DATA";
+    let r = Reservoir::read(path).unwrap();
+    let steps = read_schedule(path, &r, 19).unwrap();
+    assert_eq!(steps[18].days, 252.);
+    for (well, shut, reopen, factors) in [
+        ("B-4H", 7, 10, &[181.797, 200.684, 60.756][..]),
+        (
+            "D-4H",
+            12,
+            15,
+            &[8.764, 56.214, 40.444, 15.490, 4.053, 79.572, 39.948][..],
+        ),
+    ] {
+        for step in &steps[shut..reopen] {
+            assert_eq!(step.shut_wells, [well]);
+            assert!(!step.wells.iter().any(|w| w.name == well));
+        }
+        for step in &steps[reopen..] {
+            let w = step.wells.iter().find(|w| w.name == well).unwrap();
+            assert!(w.control == Control::Voidage);
+            assert_eq!(w.perf.iter().map(|p| p.wi).collect::<Vec<_>>(), factors);
+        }
+    }
+    for step in &steps[16..] {
+        assert_eq!(step.shut_wells, ["C-1H"]);
+        assert_eq!(step.wells.len(), 6);
+        assert_eq!(step.wells.iter().flat_map(Well::cells).count(), 37);
+    }
+    let gas = steps[16].wells.iter().find(|w| w.name == "C-4H").unwrap();
+    assert_eq!(gas.limit, 6895.);
+    assert_eq!(gas.target, 3733812.);
+}
+
+#[test]
+fn shut_well_and_connection_edits_are_independent() {
+    let r = column();
+    let path = std::env::temp_dir().join(format!("darcy-welopen-{}.DATA", std::process::id()));
+    let deck = "
+SCHEDULE
+WELSPECS
+ P FIELD 1 1 1* OIL /
+/
+COMPDAT
+ P 1 1 1 3 OPEN 1* 1.5 /
+/
+WCONHIST
+ P OPEN ORAT 3*0 /
+/
+DATES
+ 1 MAR 2000 /
+/
+WCONPROD
+ P SHUT 15* /
+/
+WRFTPLT
+ P YES YES 1* /
+/
+DATES
+ 2 MAR 2000 /
+/
+WELOPEN
+ P OPEN 5* /
+ P SHUT 0 0 2 2* /
+/
+DATES
+ 3 MAR 2000 /
+/
+WELOPEN
+ P OPEN 3* 2 2 /
+ P SHUT 3* 3 3 /
+/
+DATES
+ 4 MAR 2000 /
+/
+WELOPEN
+ P SHUT 0 0 0 2* /
+/
+DATES
+ 5 MAR 2000 /
+/
+COMPDAT
+ P 1 1 2 2 OPEN 1* 2.5 /
+/
+WCONHIST
+ P OPEN RESV 5 0 10 /
+/
+DATES
+ 6 MAR 2000 /
+/
+WCONINJE
+ P WATER SHUT RATE 0.001 1* 600 /
+/
+DATES
+ 7 MAR 2000 /
+/
+WELOPEN
+ P OPEN /
+/
+DATES
+ 8 MAR 2000 /
+/
+END";
+    std::fs::write(&path, deck).unwrap();
+    let steps = read_schedule(&path, &r, 7).unwrap();
+    // A water injector requires supported controls before it can flow.
+    assert!(read_schedule(&path, &r, 8).is_err());
+    std::fs::remove_file(path).unwrap();
+    for index in [1, 4, 6] {
+        assert!(steps[index].wells.is_empty());
+        assert_eq!(steps[index].shut_wells, ["P"]);
+    }
+    let cells = |i: usize| steps[i].wells[0].cells().collect::<Vec<_>>();
+    assert_eq!(cells(0), [0, 1, 2]);
+    assert!(steps[2].wells[0].control == Control::Stopped);
+    assert_eq!(cells(2), [0, 2]);
+    assert_eq!(cells(3), [0, 1]);
+    assert_eq!(cells(5), [1]);
+    let reopened = &steps[5].wells[0];
+    assert!(reopened.control == Control::Voidage);
+    assert_eq!(reopened.perf[0].wi, 2.5);
+    assert_eq!(reopened.datum, Some(95.));
+    assert_eq!(steps[0].wells[0].perf[1].wi, 1.5);
+}

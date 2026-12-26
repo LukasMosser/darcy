@@ -23,6 +23,20 @@ __global__ void scatter_wells(System a, const WellTerm *terms, int count) {
         a.a[term.slot][k] += term.block.r[k];
 }
 
+__global__ void correct_metric(System a, const double *history, double damping) {
+    CELL;
+    if (i < a.n)
+        a.state[i] =
+            metric_update(a.fluid.fluid, history, a.state[i], i, a.x[i], damping, a.initial[i]);
+}
+
+// Transfer only the cell states needed by the next host well solve.
+__global__ void gather_metric_probes(System a, State *out) {
+    CELL;
+    if (i < a.nprobe)
+        out[i] = a.state[a.probe[i]];
+}
+
 __global__ void accepted_values(System a, MetricValues *out) {
     CELL;
     if (i < a.n) {
@@ -33,7 +47,7 @@ __global__ void accepted_values(System a, MetricValues *out) {
 
 extern "C" int bo_metric_setup(Solver *s, const double *tables, int length, const double *pv,
                                const double *trans, const double *gravity, const double *threshold,
-                               int max_terms) {
+                               int max_terms, const int *probe, int nprobe) {
     return guard([&] {
         auto &a = s->a;
         a.fluid = Fluid{s->alloc(length, tables)};
@@ -45,6 +59,9 @@ extern "C" int bo_metric_setup(Solver *s, const double *tables, int length, cons
         s->term_capacity = max_terms;
         s->terms = s->alloc<WellTerm>(max_terms);
         s->values = s->alloc<MetricValues>(a.n);
+        a.nprobe = nprobe;
+        a.probe = s->alloc(nprobe, probe);
+        s->metric_probes = s->alloc<State>(nprobe);
         a.props = s->alloc<Props>(a.n);
         a.state = s->alloc<State>(a.n);
         a.initial = s->alloc<V>(a.n);
@@ -54,7 +71,8 @@ extern "C" int bo_metric_setup(Solver *s, const double *tables, int length, cons
 extern "C" int bo_metric_begin(Solver *s, const double *scanning, const V *mass) {
     return guard([&] {
         auto &a = s->a;
-        check(cudaMemcpy(s->metric_history, scanning, 4 * a.n * sizeof(double), cudaMemcpyHostToDevice));
+        check(cudaMemcpy(s->metric_history, scanning, 4 * a.n * sizeof(double),
+                         cudaMemcpyHostToDevice));
         check(cudaMemcpy(a.initial, mass, a.n * sizeof(V), cudaMemcpyHostToDevice));
     });
 }
@@ -66,7 +84,8 @@ extern "C" int bo_metric_assemble(Solver *s, double dt, const State *state, cons
             throw std::runtime_error("invalid metric well term count");
         auto a = s->a;
         check(cudaMemsetAsync(a.out, 0, sizeof(Summary)));
-        check(cudaMemcpy(a.state, state, a.n * sizeof(State), cudaMemcpyHostToDevice));
+        if (state)
+            check(cudaMemcpy(a.state, state, a.n * sizeof(State), cudaMemcpyHostToDevice));
         if (count)
             check(cudaMemcpy(s->terms, terms, count * sizeof(WellTerm), cudaMemcpyHostToDevice));
         metric_properties<<<blocks(a.n), width>>>(a, s->metric_history);
@@ -78,10 +97,26 @@ extern "C" int bo_metric_assemble(Solver *s, double dt, const State *state, cons
     });
 }
 
-extern "C" int bo_metric_values(Solver *s, MetricValues *out) {
+extern "C" int bo_metric_update(Solver *s, double damping, State *out, bool audit) {
+    return guard([&] {
+        auto a = s->a;
+        correct_metric<<<blocks(a.n), width>>>(a, s->metric_history, damping);
+        if (audit) {
+            check(cudaMemcpy(out, a.state, a.n * sizeof(State), cudaMemcpyDeviceToHost));
+        } else if (a.nprobe) {
+            gather_metric_probes<<<blocks(a.nprobe), width>>>(a, s->metric_probes);
+            check(cudaMemcpy(out, s->metric_probes, a.nprobe * sizeof(State),
+                             cudaMemcpyDeviceToHost));
+        }
+    });
+}
+
+extern "C" int bo_metric_values(Solver *s, MetricValues *out, State *state) {
     return guard([&] {
         auto a = s->a;
         accepted_values<<<blocks(a.n), width>>>(a, s->values);
+        if (state)
+            check(cudaMemcpy(state, a.state, a.n * sizeof(State), cudaMemcpyDeviceToHost));
         check(cudaMemcpy(out, s->values, a.n * sizeof(MetricValues), cudaMemcpyDeviceToHost));
     });
 }

@@ -20,10 +20,11 @@ The FIELD path below runs assembly and linear algebra on the device. The
 [METRIC history path](corner-point.md#norne-history) uses the same CUDA
 pressure setup and BiCGSTAB kernels. With `darcy-history --gpu`, its
 [regional fluid laws](../cuda/metric.cuh) and [reservoir assembly](../cuda/metric_system.cuh)
-run on the device. Rust solves the local well constraints and updates
-the primary variables. Use `--gpu-linear` to assemble on the CPU or
-`--verify-assembly` to check every device residual and Jacobian block
-against the host implementation at the same Newton iterate.
+run on the device along with Newton updates and phase switching.
+Rust controls damping and solves local well constraints using a sparse
+list of completion states. Use `--gpu-linear` for CPU assembly,
+`--gpu-assembly` for host updates or `--verify-assembly` to compare
+the normalized system and every updated state with Rust at each iterate.
 
 - [Rust](../src/blackoil.rs) reads the schedule, initializes the reservoir using the same [grid builder](../src/model.rs) as the CPU solver, and orders the active cells. It packs two-point transmissibilities, signed depth differences, well connections, probe indices and fluid tables once for each simulation.
 - [Device fluid functions](../cuda/fluid.cuh) evaluate pressure-dependent phase properties, component accumulation, capillary pressure, relative permeability and three forward derivatives in double precision. The third primary variable is solution gas ratio in undersaturated oil, gas saturation when both hydrocarbons are present, or vaporized oil ratio in undersaturated gas. Switching, dissolution limits, condensation and the update bounds follow the [CPU equations](numerics.md).

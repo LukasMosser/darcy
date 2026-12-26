@@ -85,6 +85,7 @@ mod tests {
     use crate::{
         corner::{
             equil::initialize,
+            history::update_primary,
             properties::{primary, tests::fixture},
             Grid, Reservoir,
         },
@@ -123,6 +124,16 @@ int main() {
                 for (int j = 0; j < 3; ++j) emit(field[j]);
             emit(a.rs);
             emit(a.rv);
+            int trial_count;
+            std::cin >> trial_count;
+            for (int j = 0; j < trial_count; ++j) {
+                V dx, old;
+                double damping;
+                if (!(std::cin >> dx.x >> dx.y >> dx.z >> damping >> old.x >> old.y >> old.z))
+                    return 1;
+                State u = metric_update(data.data(), history.data(), s, i, dx, damping, old);
+                std::cout << u.p << ' ' << u.sw << ' ' << u.x << ' ' << u.phase << ' ';
+            }
             std::cout << '\n';
         }
     }
@@ -161,12 +172,32 @@ int main() {
                 row.push(x);
                 row.extend(grad);
             }
+            // Cover changes of hydrocarbon primary variable, water-only
+            // cells, previous gas/oil ratio seeding, and both step limits.
+            let trials = [
+                ([0., 0., 0.], 1., 0.),
+                ([3., -0.3, 0.9], 0.7, 1.),
+                ([-2., 0., 0.3], 1., 0.),
+                ([0., 0., 1.], 1., 1.),
+                ([0., 0., -200.], 1., 1.),
+                ([600., 0.03, 0.01], 0.5, 1.),
+                ([0., -1., -1.], 0.4, 1.),
+            ];
+            writeln!(input, "{}", trials.len()).unwrap();
+            for (dx, damping, oil) in trials {
+                let old = V([oil, 0.3, 2.]);
+                writeln!(input, "{} {} {} {damping} {oil} 0.3 2", dx[0], dx[1], dx[2]).unwrap();
+                let mut result = s;
+                update_primary(props, i, &mut result, V(dx), damping, old);
+                let u = DeviceState::from(result);
+                row.extend([u.p, u.sw, u.x, f64::from(u.phase)]);
+            }
             reference.push(row);
         }
     }
 
     #[test]
-    fn metric_header_matches_regional_pvt_scanning_curves_and_derivatives() {
+    fn metric_header_matches_regional_properties_derivatives_and_updates() {
         use Hydrocarbon::*;
         let mut d = fixture();
         let grid = Grid::build(&d).unwrap();
@@ -187,6 +218,7 @@ int main() {
                 state(Oil, 0.25, 13.),
                 state(Gas, 0.22, 0.0009),
                 state(Both, 0.24, 0.18),
+                state(Both, 0.24, 0.71),
                 state(Both, 0.10, 7e-6),
                 state(Both, 1., 0.),
             ] {

@@ -1,4 +1,4 @@
-"""Paired one-core timing through 29 March 1998. Run via modal run bench/norne/time_extended.py."""
+"""Paired one-core timing through day 143 or day 252 (--events). Run via modal run bench/norne/time_extended.py."""
 
 import json
 import math
@@ -21,11 +21,13 @@ image = base["image"] if base else modal.Image.debian_slim()
 OUT = Path("results/norne/extended")
 
 
-def inputs():
+def inputs(events=False):
     # Preserve the exact CPU build, original deck and source fingerprint of
     # the existing paired runner. Only Flow's schedule changes between runs.
     files, digest, manifest = base["inputs"]()
-    extended = runpy.run_path("bench/norne/extended_flow.py")["inputs"]()
+    extended = runpy.run_path(
+        "bench/norne/events_flow.py" if events else "bench/norne/extended_flow.py"
+    )["inputs"]()
     for name, chunk in extended.items():
         files["flow/" + name] = chunk
     return files, digest, manifest
@@ -52,7 +54,7 @@ def rust_trial(root, measure, command, steps):
     image=image,
     cpu=(1, 1),
     memory=(4096, 4096),
-    timeout=600,
+    timeout=750,
     max_containers=1,
     retries=0,
     scaledown_window=2,
@@ -110,15 +112,16 @@ def benchmark(files, steps, repeats, build, cmd, env):
         }
 
 
-def summarize(result, reference):
+def summarize(result, reference, events=False):
     sys.path.insert(0, str(Path.cwd()))
     from bench.norne.extended_compare import compare_reports
 
-    if result["package"] != reference["timing"]["package"]:
+    if result["package"] != reference["with_output" if events else "timing"]["package"]:
         raise ValueError("Different Flow build from the seven-report reference")
     expected = reference["with_output"]
     baseline = result["warmup"]["darcy"]
-    result["errors"] = compare_reports(baseline, reference)
+    days = [row["TIME"] for row in reference["reports"]]
+    result["errors"] = compare_reports(baseline, reference, days)
     metrics = (*base["METRICS"], "assembly_s")
     for pair in [result["warmup"], *result["trials"]]:
         if any(
@@ -152,26 +155,37 @@ def summarize(result, reference):
 
 
 @app.local_entrypoint()
-def main(repeats: int = 3):
+def main(repeats: int = 3, events: bool = False):
     if not 1 <= repeats <= 5:
         raise ValueError("Choose 1 to 5 trial pairs")
-    reference = json.loads((OUT / "flow.json").read_text())
-    files, digest, manifest = inputs()
+    folder = OUT.parent / "events" if events else OUT
+    reference = json.loads((folder / "flow.json").read_text())
+    files, digest, manifest = inputs(events)
     if manifest != reference["manifest_sha256"]:
         raise ValueError("Reference input revision differs")
     steps = [r["TIME"] for r in reference["substeps"]]
-    cmd = [*base["DARCY"], "--intervals", "7", "--endpoints", "steps.txt"]
+    cmd = [
+        *base["DARCY"],
+        "--intervals",
+        str(len(reference["reports"])),
+        "--endpoints",
+        "steps.txt",
+    ]
     result = benchmark.remote(files, steps, repeats, base["BUILD"], cmd, base["ENV"])
-    summarize(result, reference)
+    cache = Path(".data") / (
+        "norne-252-paired.json" if events else "norne-143-paired.json"
+    )
+    cache.write_text(json.dumps(result))
+    summarize(result, reference, events)
     result.update(
         source_sha256=digest,
         manifest_sha256=manifest,
         scope=[
             "One CPU worker and one host thread. After a Flow-first warm-up pair, measured fresh processes alternate which solver goes first, starting with Darcy.",
-            "Darcy reads the original deck and emits JSON. Flow reads the seven-date copy described in flow.json with ECL and log file output disabled. Only the Flow substep end times are supplied to Darcy. Darcy may subdivide a step on convergence failure.",
+            "Darcy reads the original deck and emits JSON. Flow reads the schedule copy described in flow.json with ECL and log file output disabled. Only the Flow substep end times are supplied to Darcy. Darcy may subdivide a step on convergence failure.",
             "Process time includes startup, setup, simulation and exit. Provisioning, input staging, compilation and output analysis are excluded. Internal timer scopes may differ. Flow rounds these times to 0.01 s.",
         ],
     )
-    output = OUT / "paired.json"
+    output = folder / "paired.json"
     output.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
     print(output, result["medians"])

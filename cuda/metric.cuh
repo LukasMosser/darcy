@@ -121,3 +121,24 @@ __device__ inline Props metric_eval(const double *tables, const double *history,
             rv,
             {oil + gas * rv, pv * sw * w.b, gas + oil * rs}};
 }
+
+// The previous component ratio seeds Rs when the last free gas vanishes.
+// VAPPARS scales both saturation limits using the accepted maximum So.
+__device__ inline State metric_update(const double *tables, const double *history, State s, int i,
+                                       V dx, double damping, V old) {
+    Fluid f{tables + int(tables[3 + i])};
+    const int was = s.phase;
+    s = Fluid::damped<true>(s, dx, damping);
+    double sg = was == Gas ? 1. - s.sw : (was == Oil ? 0. : s.x);
+    D so = c(fmax(0., 1. - s.sw - sg));
+    double rs = metric_limit(f.sat_rs(c(s.p)), so, history[i], tables[2]).v;
+    double rv = metric_limit(f.sat_rv(c(s.p)), so, history[i], tables[1]).v;
+    s = Fluid::switch_phase(s, rs, rv, true, true);
+    if (was == Both && s.phase == Oil && old.x > 0.)
+        s.x = fmin(s.x, old.z / old.x);
+    if (s.sw >= 1.) {
+        s.phase = Both;
+        s.x = 0.;
+    }
+    return s;
+}

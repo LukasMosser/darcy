@@ -1,4 +1,4 @@
-"""Run Norne through the seventh report on one H100 host, including CPU controls."""
+"""Run Norne through day 143 or 252 (--events) on one H100 host, including CPU controls."""
 
 import json
 import os
@@ -21,6 +21,9 @@ RESULTS = Path("results/norne/extended")
 FLAGS = {
     "verify": ["--verify-assembly"],
     "gpu": ["--gpu"],
+    "assembly": ["--gpu-assembly"],
+    "adaptive": ["--gpu"],
+    "legacy": ["--gpu", "--legacy-steps"],
     "linear": ["--gpu-linear"],
     "cpu": [],
 }
@@ -30,22 +33,27 @@ TIMES = (
     "simulation_s",
     "assembly_s",
     "linear_s",
+    "update_s",
     "peak_rss_kib",
 )
 
 
-def trial(mode, export=False):
+def trial(mode, events, export=False):
+    matched = mode not in ("adaptive", "legacy")
+    flags = FLAGS["assembly" if not events and mode == "gpu" else mode]
     cmd = [
         "target/release/darcy-history",
         "NORNE_ATW2013.DATA",
         "--intervals",
-        "7",
-        "--endpoints",
-        "steps.txt",
-        *FLAGS[mode],
+        "19" if events else "7",
+        *(["--endpoints", "steps.txt"] if matched else []),
+        *flags,
     ]
     if export:
-        cmd.extend(["--snapshots", "states"])
+        if events and mode != "gpu":
+            cmd.extend(["--cells", "states/day-252.csv"])
+        else:
+            cmd.extend(["--snapshots", "states"])
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as log:
         start = time.monotonic_ns()
         proc = sp.Popen(cmd, stdout=out, stderr=log)
@@ -71,6 +79,10 @@ def trial(mode, export=False):
                 "newton",
                 "linear",
                 "rejected",
+                "accepted",
+                "gpu_updates",
+                "update_s",
+                "max_update_difference",
                 "gpu_assemblies",
                 "max_matrix_difference",
                 "max_residual_difference",
@@ -78,14 +90,23 @@ def trial(mode, export=False):
         },
         flush=True,
     )
-    if data["active"] != 44431 or data["reports"][-1]["TIME"] != 143:
+    if data["active"] != 44431 or data["reports"][-1]["TIME"] != (
+        252 if events else 143
+    ):
         raise ValueError("Incomplete simulation")
     if (mode != "cpu") != (data["cycles"] > 0 and data["levels"] > 1):
         raise ValueError("Unexpected CPR-AMG counters")
     if data["gpu_assemblies"] != (
-        data["assemblies"] if mode in ("gpu", "verify") else 0
+        data["assemblies"] if mode not in ("cpu", "linear") else 0
     ):
         raise ValueError("Missing GPU assemblies")
+    device_update = "--gpu" in flags or "--verify-assembly" in flags
+    if data["gpu_updates"] != (data["newton"] if device_update else 0):
+        raise ValueError("Unexpected Newton update count")
+    if matched and [r["TIME"] for r in data["reports"]] != list(
+        map(float, Path("steps.txt").read_text().split())
+    ):
+        raise ValueError("Substep endpoints differ from Flow")
     return data
 
 
@@ -94,12 +115,12 @@ def trial(mode, export=False):
     gpu="H100!",
     cpu=(4, 4),
     memory=(16384, 16384),
-    timeout=350,
+    timeout=480,
     max_containers=1,
     retries=0,
     single_use_containers=True,
 )
-def run(files, steps, repeats):
+def run(files, steps, repeats, events):
     os.chdir(tempfile.mkdtemp())
     for name, chunk in files.items():
         p = Path(name)
@@ -140,7 +161,7 @@ def run(files, steps, repeats):
         ],
         check=True,
     )
-    meta["verification"] = trial("verify")
+    meta["verification"] = trial("verify", events)
     if not repeats:
         return meta, {}
     sp.run(
@@ -157,17 +178,23 @@ def run(files, steps, repeats):
         check=True,
     )
     exports = {}
-    modes = ["gpu", "linear", "cpu"]
+    modes = (
+        ["gpu", "assembly", "cpu", "adaptive", "legacy"]
+        if events
+        else ["gpu", "linear", "cpu"]
+    )
+    Path("states").mkdir(exist_ok=True)
     for mode in modes:
-        validation = trial(mode, True)
+        validation = trial(mode, events, True)
         exports[mode] = {
             p.name: zlib.compress(p.read_bytes(), 1)
             for p in Path("states").glob("day-*.csv")
+            if not events or mode == "gpu" or p.name == "day-252.csv"
         }
         meta[mode] = {"validation": validation, "trials": []}
     for i in range(repeats):
         for mode in modes:
-            sample = trial(mode)
+            sample = trial(mode, events)
             for key in ("reports", "completions", "initial"):
                 if sample.pop(key) != meta[mode]["validation"][key]:
                     raise ValueError(f"Nonrepeatable {key} in {mode}")
@@ -177,41 +204,55 @@ def run(files, steps, repeats):
 
 
 @app.local_entrypoint()
-def main(repeats: int = 3):
+def main(repeats: int = 3, events: bool = False):
     """Zero repeats runs only the full per-Newton assembly audit."""
     sys.path.insert(0, str(Path.cwd()))
-    from bench.norne.extended_compare import DAYS, compare, compare_reports
+    from bench.norne.extended_compare import compare_reports
+    from bench.norne.history_compare import compare
 
     if not 0 <= repeats <= 5:
         raise ValueError("Use 0 through 5 repeats")
-    reference = json.loads((RESULTS / "flow.json").read_text())
+    archive = RESULTS.parent / "events" if events else RESULTS
+    raw = OUT.parent / "norne-252" if events else OUT
+    reference = json.loads((archive / "flow.json").read_text())
+    days = [int(r["TIME"]) for r in reference["reports"]]
     steps = [r["TIME"] for r in reference["substeps"]]
     files, source, manifest = base["payload"]()
     if manifest != reference["manifest_sha256"]:
         raise ValueError("Different input manifest")
-    info, exports = run.remote(files, steps, repeats)
-    OUT.mkdir(parents=True, exist_ok=True)
+    info, exports = run.remote(files, steps, repeats, events)
+    raw.mkdir(parents=True, exist_ok=True)
     info.update(
         source_sha256=source,
         manifest_sha256=manifest,
         scope="One Modal worker, 4 CPU cores, 16 GiB, one host thread. The audit and per-mode accuracy runs precede rotating-order fresh processes. Timings exclude worker creation, compilation and CSV export. The reference supplies only substep end times.",
     )
+    (raw / "timing.json").write_text(json.dumps(info, allow_nan=False))
     if repeats:
         for mode, blobs in exports.items():
             entry = info[mode]
-            folder = OUT / mode
+            folder = raw / mode
             folder.mkdir(exist_ok=True)
             for name, chunk in blobs.items():
                 (folder / name).write_bytes(zlib.decompress(chunk))
-            entry["errors"] = compare_reports(entry["validation"], reference)
+            entry["errors"] = compare_reports(entry["validation"], reference, days)
             entry["cell_errors"] = {
-                str(d): compare(folder / f"day-{d}.csv", d) for d in DAYS
+                str(d): compare(
+                    folder / f"day-{d}.csv",
+                    raw.with_name(raw.name + "-flow")
+                    / f"day-{d}"
+                    / "NORNE_ATW2013.UNRST",
+                    seqnum=i,
+                    day=d,
+                )
+                for i, d in enumerate(days, 1)
+                if not events or mode == "gpu" or d == days[-1]
             }
             entry["medians"] = {
                 key: statistics.median(t[key] for t in entry["trials"]) for key in TIMES
             }
             print(mode, entry["medians"], entry["errors"]["signed_final_errors"])
-        result = RESULTS / "h100.json"
+        result = archive / "h100.json"
     else:
-        result = OUT / "audit.json"
+        result = raw / "audit.json"
     result.write_text(json.dumps(info, indent=2, allow_nan=False) + "\n")

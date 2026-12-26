@@ -17,7 +17,11 @@ pub struct Interval {
     pub max_dt: f64,
     pub growth: f64,
     pub vappars: [f64; 2],
+    /// Wells and connections participating in the reservoir equations.
     pub wells: Vec<Well>,
+    /// Declared wells absent from the equations, including those with
+    /// all connections closed. Zero-rate wells with crossflow stay active.
+    pub shut_wells: Vec<String>,
     start: f64,
     drsdt: Option<f64>,
 }
@@ -40,6 +44,7 @@ pub struct Well {
     limit: f64,
     bhp_limited: bool,
     datum: Option<f64>,
+    shut: bool,
     control: Control,
     observed: [f64; 3],
     perf: Vec<Perf>,
@@ -49,6 +54,7 @@ pub struct Well {
 #[derive(Default, Clone)]
 struct Perf {
     cell: usize,
+    shut: bool,
     wi: f64,
     depth: f64,
     head: f64,
