@@ -30,3 +30,6 @@ build*/
 __pycache__/
 .venv/
 *.pyc
+
+# Local release rehearsal artifacts
+/dist/

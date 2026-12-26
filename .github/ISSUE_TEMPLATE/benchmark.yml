@@ -1,0 +1,41 @@
+name: Request a benchmark
+description: Investigate accuracy, throughput or a published result.
+labels: ["benchmarks", "needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: "Remove credentials, proprietary decks and sensitive paths. See SECURITY.md for sensitive reports."
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Numerics
+        - Deck
+        - CUDA
+        - Benchmarks
+        - Automation
+        - Documentation
+    validations:
+      required: true
+  - type: textarea
+    id: field-1
+    attributes:
+      label: Case and inputs
+      description: Provide case name, input revision, license and report horizon. Use synthetic or redistributable data.
+    validations:
+      required: true
+  - type: textarea
+    id: field-2
+    attributes:
+      label: Comparison protocol
+      description: Specify binaries, hardware, timestep policy, references, timing boundaries and repeats.
+    validations:
+      required: true
+  - type: textarea
+    id: field-3
+    attributes:
+      label: Acceptance criteria
+      description: List accuracy limits and performance metrics. Paid runs require separate authorization.
+    validations:
+      required: true
