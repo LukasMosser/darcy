@@ -148,3 +148,59 @@ modal run bench/norne/datum_flow.py --refined
 modal run bench/norne/datum_flow.py --workover --refined
 python3.12 bench/norne/workover.py --collect .
 ```
+
+## Why the original Flow pressure jumps
+
+We reconstructed the head **one step ahead** from Flow's exported
+connection rates. This explains the change at day 417.5 without using
+Darcy or the subsequent BHP as inputs. Two additional serial Flow
+2024.10+ds-6 runs each cover all 28 quarter-day reports of the shut-in.
+Each run provides 27 predictions, starting from day 414.25.
+
+| Flow run | Steps to day 421 | Largest absolute error, bar | RMS error, bar |
+|---|---:|---:|---:|
+| Default | 90 | 0.00001433 | 0.00000488 |
+| Refined | 196 | 0.00002023 | 0.00000590 |
+
+Flow [sums component rates over the connections](https://github.com/OPM/opm-simulators/blob/release%2F2024.10%2Ffinal/opm/simulators/wells/StandardWellConnections.cpp#L295-L378).
+For a gas injector the exact-zero branch uses gas. Any nonzero total
+selects the relative component rates. At a closed surface the connection
+flows should cancel, so this ratio is sensitive to a small well residual.
+The proportion of gas left after cancellation never exceeded 4.31e−8 of
+the sum of absolute gas flows in these 54 transitions.
+
+For example, in the default run at day 417 the residual water and gas
+rates were +4.68e−7 and −4.80e−7 standard m³/day. Those rates give
+a liquid-like density and predict 12.95638 bar of head at day 417.25.
+The next gas residual was −0.117 standard m³/day against nearly
+three million standard m³/day of gross gas movement. The predicted
+head at day 417.5 fell to 2.51965 bar. The two measured heads were
+12.95639 and 2.51965 bar. The transition occurs later on the refined grid.
+
+The [offline calculation](../../../bench/norne/column.py) uses XCON
+oil, water and gas, the previous segment midpoint pressure, region 1
+PVTO, PVTG, PVTW and surface densities. It reproduces Flow's
+[component separation and density calculation](https://github.com/OPM/opm-simulators/blob/release%2F2024.10%2Ffinal/opm/simulators/wells/StandardWellConnections.cpp#L250-L288)
+with [zero well surface rates for PVT](https://github.com/OPM/opm-simulators/blob/release%2F2024.10%2Ffinal/opm/simulators/wells/StandardWellConnections.cpp#L496-L605).
+The [archive](column.json) includes every signed connection rate and
+prediction. A separate calculation retains the injected gas, uses the
+first observed head once and propagates its own midpoint on the Flow
+top-pressure trajectory. Against the previously published Darcy refined
+run, peak BHP difference over those 27 predictions drops from 10.52384
+to 0.000281 bar. This is a postprocessing sensitivity. Neither simulator's
+original BHP was replaced. The pressure jump reflects an unstable estimate
+of stagnant composition. Without downhole measurements we cannot verify
+the actual holdup.
+
+Run the first two commands offline. To regenerate the measurements, use
+the pinned inputs and the last three commands. The two Modal commands
+each used one CPU, 4 GiB, one run and no warm-up. The refined case
+uses the same 3-day cap and tolerances as the workover study.
+
+```sh
+python3.12 bench/norne/column.py
+python3.12 -m unittest bench.norne.test_column
+modal run bench/norne/datum_flow.py --week
+modal run bench/norne/datum_flow.py --week --refined
+python3.12 bench/norne/column.py --collect
+```

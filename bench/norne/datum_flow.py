@@ -38,14 +38,14 @@ def payload(workover=False):
     return files
 
 
-def subset(path):
+def subset(path, week=False):
     marker = struct.pack(">I8sI4sII", 16, b"SEQNUM  ", 1, b"INTE", 16, 4)
     with (
         path.open("rb") as f,
         mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data,
     ):
-        first = data.find(marker + struct.pack(">II", 58, 4))
-        last = data.find(marker + struct.pack(">II", 62, 4))
+        first = data.find(marker + struct.pack(">II", 47 if week else 58, 4))
+        last = len(data) if week else data.find(marker + struct.pack(">II", 62, 4))
         if first < 0 or last <= first:
             raise ValueError("missing C-4H restart sequence")
         return data[first:last]
@@ -60,7 +60,7 @@ def subset(path):
     max_containers=1,
     single_use_containers=True,
 )
-def reference(files, refined):
+def reference(files, refined, week=False):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         for name, chunk in files.items():
@@ -95,18 +95,20 @@ def reference(files, refined):
             ext: zlib.compress(base.with_suffix(ext).read_bytes(), 1)
             for ext in (".SMSPEC", ".UNSMRY")
         }
-        outputs[".UNRST"] = zlib.compress(subset(base.with_suffix(".UNRST")), 1)
+        outputs[".UNRST"] = zlib.compress(subset(base.with_suffix(".UNRST"), week), 1)
         outputs[".log"] = zlib.compress(log.encode(), 1)
         return stats, outputs
 
 
 @app.local_entrypoint()
-def main(workover: bool = False, refined: bool = False):
+def main(workover: bool = False, refined: bool = False, week: bool = False):
     out = Path(".data/norne-workover-flow") if workover else OUT
     if refined:
         out = out.with_name(out.name + "-refined")
+    if week:
+        out = out.with_name(out.name + "-week")
     files = payload(workover)
-    stats, outputs = reference.remote(files, refined)
+    stats, outputs = reference.remote(files, refined, week)
     stats["input_sha256"] = {
         k: hashlib.sha256(zlib.decompress(files[k])).hexdigest()
         for k in (DECK, SCHEDULE)

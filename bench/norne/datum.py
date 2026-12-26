@@ -49,10 +49,13 @@ def restart_reports(path):
 
 
 def flow_sample(r):
-    h = r["INTEHEAD"]
-    day = r["DOUBHEAD"][0]
-    if r["seqnum"] not in range(58, 62) or day != DAYS[r["seqnum"] - 58]:
+    if r["seqnum"] not in range(58, 62) or r["DOUBHEAD"][0] != DAYS[r["seqnum"] - 58]:
         raise ValueError("wrong report or elapsed day")
+    return stopped_sample(r)
+
+
+def stopped_sample(r, *, all_rates=False):
+    h = r["INTEHEAD"]
     if len(h) < 35 or h[2] != 1 or h[11] != 44431:
         raise ValueError("expected METRIC Norne grid")
     n, capacity = h[16:18]
@@ -91,9 +94,11 @@ def flow_sample(r):
                 "flow_gas_sm3_d": row("XCON", j)[2],
             }
         )
+        if all_rates:
+            entries[-1]["rates_sm3_d"] = list(row("XCON", j)[:3])
     return {
         "seqnum": r["seqnum"],
-        "day": day,
+        "day": r["DOUBHEAD"][0],
         "datum_m": row("SWEL", well)[9],
         "flow_bhp_bar": xw[6],
         "connections": sorted(entries, key=lambda c: c["depth_m"]),

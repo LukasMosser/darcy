@@ -717,6 +717,15 @@ fn new_stagnant_leg_does_not_inherit_the_replacement_cells_mixture() {
     stopped.perf[1].q = [1., 2., 3.];
     let p = c(stopped.bhp + 0.5 * stopped.perf[0].head);
     let gas_head = 10. * 9.80665e-5 * f.rho[2] * f.gas_pvt(p, c(0.))[0].0;
+    // Small signed imbalances from the well solve must not change the
+    // stagnant column. Includes both sides of the C-4H head jump.
+    for residual in [[3.28e-9, 4.68e-7, -4.80e-7], [-5.87e-8, -5.87e-6, -0.117]] {
+        let mut perturbed = stopped.clone();
+        perturbed.perf[0].q = [-0.5, -50., -1.5e6];
+        perturbed.perf[1].q = [0.5 + residual[0], 50. + residual[1], 1.5e6 + residual[2]];
+        perturbed.prepare(&props, f, 50., 20., 0.001);
+        assert!((perturbed.perf[0].head - gas_head).abs() < 1e-12);
+    }
     stopped.prepare(&props, f, 50., 20., 0.001);
     assert!((stopped.perf[0].head - gas_head).abs() < 1e-12);
     let mut next = well(Control::GasRate);
