@@ -1,6 +1,6 @@
 //! Run a prefix of the history schedule and optionally export all active cells.
 use darcy::{
-    corner::history::{simulate, Backend, HistoryOptions, Sample, Solution},
+    corner::history::{simulate, Backend, Completion, HistoryOptions, Sample, Solution},
     Options,
 };
 use std::{
@@ -11,9 +11,9 @@ use std::{
 
 const USAGE: &str = concat!(
     "darcy-history DECK.DATA [--intervals N | --all] [--gpu | --gpu-host-wells | --gpu-host-tracer | --gpu-assembly | --gpu-linear | --verify-assembly] ",
-    "[--restart FILE] [--checkpoint FILE [--checkpoint-at N] [--checkpoint-every N]] [--reports-only] ",
-    "[--max-dt DAYS] [--endpoints FILE | --legacy-steps | --newton-only | --field-tracer] [--tracer-max-dt DAYS] [--cells FILE] [--snapshots DIR] [--verbose] ",
-    "[--cnv FLOAT] [--balance FLOAT] [--linear-tolerance FLOAT]"
+    "[--restart FILE | --eclipse-restart FILE --restart-report N] [--unrst FILE] [--checkpoint FILE [--checkpoint-every N]] [--checkpoint-at N] [--reports-only] ",
+    "[--max-dt DAYS] [--endpoints FILE | --legacy-steps | --newton-only | --field-tracer | --event-steps] [--tracer-max-dt DAYS] [--cells FILE] [--snapshots DIR] [--verbose] ",
+    "[--flow-tracers] [--completion-history] [--cnv FLOAT] [--balance FLOAT] [--linear-tolerance FLOAT]"
 );
 
 fn cells_csv(path: &Path, cells: &[Sample]) -> std::io::Result<()> {
@@ -80,14 +80,15 @@ fn summary(result: &Solution) -> Result<(), String> {
         result.gpu_tracer_steps, result.max_tracer_difference
     );
     println!(
-        r#""setup_s":{},"simulation_s":{},"linear_s":{},"max_cnv":{},"max_balance":{},"inventory_error":{:?},"initial":{:?},"reports":["#,
+        r#""setup_s":{},"simulation_s":{},"linear_s":{},"max_cnv":{},"max_balance":{},"inventory_error":{:?},"initial":{:?},"reconstructed_initial":{},"reports":["#,
         result.setup.as_secs_f64(),
         result.simulation.as_secs_f64(),
         result.linear.as_secs_f64(),
         s.max_cnv,
         s.max_balance,
         s.inventory_error,
-        result.initial
+        result.initial,
+        result.reconstructed_initial
     );
     for (i, step) in result.steps.iter().enumerate() {
         if i > 0 {
@@ -105,6 +106,10 @@ fn summary(result: &Solution) -> Result<(), String> {
             step.report, step.injection[2], step.injected[2]
         );
         let sea = &step.sea;
+        print!(
+            r#","sea_crossflow_loss":{},"sea_opening_balance":{}"#,
+            sea.crossflow_loss, sea.opening_balance
+        );
         print!(r#","sea_max_change":{}"#, sea.max_change);
         print!(
             r#","FWIR":{},"FWIT":{},"FTIRSEA":{},"FTITSEA":{},"FTPRSEA":{},"FTPTSEA":{},"FTPCSEA":{},"sea_in_place":{},"sea_max":{},"sea_balance_error":{}"#,
@@ -120,6 +125,10 @@ fn summary(result: &Solution) -> Result<(), String> {
             sea.balance_error
         );
         for (name, t) in &sea.others {
+            print!(
+                r#","{name}_crossflow_loss":{},"{name}_opening_balance":{}"#,
+                t.crossflow_loss, t.opening_balance
+            );
             if !name
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
@@ -153,7 +162,12 @@ fn summary(result: &Solution) -> Result<(), String> {
                 r#","SHUT_{name}":true,"WWIR_{name}":0,"WGIR_{name}":0,"WTIRSEA_{name}":0,"WBHP_{name}":0,"WOPR_{name}":0,"WWPR_{name}":0,"WGPR_{name}":0"#
             );
         }
-        for (well, concentration) in step.wells.iter().zip(&sea.well_concentrations) {
+        for ((well, concentration), injected) in step
+            .wells
+            .iter()
+            .zip(&sea.well_concentrations)
+            .zip(&sea.well_injection_rates)
+        {
             let name = &well.name;
             let [o, w, g] = well.rates;
             if well.injector {
@@ -162,7 +176,7 @@ fn summary(result: &Solution) -> Result<(), String> {
                     well.bhp,
                     if well.water_injector { 0. } else { -g },
                     if well.water_injector { -w } else { 0. },
-                    (-w).max(0.) * well.sea_concentration
+                    injected
                 );
                 continue;
             }
@@ -173,10 +187,20 @@ fn summary(result: &Solution) -> Result<(), String> {
                 concentration * w.max(0.)
             );
         }
+        if let Some(items) = &step.completions {
+            print_completions(items);
+        }
         print!("}}");
     }
-    print!(r#"],"completions":["#);
-    for (i, c) in result.completions.iter().enumerate() {
+    print!("]");
+    print_completions(&result.completions);
+    println!("}}");
+    Ok(())
+}
+
+fn print_completions(items: &[Completion]) {
+    print!(r#","completions":["#);
+    for (i, c) in items.iter().enumerate() {
         if i > 0 {
             print!(",");
         }
@@ -185,8 +209,7 @@ fn summary(result: &Solution) -> Result<(), String> {
             c.well, c.ijk, c.pressure, c.rates
         );
     }
-    println!("]}}");
-    Ok(())
+    print!("]");
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -198,6 +221,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let mut run = HistoryOptions::default();
     let mut horizon = None;
+    let mut eclipse = None;
+    let mut report = None;
     let mut snapshots = None;
     let mut tracer_cap = None;
     let mut cells = None;
@@ -224,6 +249,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--all" if horizon.is_none() => horizon = Some(usize::MAX),
             "--reports-only" => run.reports_only = true,
             "--restart" => run.restart = Some(PathBuf::from(args.next().ok_or(USAGE)?)),
+            "--eclipse-restart" if eclipse.is_none() => {
+                eclipse = Some(PathBuf::from(args.next().ok_or(USAGE)?))
+            }
+            "--restart-report" if report.is_none() => {
+                report = Some(args.next().ok_or(USAGE)?.parse()?)
+            }
+            "--unrst" if run.unrst.is_none() => {
+                run.unrst = Some(PathBuf::from(args.next().ok_or(USAGE)?))
+            }
             "--checkpoint" => run.checkpoint = Some(PathBuf::from(args.next().ok_or(USAGE)?)),
             "--checkpoint-at" => run.checkpoint_at = Some(args.next().ok_or(USAGE)?.parse()?),
             "--checkpoint-every" => run.checkpoint_every = Some(args.next().ok_or(USAGE)?.parse()?),
@@ -231,15 +265,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 run.snapshots = true;
                 snapshots = Some(PathBuf::from(args.next().ok_or(USAGE)?));
             }
-            "--endpoints" => {
+            "--endpoints" if run.endpoints.is_empty() => {
                 run.endpoints = std::fs::read_to_string(args.next().ok_or(USAGE)?)?
                     .split_whitespace()
                     .map(str::parse)
-                    .collect::<Result<_, _>>()?
+                    .collect::<Result<_, _>>()?;
+                if run.endpoints.is_empty() {
+                    return Err("--endpoints requires a nonempty time grid".into());
+                }
             }
             "--legacy-steps" => run.legacy_steps = true,
             "--newton-only" => run.newton_only = true,
             "--field-tracer" => run.field_tracer = true,
+            "--completion-history" => run.completion_history = true,
+            "--flow-tracers" => run.flow_tracers = true,
+            "--event-steps" => run.event_steps = true,
             "--tracer-max-dt" => tracer_cap = Some(args.next().ok_or(USAGE)?.parse()?),
             "--verbose" => opt.verbose = true,
             "--cells" => cells = Some(args.next().ok_or(USAGE)?),
@@ -251,11 +291,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     run.intervals = horizon.unwrap_or(1);
+    run.eclipse_restart = match (eclipse, report) {
+        (Some(path), Some(n)) => Some((path, n)),
+        (None, None) => None,
+        _ => return Err("--eclipse-restart FILE requires --restart-report N".into()),
+    };
     if let Some(path) = &cells {
-        if [run.restart.as_ref(), run.checkpoint.as_ref()]
-            .into_iter()
-            .flatten()
-            .any(|p| p == Path::new(path))
+        if [
+            run.restart.as_ref(),
+            run.checkpoint.as_ref(),
+            run.unrst.as_ref(),
+            run.eclipse_restart.as_ref().map(|(p, _)| p),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|p| p == Path::new(path))
         {
             return Err("cell export and checkpoint paths must differ".into());
         }

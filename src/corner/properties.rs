@@ -87,11 +87,51 @@ impl Properties {
         initial: &[Initial],
         vappars: [f64; 2],
     ) -> Result<Self, String> {
-        if initial.len() != grid.cells.len() || vappars.iter().any(|v| !v.is_finite() || *v < 0.) {
-            return Err("invalid initial state count or VAPPARS".into());
+        if initial.len() != grid.cells.len() {
+            return Err("invalid initial state count".into());
+        }
+        Self::build(input, grid, vappars, |i, _| {
+            let s = &initial[i];
+            Ok([s.sw, s.sg, s.pcow_scale])
+        })
+    }
+
+    /// RESTART in place of EQUIL uses the saved scaled capillary endpoint
+    /// and the drainage curve of each cell's own SATNUM region.
+    pub(super) fn from_restart(
+        input: &Input,
+        grid: &Grid,
+        state: &[State],
+        pcow: &[f64],
+        vappars: [f64; 2],
+    ) -> Result<Self, String> {
+        if state.len() != grid.cells.len() || pcow.len() != state.len() {
+            return Err("inconsistent restart dimensions".into());
+        }
+        Self::build(input, grid, vappars, |i, endpoint| {
+            let scale = if endpoint == 0. && pcow[i] == 0. {
+                1.
+            } else {
+                pcow[i] / endpoint
+            };
+            if !scale.is_finite() || scale < 0. {
+                return Err(format!("invalid PPCW for cell {}", i + 1));
+            }
+            Ok([state[i].sw, state[i].sg(), scale])
+        })
+    }
+
+    fn build(
+        input: &Input,
+        grid: &Grid,
+        vappars: [f64; 2],
+        cell_data: impl Fn(usize, f64) -> Result<[f64; 3], String>,
+    ) -> Result<Self, String> {
+        if vappars.iter().any(|v| !v.is_finite() || *v < 0.) {
+            return Err("invalid VAPPARS".into());
         }
         let hysteresis = scaling::options(input)?;
-        let t = Tables::read(input)?;
+        let t = Tables::fluid_tables(input)?;
         let curves = t
             .swof
             .iter()
@@ -99,21 +139,23 @@ impl Properties {
             .map(|(ow, go)| Curves::new(ow, go))
             .collect::<Result<Vec<_>, _>>()?;
         let pvt = input.field("PVTNUM")?;
-        let mut laws = Vec::with_capacity(initial.len());
-        for (cell, s) in grid.cells.iter().zip(initial) {
+        let mut laws = Vec::with_capacity(grid.cells.len());
+        for (i, cell) in grid.cells.iter().enumerate() {
             let g = cell.global;
             let number = *pvt.get(g).ok_or("missing PVTNUM")?;
             if number.fract() != 0. || number < 1. || number > t.pvt.len() as f64 {
                 return Err(format!("invalid PVTNUM in block {}", g + 1));
             }
-            let mut scaling = Scaling::new(input, g, &curves, s.pcow_scale, hysteresis)?;
-            let max_oil = (1. - s.sw - s.sg).max(0.);
-            scaling.reverse(&curves, max_oil, s.sg);
+            let mut scaling = Scaling::new(input, g, &curves, 1., hysteresis)?;
+            let [sw, sg, scale] = cell_data(i, t.swof[scaling.drainage][0][3])?;
+            scaling.pcow_scale = scale;
+            let max_oil = (1. - sw - sg).max(0.);
+            scaling.reverse(&curves, max_oil, sg);
             laws.push(CellLaw {
                 pvt: number as usize - 1,
                 scaling,
                 max_oil,
-                max_gas: s.sg,
+                max_gas: sg,
             });
         }
         Ok(Self {

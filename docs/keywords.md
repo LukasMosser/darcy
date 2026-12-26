@@ -144,7 +144,8 @@ multigrid preconditioner. It includes the command to reproduce the timings.
 
 Section markers, `TITLE`, `ECHO`, `NOECHO`, `UNIFIN`, `UNIFOUT`, `INIT`,
 `WELLDIMS`, `GRIDFILE`, `MESSAGES`, `RPTSCHED` and `RPTRST` are accepted as
-metadata. Darcy writes CSV and does not produce Eclipse restart files.
+metadata. The FIELD drivers write CSV. The separate METRIC history
+driver supports [Eclipse UNRST exchange](restart.md#eclipse-restart-exchange).
 `EQLDIMS`, `TABDIMS`, `NUMRES`, `REGDIMS` and `GRIDOPTS` accept only the
 single-region or default options needed here. Solver tolerances follow
 Darcy's own settings.

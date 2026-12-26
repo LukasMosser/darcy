@@ -4,7 +4,9 @@ A fully implicit black-oil simulator in Rust. Darcy models oil, water and gas, i
 
 The general CPU solver runs 11 unmodified decks from [OPM/opm-tests](https://github.com/OPM/opm-tests/tree/9707edc3cc965f107bd00234b61dd8f4b180f586) covering SPE1, SPE3, SPE9 and SPE10 model 1. The CUDA solver also runs the full [SPE10 model 2 benchmark](results/spe10/README.md). The Cartesian solvers support a [documented subset of OPM Flow keywords](docs/keywords.md) in FIELD units. The METRIC corner-point solver runs [all 3,312 days of Norne ATW 2013](results/norne/full/README.md) with CPU or CUDA reservoir and well equations, Newton updates and seven passive water tracers.
 
-METRIC supports [group rate controls](docs/corner-point.md#norne-history) and [native checkpoints](docs/restart.md). The FIELD CPU path supports [Fetkovich and prescribed-flux aquifers](docs/aquifers.md). See the [benchmark scorecard](results/scorecard.md), [Egg waterflood](results/egg/README.md) and [SPE10-derived sectors](results/scale/README.md) for case-specific accuracy, memory and speed.
+METRIC supports [group rate controls](docs/corner-point.md#norne-history), [native checkpoints](docs/restart.md) and [Eclipse UNRST exchange](docs/restart.md#eclipse-restart-exchange). The FIELD CPU path supports [Fetkovich and prescribed-flux aquifers](docs/aquifers.md). See the [benchmark scorecard](results/scorecard.md), [Egg waterflood](results/egg/README.md) and [SPE10-derived sectors](results/scale/README.md) for case-specific accuracy, memory and speed.
+
+The [regression audit](docs/regressions.md) links recorded failures to tests. See the [Upper Ness rate correction](results/scale/startup/README.md), [Norne pressure and tracer study](results/norne/crossflow/README.md) and [bidirectional Flow restart checks](results/norne/restart/README.md).
 
 See [development, CI and releases](CONTRIBUTING.md) for local checks, supported packages and release verification.
 
@@ -53,7 +55,9 @@ cargo run --release --locked --features cuda --bin darcy-history -- .data/norne/
 target/release/darcy-history .data/norne/NORNE_ATW2013.DATA --intervals 40 --gpu --endpoints results/norne/winter/steps.txt --cells .data/day-502.csv
 ```
 
-In the [full-history comparison](results/norne/full/README.md), the adaptive H100 process took **161.35 s**. A three-day cap with Newton-only feedback took a median **27.62 s**. Over the same dates, Flow took 434.48 s on CPU and 507.45 s with GPU DILU. The fast run's cumulative oil, water and gas production differed from CPU Flow by +0.18%, −0.39% and +0.16%. Tracer production and shut-in pressure are more sensitive to timestep choice. See the [pressure study](results/norne/pressure/README.md) before comparing them.
+For the current [Norne comparison](results/norne/crossflow/README.md), add `--flow-tracers --event-steps --max-dt 3` to an independent run. This applies scheduled tracer concentrations to gross inflows and refines injector stops. The solver tracks unproduced tracer returns separately. The default retains conservative well mixing. Use `--completion-history` to inspect pressures at matching perforations.
+
+In the [earlier full-history comparison](results/norne/full/README.md), the adaptive H100 process took **161.35 s**. A three-day cap with Newton-only feedback took a median **27.62 s**. Over the same dates, Flow took 434.48 s on CPU and 507.45 s with GPU DILU. The fast run's cumulative oil, water and gas production differed from CPU Flow by +0.18%, −0.39% and +0.16%. Tracer production and shut-in pressure are more sensitive to timestep choice. See the [pressure study](results/norne/pressure/README.md) before comparing them.
 
 In the [day-502 benchmark](results/norne/winter/README.md), independent adaptive stepping took **11.70 s on H100**. Median simulation times were 72.43 s for CPU Flow, 71.36 s for GPU Flow and 91.02 s for JutulDarcy CUDA on their own timesteps. The Julia run exported no tracer results. Against a separate quarter-day Flow reference, cumulative SEA production differed by **−0.043%** and final pressure RMSE was **0.036 bar**. Use `--field-tracer --tracer-max-dt 0.5` for the previous controller.
 

@@ -11,7 +11,8 @@ use std::{
     path::Path,
 };
 
-const MAGIC: u64 = u64::from_le_bytes(*b"DRCMET02");
+const ORIGINAL: u64 = u64::from_le_bytes(*b"DRCMET02");
+const MAGIC: u64 = u64::from_le_bytes(*b"DRCMET03");
 
 // These fingerprints detect accidental mismatches within a build. They do
 // not authenticate untrusted input. Sort all maps before hashing.
@@ -30,7 +31,11 @@ pub(super) fn fingerprints(input: &Input, schedule: &[Interval], run: &HistoryOp
             x.to_bits().hash(&mut h);
         }
     }
-    let mut keywords: Vec<_> = input.keywords.iter().collect();
+    let mut keywords: Vec<_> = input
+        .keywords
+        .iter()
+        .filter(|(k, _)| *k != "RESTART")
+        .collect();
     keywords.sort_unstable_by_key(|&(key, _)| key);
     keywords.hash(&mut h);
     // Include controls, all completion factors and the schedule prefix.
@@ -61,6 +66,7 @@ pub(super) struct Progress {
     pub produced: V,
     pub injected: V,
     pub plume: Breakthrough,
+    pub exchange: Option<super::eclipse::Exchange>,
     ids: Vec<u64>,
     species: Vec<String>,
     replace: bool,
@@ -72,6 +78,7 @@ impl Progress {
         ids: Vec<u64>,
         schedule: &[Interval],
         run: &HistoryOptions,
+        exchange: Option<super::eclipse::Exchange>,
     ) -> Result<Self, String> {
         let stop = run.checkpoint_at.unwrap_or(schedule.len());
         if stop == 0 || stop > schedule.len() || run.checkpoint_every == Some(0) {
@@ -84,7 +91,9 @@ impl Progress {
                 return Err(format!("checkpoint {} already exists", path.display()));
             }
             model.sys.retain_amg_seed();
-        } else if run.checkpoint_every.is_some() || run.checkpoint_at.is_some() {
+        } else if run.checkpoint_every.is_some()
+            || (run.checkpoint_at.is_some() && run.unrst.is_none())
+        {
             return Err("checkpoint timing requires a checkpoint output path".into());
         }
         let mut progress = Self {
@@ -99,6 +108,7 @@ impl Progress {
             ids,
             species: vec![],
             replace,
+            exchange: None,
         };
         if run.restart.is_some() || run.checkpoint.is_some() {
             progress.species = schedule[0]
@@ -111,21 +121,35 @@ impl Progress {
             progress
                 .restore(path, model, schedule)
                 .map_err(|e| format!("invalid restart {}: {e}", path.display()))?;
-            #[cfg(feature = "cuda")]
-            if matches!(run.backend, super::Backend::Gpu | super::Backend::GpuVerify)
-                && model.tracer.injected > 0.
-            {
-                model
-                    .device
-                    .as_ref()
-                    .unwrap()
-                    .restore_tracer(&model.tracer.mass)?;
+        }
+        if let Some(mut exchange) = exchange {
+            exchange.restore(&mut progress, model, schedule)?;
+            if model.tracer.injected > 0. && progress.plume.dt.is_none() {
+                progress.plume.dt = Some(run.tracer_max_dt);
             }
+            progress.exchange = run.unrst.as_ref().map(|_| exchange);
+        }
+        #[cfg(feature = "cuda")]
+        if matches!(run.backend, super::Backend::Gpu | super::Backend::GpuVerify)
+            && model.tracer.injected > 0.
+        {
+            model
+                .device
+                .as_ref()
+                .unwrap()
+                .restore_tracer(&model.tracer.mass)?;
         }
         Ok(progress)
     }
 
     pub fn checkpoint(&mut self, model: &Model, run: &HistoryOptions) -> Result<(), String> {
+        if let (Some(exchange), Some(path)) = (&self.exchange, &run.unrst) {
+            if self.completed == self.stop {
+                exchange
+                    .write(path, self, model)
+                    .map_err(|e| format!("Eclipse output {}: {e}", path.display()))?;
+            }
+        }
         let Some(path) = &run.checkpoint else {
             return Ok(());
         };
@@ -221,7 +245,8 @@ impl Progress {
 
     fn restore(&mut self, path: &Path, m: &mut Model, schedule: &[Interval]) -> io::Result<()> {
         let mut r = Reader(BufReader::new(File::open(path)?), DefaultHasher::new());
-        if r.word()? != MAGIC {
+        let version = r.word()?;
+        if !matches!(version, MAGIC | ORIGINAL) {
             return Err(Error::other("expected a native Darcy METRIC checkpoint"));
         }
         let count = r.word()?;
@@ -300,13 +325,13 @@ impl Progress {
                 p.q = r.triple()?;
             }
         }
-        r.tracer(&mut m.tracer)?;
+        r.tracer(&mut m.tracer, version)?;
         for name in &self.species {
             match r.word()? {
                 0 => {}
                 1 => {
                     let mut t = Tracer::new(m.state.len());
-                    r.tracer(&mut t)?;
+                    r.tracer(&mut t, version)?;
                     m.tracer.others.insert(name.clone(), t);
                 }
                 _ => return Err(Error::other("invalid tracer flag")),
@@ -357,7 +382,7 @@ impl Writer {
         Ok(())
     }
     fn tracer(&mut self, t: &Tracer) -> io::Result<()> {
-        self.numbers([t.injected, t.produced])?;
+        self.numbers([t.injected, t.produced, t.opening_balance, t.crossflow_loss])?;
         self.numbers(t.mass.iter().copied())?;
         self.numbers(t.concentration.iter().copied())
     }
@@ -388,13 +413,25 @@ impl Reader {
     fn triple(&mut self) -> io::Result<[f64; 3]> {
         Ok([self.number()?, self.number()?, self.number()?])
     }
-    fn tracer(&mut self, t: &mut Tracer) -> io::Result<()> {
+    fn tracer(&mut self, t: &mut Tracer, version: u64) -> io::Result<()> {
         t.injected = self.nonnegative()?;
         t.produced = self.nonnegative()?;
+        t.opening_balance = if version == ORIGINAL {
+            0.
+        } else {
+            self.number()?
+        };
+        t.crossflow_loss = if version == ORIGINAL {
+            0.
+        } else {
+            self.nonnegative()?
+        };
         for x in t.mass.iter_mut().chain(&mut t.concentration) {
             *x = self.nonnegative()?;
         }
-        let error = t.mass.iter().sum::<f64>() + t.produced - t.injected;
+        let error = t.mass.iter().sum::<f64>() + t.produced + t.crossflow_loss
+            - t.injected
+            - t.opening_balance;
         if !error.is_finite() || error.abs() > 1e-9 * t.injected.max(1.) {
             return Err(Error::other("tracer imbalance"));
         }

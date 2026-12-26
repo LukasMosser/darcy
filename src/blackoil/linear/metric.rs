@@ -67,6 +67,7 @@ extern "C" {
         handle: Ptr,
         dt: f64,
         reuse: bool,
+        gross: bool,
         sources: *const f64,
         nw: i32,
         out: *mut f64,
@@ -261,7 +262,13 @@ impl Solver {
         }
     }
 
-    pub fn transport(&self, dt: f64, sources: &[f64], reuse: bool) -> Result<Vec<f64>, String> {
+    pub fn transport(
+        &self,
+        dt: f64,
+        sources: &[f64],
+        reuse: bool,
+        gross: bool,
+    ) -> Result<Vec<f64>, String> {
         let count = self
             .n
             .checked_add(sources.len())
@@ -274,6 +281,7 @@ impl Solver {
                 self.device.0,
                 dt,
                 reuse,
+                gross,
                 sources.as_ptr(),
                 idx(sources.len())?,
                 result.as_mut_ptr(),

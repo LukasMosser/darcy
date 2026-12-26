@@ -19,6 +19,7 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
+mod eclipse;
 mod restart;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -45,6 +46,10 @@ pub struct HistoryOptions {
     pub intervals: usize,
     /// Resume after a previous accepted report. The DATES index stays absolute.
     pub restart: Option<PathBuf>,
+    /// Resume from a positive report number in an unformatted unified Eclipse file.
+    pub eclipse_restart: Option<(PathBuf, usize)>,
+    /// Write the last accepted report in unformatted unified Eclipse format.
+    pub unrst: Option<PathBuf>,
     /// Write the final accepted state to this native METRIC checkpoint.
     pub checkpoint: Option<PathBuf>,
     /// Optionally stop early, retaining the matrix graph for the full schedule.
@@ -54,6 +59,8 @@ pub struct HistoryOptions {
     pub backend: Backend,
     /// Retain cell samples at each schedule date for accuracy studies.
     pub snapshots: bool,
+    /// Include completion pressures and rates at every retained step.
+    pub completion_history: bool,
     /// Keep only report rows. Solver work counters still cover every step.
     pub reports_only: bool,
     /// Optional ordered substep end times, including every schedule date.
@@ -66,6 +73,11 @@ pub struct HistoryOptions {
     pub field_tracer: bool,
     /// Upper bound in days while tracking a mobile SEA plume.
     pub tracer_max_dt: f64,
+    /// Apply scheduled tracer concentrations to gross connection inflows.
+    pub flow_tracers: bool,
+    /// Refine the first report interval after a flowing injector stops.
+    /// Uses the tracer timestep cap there and Newton feedback elsewhere.
+    pub event_steps: bool,
 }
 
 impl Default for HistoryOptions {
@@ -73,23 +85,29 @@ impl Default for HistoryOptions {
         Self {
             intervals: 1,
             restart: None,
+            eclipse_restart: None,
+            unrst: None,
             checkpoint: None,
             checkpoint_at: None,
             checkpoint_every: None,
             backend: Backend::Cpu,
             snapshots: false,
+            completion_history: false,
             reports_only: false,
             endpoints: vec![],
             legacy_steps: false,
             newton_only: false,
             field_tracer: false,
             tracer_max_dt: 0.25,
+            flow_tracers: false,
+            event_steps: false,
         }
     }
 }
 
 /// All phase vectors use oil, water, gas order in standard m³ or m³/day.
 pub struct Step {
+    pub completions: Option<Vec<Completion>>,
     pub sea: SeaReport,
     pub day: f64,
     pub report: bool,
@@ -149,6 +167,8 @@ pub struct Solution {
     pub steps: Vec<Step>,
     pub cells: Vec<Sample>,
     pub initial: [f64; 3],
+    /// The material-balance basis came from a restart ledger without EQUIL.
+    pub reconstructed_initial: bool,
     pub setup: Duration,
     pub simulation: Duration,
     pub linear: Duration,
@@ -622,9 +642,10 @@ impl Model {
         opt: &Options,
         run: &HistoryOptions,
         mut progress: restart::Progress,
-        mut emit: impl FnMut(&Self, f64),
+        mut emit: impl FnMut(&Self, f64, bool) -> Option<Vec<Completion>>,
     ) -> Result<Vec<Step>, String> {
         let mut day = progress.day;
+        self.tracer.flow_tracers = run.flow_tracers;
         let mut reports = Vec::new();
         let mut old = vec![V::default(); self.props.len()];
         let (_, mut average) = self.accepted_totals(&mut old);
@@ -643,8 +664,10 @@ impl Model {
         {
             // Transfer only accepted completion state. Use the freshly parsed
             // control and target even if a well keeps the same name.
+            let mut injector_stop = false;
             for w in &mut interval.wells {
                 if let Some(old) = self.wells.iter().find(|prev| prev.name == w.name) {
+                    injector_stop |= w.starts_injector_stop(old);
                     w.inherit(old);
                 }
             }
@@ -653,7 +676,10 @@ impl Model {
                 .wells
                 .iter()
                 .any(|w| w.target > 0. && w.sea_concentration() > 0.);
-            let max_dt = opt.max_dt.min(interval.max_dt);
+            let mut max_dt = opt.max_dt.min(interval.max_dt);
+            if run.event_steps && injector_stop {
+                max_dt = max_dt.min(run.tracer_max_dt);
+            }
             let mut planned = progress.proposal.unwrap_or(interval.initial_dt).min(max_dt);
             let mut dt = interval.initial_dt;
             while day < interval.days {
@@ -661,6 +687,7 @@ impl Model {
                 let tracking = run.endpoints.is_empty()
                     && !run.legacy_steps
                     && !run.newton_only
+                    && !run.event_steps
                     && (injecting || progress.plume.dt.is_some());
                 dt = if run.endpoints.is_empty() {
                     if run.legacy_steps {
@@ -735,6 +762,9 @@ impl Model {
                 }
                 progress.produced = progress.produced + rates * dt;
                 progress.injected = progress.injected + injection * dt;
+                if let Some(exchange) = &mut progress.exchange {
+                    exchange.accept(&self.wells, &sea, dt);
+                }
                 let (inventory, current_average) = self.accepted_totals(&mut old);
                 average = current_average;
                 let error = inventory + progress.produced - progress.injected - progress.initial;
@@ -757,11 +787,9 @@ impl Model {
                 if opt.verbose {
                     eprintln!("accepted day {day:.8} dt {dt:.8} report {report}");
                 }
-                if report {
-                    emit(self, day);
-                }
                 if report || !run.reports_only {
                     reports.push(Step {
+                        completions: emit(self, day, report),
                         sea,
                         day,
                         report,
@@ -845,8 +873,18 @@ pub fn simulate(
     }
     let path = path.as_ref();
     let r = Reservoir::read(path)?;
-    let init = r.initialize()?;
-    let schedule = wells::read_schedule(path, &r, run.intervals)?;
+    let init = if r.input.keywords.contains_key("EQUIL") {
+        Some(r.initialize()?)
+    } else {
+        None
+    };
+    let mut order = wells::DeclarationOrder::default();
+    let schedule = if run.unrst.is_some() {
+        order.stop = run.checkpoint_at.unwrap_or(run.intervals);
+        wells::read_with_order(path, &r, run.intervals, &mut order)?
+    } else {
+        wells::read_schedule(path, &r, run.intervals)?
+    };
     let first = schedule.first().ok_or("no dates requested")?;
     if schedule.iter().any(|entry| entry.vappars != first.vappars) {
         return Err("changing VAPPARS between intervals is unsupported".into());
@@ -858,6 +896,7 @@ pub fn simulate(
         run.legacy_steps,
         run.newton_only,
         run.field_tracer,
+        run.event_steps,
         !run.endpoints.is_empty(),
     ]
     .into_iter()
@@ -866,7 +905,7 @@ pub fn simulate(
         > 1
     {
         return Err(
-            "choose only one of legacy steps, Newton-only, field tracer or prescribed endpoints"
+            "choose only one of legacy steps, Newton-only, field tracer, event steps or prescribed endpoints"
                 .into(),
         );
     }
@@ -883,13 +922,35 @@ pub fn simulate(
                 .into(),
         );
     }
-    let laws = Properties::new(&r.input, &r.grid, &init, first.vappars)?;
-    let state: Vec<_> = init.iter().map(primary).collect();
-    drop(init);
-    let active = state.len();
     let ids = restart::fingerprints(&r.input, &schedule, run);
     let [nx, ny, _] = r.grid.dims;
     let globals: Vec<_> = r.grid.cells.iter().map(|c| c.global).collect();
+    let eclipse = eclipse::Exchange::new(
+        path,
+        &r.input,
+        &globals,
+        &schedule,
+        run,
+        order,
+        init.as_deref(),
+    )?;
+    let (laws, state) = if let Some(init) = init {
+        (
+            Properties::new(&r.input, &r.grid, &init, first.vappars)?,
+            init.iter().map(primary).collect(),
+        )
+    } else {
+        let (state, pcow) = eclipse
+            .as_ref()
+            .ok_or("need EQUIL or an Eclipse restart")?
+            .initial_state()?;
+        (
+            Properties::from_restart(&r.input, &r.grid, &state, pcow, first.vappars)?,
+            state,
+        )
+    };
+    let reconstructed_initial = eclipse.as_ref().is_some_and(|e| e.from_solution);
+    let active = state.len();
     let pv: Vec<_> = r.grid.cells.iter().map(|c| c.pv).collect();
     let (sys, faces) = system(r, &schedule, gpu)?;
     let threshold_faces = faces.iter().filter(|f| f.threshold > 0.).count();
@@ -930,30 +991,35 @@ pub fn simulate(
         #[cfg(feature = "cuda")]
         device,
     };
-    let progress = restart::Progress::new(&mut model, ids, &schedule, run)?;
+    let progress = restart::Progress::new(&mut model, ids, &schedule, run, eclipse)?;
     let initial = progress.initial.0;
     let setup = start.elapsed();
     let start = Instant::now();
     let mut snapshots = vec![];
-    let steps = model.advance(schedule, opt, run, progress, |m, day| {
-        if run.snapshots {
+    let collect = |model: &Model| {
+        let mut completions = Vec::new();
+        for w in &model.wells {
+            for (i, pressure, rates) in w.perforations() {
+                let g = globals[i];
+                completions.push(Completion {
+                    well: w.name.clone(),
+                    ijk: [g % nx + 1, g / nx % ny + 1, g / (nx * ny) + 1],
+                    pressure,
+                    rates,
+                });
+            }
+        }
+        completions
+    };
+    let steps = model.advance(schedule, opt, run, progress, |m, day, report| {
+        if report && run.snapshots {
             snapshots.push((day, m.samples(&globals)))
         }
+        run.completion_history.then(|| collect(m))
     })?;
     let simulation = start.elapsed();
     let cells = model.samples(&globals);
-    let mut completions = Vec::new();
-    for w in &model.wells {
-        for (i, pressure, rates) in w.perforations() {
-            let g = globals[i];
-            completions.push(Completion {
-                well: w.name.clone(),
-                ijk: [g % nx + 1, g / nx % ny + 1, g / (nx * ny) + 1],
-                pressure,
-                rates,
-            });
-        }
-    }
+    let completions = collect(&model);
     #[cfg(feature = "cuda")]
     let (
         gpu_assemblies,
@@ -1017,6 +1083,7 @@ pub fn simulate(
         steps,
         cells,
         initial,
+        reconstructed_initial,
         setup,
         simulation,
         linear: model.linear,

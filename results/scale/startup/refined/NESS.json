@@ -1,0 +1,38 @@
+{
+  "command": [
+    "target/release/darcy",
+    "NESS.DATA",
+    "--max-dt",
+    "1",
+    "--cnv",
+    "0.0001",
+    "--balance",
+    "1e-7",
+    "--linear-tol",
+    "0.01"
+  ],
+  "binary_sha256": "c99f45ed88a3fb892214a9dad4f49c0ccdeab7c6d83c73d41b363acd37e39808",
+  "deck_sha256": "ac5528e840db0bd45a03e2e234c23e2d52fc550aae9a24b529e46c636b91d767",
+  "csv_sha256": "c9cabc9d01315da61fd3778c949128e4b4e16a7d82f67102aa1ae37894967628",
+  "with_output": {
+    "wall_s": 11.429738333914429,
+    "peak_rss_kib": 167952,
+    "darcy": {
+      "active_cells": 64713,
+      "report_steps": 24,
+      "accepted_steps": 24,
+      "rejected_steps": 0,
+      "newton_iterations": 74,
+      "linear_iterations": 349,
+      "max_cnv": 9.23672657341642e-05,
+      "max_balance": 4.280168812640724e-08,
+      "inventory_error": [
+        -2.1435074754614066e-08,
+        -1.5695887274380775e-13,
+        -1.7518774338850346e-08
+      ],
+      "solver_s": 11.363169041999999,
+      "wall_s": 11.417800167
+    }
+  }
+}

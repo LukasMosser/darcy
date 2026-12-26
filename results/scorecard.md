@@ -16,7 +16,7 @@ Darcy led OPM Flow on process time and host memory in the paired Linux SPE runs.
 
 The three-day cap uses the median of three fresh processes. Each other row uses one run. The Julia measurement excludes compilation warm-up and uses 14 fewer cells. Output volume, controller settings, CPU hosts and physics vary. Flow GPU agrees more closely with CPU Flow on all three production totals. The [shut-in analysis](norne/pressure/README.md) separates changes of control from timestep effects.
 
-Additional checks cover the [Egg waterflood](egg/README.md), [two SPE10-derived sectors](scale/README.md) and [water aquifers](aquifers/README.md). Both sector GPU runs used more host memory than single-threaded Flow. Upper Ness missed the independent instantaneous oil-rate accuracy screen.
+Additional checks cover the [Egg waterflood](egg/README.md), [two SPE10-derived sectors](scale/README.md) and [water aquifers](aquifers/README.md). Both sector GPU runs used more host memory than single-threaded Flow. Upper Ness initially missed the independent oil-rate screen. The [startup correction](scale/startup/README.md) passed it on CPU and H100.
 
 ## Paired CPU runs
 

@@ -127,10 +127,28 @@ impl Solver {
         }
         self.stats.cycles += summary.cycles as usize;
         system.iterations = summary.linear as usize;
-        match summary.bad {
-            0 => Ok(true),
-            3 => Ok(false),
-            code => Err(format!("CUDA CPR-AMG setup failed (code {code})")),
-        }
+        solve_status(summary.bad)
+    }
+}
+
+fn solve_status(code: i32) -> Result<bool, String> {
+    match code {
+        0 => Ok(true),
+        // Krylov nonconvergence or a bad pressure pivot on this Newton
+        // iterate. Discard the correction and retry from the accepted state
+        // at a shorter timestep, just as for a failed CPU factorization.
+        3 | 4 => Ok(false),
+        code => Err(format!("CUDA CPR-AMG setup failed (code {code})")),
+    }
+}
+
+#[test]
+fn numerical_trials_can_retry_but_bad_graphs_are_fatal() {
+    assert_eq!(solve_status(0), Ok(true));
+    for code in [3, 4] {
+        assert_eq!(solve_status(code), Ok(false));
+    }
+    for code in [1, 2, 99] {
+        assert!(solve_status(code).is_err());
     }
 }

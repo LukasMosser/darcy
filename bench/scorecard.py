@@ -550,7 +550,7 @@ def full_history():
                 "Additional checks cover the [Egg waterflood](egg/README.md), "
                 "[two SPE10-derived sectors](scale/README.md) and [water aquifers](aquifers/README.md). "
                 "Both sector GPU runs used more host memory than single-threaded Flow. "
-                "Upper Ness missed the independent instantaneous oil-rate accuracy screen."
+                "Upper Ness initially missed the independent oil-rate screen. The [startup correction](scale/startup/README.md) passed it on CPU and H100."
             ),
         ]
     )

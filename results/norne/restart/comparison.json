@@ -1,0 +1,70 @@
+{
+  "8_darcy_flow": {
+    "max_bhp_bar": 0.000762939453125,
+    "max_field_bar": 0.0001220703125,
+    "final_delta": {
+      "FOPT": 0.0,
+      "FWPT": -9.1552734375e-05,
+      "FGPT": 1.0,
+      "FGIT": 0.0,
+      "FWIT": 0.0,
+      "FTIRSEA": 0.0,
+      "FTPRSEA": 0.0
+    },
+    "tracer_increments_delta": {
+      "FTITSEA": 0.0,
+      "FTPTSEA": 0.0
+    }
+  },
+  "8_flow_darcy": {
+    "max_bhp_bar": 0.00029287580667869406,
+    "max_field_bar": 0.00016885220713902527,
+    "final_delta": {
+      "FOPT": -0.005931561783654615,
+      "FWPT": -3.1939201278419205e-05,
+      "FGPT": -0.4013097621500492,
+      "FGIT": 0.04099993873387575,
+      "FWIT": 0.0,
+      "FTIRSEA": 0.0,
+      "FTPRSEA": 0.0
+    },
+    "tracer_increments_delta": {
+      "FTITSEA": 0.0,
+      "FTPTSEA": 0.0
+    }
+  },
+  "502_darcy_flow": {
+    "max_bhp_bar": 0.380279541015625,
+    "max_field_bar": 0.0006103515625,
+    "final_delta": {
+      "FOPT": 1454.0,
+      "FWPT": -39.8671875,
+      "FGPT": -204032.0,
+      "FGIT": 0.0,
+      "FWIT": 0.0,
+      "FTIRSEA": 0.0625,
+      "FTPRSEA": -0.0011770352721214294
+    },
+    "tracer_increments_delta": {
+      "FTITSEA": 0.06640625,
+      "FTPTSEA": -0.003517836332321167
+    }
+  },
+  "502_flow_darcy": {
+    "max_bhp_bar": 5.366173565708323,
+    "max_field_bar": 4.0327060531808456e-05,
+    "final_delta": {
+      "FOPT": 0.02276778221130371,
+      "FWPT": 0.0009703013201942667,
+      "FGPT": -36.865705728530884,
+      "FGIT": -51.62299990653992,
+      "FWIT": 0.03300000005401671,
+      "FTIRSEA": -0.08007812500363798,
+      "FTPRSEA": 5.264909236496473e-07
+    },
+    "tracer_increments_delta": {
+      "FTITSEA": -0.07812499988358468,
+      "FTPTSEA": 9.213086098469603e-07
+    }
+  }
+}

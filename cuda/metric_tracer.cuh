@@ -45,12 +45,12 @@ __global__ void tracer_cells(System a, const double *threshold, MetricTracer t) 
     t.diag[i] = diagonal;
 }
 
-__global__ void tracer_wells(MetricTracer t) {
+__global__ void tracer_wells(MetricTracer t, bool gross) {
     CELL;
     if (i >= t.nodes - t.n)
         return;
     const MetricWell &w = t.wells[i];
-    double diagonal = fmax(0., w.q.y) * t.dt;
+    double diagonal = gross ? 0. : fmax(0., w.q.y) * t.dt;
     for (int p = w.begin; p < w.end; ++p) {
         int cell = t.perfs[p].cell;
         double q = t.perfs[p].q.y * t.dt;
@@ -86,7 +86,7 @@ __global__ void tracer_start(MetricTracer t, bool reuse) {
 // Jacobi in residual form. Each correction sends a nonnegative quantity
 // downstream. Its sum is the tracer amount still absent from the solution.
 template <bool measure>
-__global__ void tracer_sweep(MetricTracer t, const double *previous, double *next) {
+__global__ void tracer_sweep(MetricTracer t, const double *previous, double *next, bool gross) {
     CELL;
     double residual = 0.;
     if (i < t.nodes) {
@@ -95,7 +95,7 @@ __global__ void tracer_sweep(MetricTracer t, const double *previous, double *nex
                 residual += t.inflow[e] * previous[t.col[e]];
             for (int p = t.head[i]; p >= 0; p = t.next[p])
                 residual += (-t.perfs[p].q.y * t.dt) * previous[t.owner[p]];
-        } else {
+        } else if (!gross) {
             const MetricWell &w = t.wells[i - t.n];
             for (int p = w.begin; p < w.end; ++p) {
                 const MetricPerf &perf = t.perfs[p];
@@ -152,9 +152,9 @@ extern "C" int bo_metric_restore_tracer(Solver *s, const double *mass, int n) {
     });
 }
 
-// sources contains standard water volume times concentration injected from
-// the surface this step, one entry per well. out is cells followed by wells.
-extern "C" int bo_metric_tracer(Solver *s, double dt, bool reuse, const double *sources, int nw,
+// Gross mode fixes inflow concentration at WTRACER. Fluid returning to
+// the well still contributes a cell sink but cannot change that source.
+extern "C" int bo_metric_tracer(Solver *s, double dt, bool reuse, bool gross, const double *sources, int nw,
                                 double *out, int n) {
     return guard([&] {
         if (n != s->a.n || nw != s->metric_nw || !s->metric_damping || !isfinite(dt) || dt <= 0.)
@@ -168,17 +168,17 @@ extern "C" int bo_metric_tracer(Solver *s, double dt, bool reuse, const double *
         if (!reuse) {
             tracer_cells<<<blocks(n), width>>>(s->a, s->threshold, t);
             if (nw)
-                tracer_wells<<<blocks(nw), width>>>(t);
+                tracer_wells<<<blocks(nw), width>>>(t, gross);
         }
         int grid = blocks(t.nodes);
         tracer_start<<<grid, width>>>(t, reuse);
         for (int iter = 0; iter < 2048; iter += 16) {
             for (int k = 0; k < 16; k += 2) {
-                tracer_sweep<false><<<grid, width>>>(t, t.even, t.odd);
+                tracer_sweep<false><<<grid, width>>>(t, t.even, t.odd, gross);
                 if (k == 14)
-                    tracer_sweep<true><<<grid, width>>>(t, t.odd, t.even);
+                    tracer_sweep<true><<<grid, width>>>(t, t.odd, t.even, gross);
                 else
-                    tracer_sweep<false><<<grid, width>>>(t, t.odd, t.even);
+                    tracer_sweep<false><<<grid, width>>>(t, t.odd, t.even, gross);
             }
             double sum[2];
             check(cudaMemcpy(sum, t.sum, sizeof(sum), cudaMemcpyDeviceToHost));

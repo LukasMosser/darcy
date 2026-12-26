@@ -7,6 +7,45 @@ use std::path::Path;
 mod groups;
 pub(super) use groups::Groups;
 
+/// Eclipse restart windows are indexed by first declaration, including
+/// closed wells and intermediate groups. The numerical snapshot omits both.
+#[derive(Default)]
+pub(in crate::corner) struct DeclarationOrder {
+    pub wells: Vec<(String, String)>,
+    pub groups: Vec<(String, String)>,
+    pub stop: usize,
+}
+
+impl DeclarationOrder {
+    fn group(&mut self, name: &str) {
+        if name != "FIELD" && !self.groups.iter().any(|(n, _)| n == name) {
+            self.groups.push((name.into(), "FIELD".into()));
+        }
+    }
+
+    fn record(&mut self, key: &str, r: &[&str]) {
+        match key {
+            "WELSPECS" => {
+                let group = field(r, 1, "FIELD");
+                self.group(group);
+                self.wells.push((r[0].into(), group.into()));
+            }
+            "GRUPTREE" => {
+                let parent = field(r, 1, "FIELD");
+                self.group(r[0]);
+                self.group(parent);
+                self.groups
+                    .iter_mut()
+                    .find(|(name, _)| name == r[0])
+                    .unwrap()
+                    .1 = parent.into();
+            }
+            "GCONINJE" | "GCONPROD" => self.group(r[0]),
+            _ => (),
+        }
+    }
+}
+
 /// WTEST policy for wells automatically closed on physical or economic
 /// grounds. Explicit SHUT and STOP instructions never trigger a well test.
 #[derive(Debug, Clone, PartialEq)]
@@ -282,6 +321,7 @@ impl Interval {
         depth: usize,
         schedule: &mut Vec<Interval>,
         count: usize,
+        order: &mut DeclarationOrder,
     ) -> Result<(), String> {
         if depth > 32 {
             return Err("SCHEDULE INCLUDE nesting exceeds 32".into());
@@ -313,6 +353,7 @@ impl Interval {
                         depth + 1,
                         schedule,
                         count,
+                        order,
                     )?;
                 }
                 // THP controls are rejected. Keep injection table IDs to
@@ -345,6 +386,9 @@ impl Interval {
                     }
                     if key != "WRFTPLT" {
                         self.record(key, &r, grid)?;
+                        if schedule.len() < order.stop {
+                            order.record(key, &r);
+                        }
                     }
                 },
                 "RPTRST" => {
@@ -460,6 +504,15 @@ pub fn read_schedule(
     reservoir: &Reservoir,
     count: usize,
 ) -> Result<Vec<Interval>, String> {
+    read_with_order(path, reservoir, count, &mut DeclarationOrder::default())
+}
+
+pub(in crate::corner) fn read_with_order(
+    path: impl AsRef<Path>,
+    reservoir: &Reservoir,
+    count: usize,
+    order: &mut DeclarationOrder,
+) -> Result<Vec<Interval>, String> {
     if count == 0 {
         return Err("expected at least one report date".into());
     }
@@ -477,7 +530,14 @@ pub fn read_schedule(
         ..Default::default()
     };
     let mut schedule = Vec::new();
-    interval.parse(path.as_ref(), &reservoir.grid, 0, &mut schedule, count)?;
+    interval.parse(
+        path.as_ref(),
+        &reservoir.grid,
+        0,
+        &mut schedule,
+        count,
+        order,
+    )?;
     if schedule.is_empty() || (count != usize::MAX && schedule.len() != count) {
         return Err(format!(
             "requested {count} report dates, found {}",

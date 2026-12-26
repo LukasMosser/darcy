@@ -719,3 +719,117 @@ fn new_stagnant_leg_does_not_inherit_the_replacement_cells_mixture() {
     assert!((holdup - gas_head).abs() > 1e-3);
     assert!((next.perf[0].head - holdup).abs() < 1e-12);
 }
+
+#[test]
+fn only_a_connected_injector_transition_starts_the_short_step_window() {
+    let mut previous = well(Control::WaterRate);
+    previous.target = 2.;
+    previous.q[1] = -2.;
+    let mut next = well(Control::WaterRate);
+    assert!(next.starts_injector_stop(&previous));
+    assert!(!next.starts_injector_stop(&next));
+    next.target = 1.;
+    assert!(!next.starts_injector_stop(&previous));
+    next.target = 0.;
+    next.group_rate = true;
+    assert!(!next.starts_injector_stop(&previous));
+    previous.q = [0.; 3];
+    assert!(!well(Control::GasRate).starts_injector_stop(&previous));
+    previous.control = Control::GasRate;
+    previous.q[2] = -10.;
+    assert!(well(Control::GasRate).starts_injector_stop(&previous));
+    assert!(!well(Control::Stopped).starts_injector_stop(&previous));
+}
+
+#[test]
+fn stopped_well_flow_tracer_boundary_has_separate_source_and_return() {
+    use crate::corner::tracer::Tracer;
+    let mut w = well(Control::WaterRate);
+    w.sea = 1.;
+    w.tracers.insert("DYE".into(), 2.);
+    w.perf[0].q[1] = 1.;
+    w.perf[1].q[1] = -1.;
+    let mut props = vec![Props::default(); 2];
+    for p in &mut props {
+        p.mass[1] = c(1.);
+    }
+    // Net well rate is zero. Before the transfer, two water units in
+    // cell 0 carry one unit of tracer and cell 1 has no tracer.
+    for gross in [false, true] {
+        let mut t = Tracer::new(2);
+        t.flow_tracers = gross;
+        t.mass[0] = 1.;
+        t.injected = 1.;
+        let r = t.advance(1., &[1., 2.], &props, &[], &[w.clone()]).unwrap();
+        assert_eq!(r.produced, 0.);
+        assert_eq!(r.balance_error, 0.);
+        if gross {
+            assert_eq!(r.well_injection_rates, [1.]);
+            assert_eq!(t.concentration, [0.5, 0.5]);
+            assert_eq!(r.crossflow_loss, 0.5);
+            assert_eq!(r.injected, 2.);
+            assert_eq!(r.inventory, 1.5);
+            assert_eq!(r.others["DYE"].inventory, 2.);
+            assert_eq!(r.others["DYE"].balance_error, 0.);
+        } else {
+            assert!(r.others.is_empty());
+            assert_eq!(t.concentration, [0.5, 0.25]);
+            assert_eq!(r.crossflow_loss, 0.);
+            assert_eq!(r.inventory, 1.);
+        }
+    }
+}
+
+#[test]
+fn producer_tracer_return_scales_to_the_net_water_stream() {
+    let mut w = well(Control::Voidage);
+    w.perf[0].q[1] = 5.;
+    w.perf[1].q[1] = -3.;
+    w.q[1] = 2.;
+    assert_eq!(w.tracer_return(&[0.25, 1.]), (0.25, 0.75));
+    w.q[1] = 0.005;
+    w.perf[1].q[1] = -4.995;
+    assert_eq!(w.tracer_return(&[0.25, 1.]), (0., 1.25));
+    w.perf[0].q[1] = 0.005;
+    w.perf[1].q[1] = 0.;
+    assert_eq!(w.tracer_return(&[0.25, 1.]), (0.25, 0.));
+}
+
+#[test]
+fn stopped_water_injector_retains_liquid_above_circulating_gas() {
+    let r = column();
+    let tables = Tables::read(&r.input).unwrap();
+    let f = &tables.pvt[0];
+    let state = State {
+        p: 50.,
+        sw: 0.2,
+        x: 0.6,
+        phase: Hydrocarbon::Both,
+    };
+    let props = vec![f.eval(state, f64::INFINITY); 2];
+    let mut w = well(Control::WaterRate);
+    w.datum = Some(85.);
+    w.bhp = 50.;
+    w.perf[0].head = 2.;
+    w.perf[1].head = 3.;
+    w.perf[0].q = [0., -0.2, -100.];
+    w.perf[1].q = [0., 0.2, 100.];
+    let mut other = w.clone();
+    other.datum = Some(95.);
+    w.prepare(&props, f, 50., 10., 0.);
+    other.prepare(&props, f, 50., 10., 0.);
+    let head = 10. * 9.80665e-5 * f.rho[1] * f.water_pvt(c(51.))[0].0;
+    for (a, b) in w.perf.iter().zip(&other.perf) {
+        assert!((a.head - b.head - head).abs() < 1e-12);
+    }
+    // The common head affects the reported datum pressure alone.
+    let mut q = [[c(0.); 3]; 2];
+    w.solve(&props, f, &mut q).unwrap();
+    other.solve(&props, f, &mut q).unwrap();
+    assert!((other.bhp - w.bhp - head).abs() < 1e-9);
+    for (a, b) in w.perf.iter().zip(&other.perf) {
+        for k in 0..3 {
+            assert!((a.q[k] - b.q[k]).abs() < 1e-8);
+        }
+    }
+}

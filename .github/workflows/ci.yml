@@ -76,8 +76,12 @@ jobs:
           python3 bench/norne/full_compare.py
           python3 bench/norne/pressure.py
           python3 bench/norne/shutdown.py
+          python3 bench/norne/crossflow.py
+          python3 bench/norne/datum.py
+          python3 bench/norne/eclipse.py
           python3 bench/scorecard.py
           python3 bench/scale/check.py --check > /dev/null
+          python3 bench/scale/startup.py
 
   cuda:
     name: CUDA 12.8.1 compile and link

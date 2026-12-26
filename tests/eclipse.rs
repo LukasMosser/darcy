@@ -1,0 +1,352 @@
+//! Normal CI exercises Eclipse binary interchange without a Flow installation.
+use darcy::{
+    corner::history::{simulate, HistoryOptions, Solution},
+    Options,
+};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+struct Case(PathBuf);
+impl Case {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "darcy-ecl-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&dir).unwrap();
+        let deck = include_str!("corner.DATA")
+            .replace(
+                "METRIC",
+                "METRIC\nSTART\n 27 FEB 2000 /\nWELLDIMS\n 2 4 6 4 /\nTRACERS\n 1* 4 /",
+            )
+            .replace(
+                "PROPS",
+                "PROPS\nSCALECRS\n YES /\nTRACER\n DYE WAT /\n SEA WAT /\n/",
+            )
+            .replace("50 0 /", "50 0.001 /")
+            .replace(
+                "SCHEDULE\nEND",
+                "SCHEDULE
+WELSPECS
+ P PROD 1 1 1* OIL /
+ I INJ 2 1 1* WATER /
+/
+GRUPTREE
+ PROD FIELD /
+ INJ FIELD /
+/
+COMPDAT
+ P 1 1 1 2 OPEN 1* 1.5 /
+ I 2 1 2 3 OPEN 1* 1.5 /
+/
+WCONHIST
+ P OPEN RESV 0.1 0.01 1 /
+/
+WCONINJE
+ I WATER OPEN RATE 0.1 1* 80 /
+/
+WTRACER
+ I SEA 0.25 /
+ I DYE 0.125 /
+/
+DATES
+ 28 FEB 2000 /
+ 29 FEB 2000 /
+/
+WCONINJE
+ I WATER OPEN RATE 0 1* 80 /
+/
+DATES
+ 1 MAR 2000 /
+/
+WCONINJE
+ I WATER OPEN RATE 0.1 1* 80 /
+/
+DATES
+ 2 MAR 2000 /
+/
+END",
+            );
+        fs::write(dir.join("CASE.DATA"), deck).unwrap();
+        Self(dir)
+    }
+    fn deck(&self) -> PathBuf {
+        self.0.join("CASE.DATA")
+    }
+    fn export(&self, name: &str, n: usize) -> PathBuf {
+        let out = self.0.join(name);
+        run(
+            &self.deck(),
+            HistoryOptions {
+                checkpoint_at: Some(n),
+                unrst: Some(out.clone()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        out
+    }
+}
+impl Drop for Case {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn run(deck: &Path, mut options: HistoryOptions) -> Result<Solution, String> {
+    options.intervals = usize::MAX;
+    options.reports_only = true;
+    simulate(deck, &Options::default(), &options)
+}
+
+fn restart(path: &Path, n: usize) -> HistoryOptions {
+    HistoryOptions {
+        eclipse_restart: Some((path.to_owned(), n)),
+        ..Default::default()
+    }
+}
+
+fn offset(data: &[u8], name: &[u8; 8]) -> usize {
+    data.windows(8).position(|w| w == name).unwrap() + 24
+}
+
+#[test]
+fn reads_the_selected_seqnum_restores_tracers_and_reopens() {
+    let case = Case::new();
+    let baseline = run(&case.deck(), HistoryOptions::default()).unwrap();
+    let f = case.export("ONE.UNRST", 1);
+    let s = case.export("TWO.UNRST", 2);
+    let mut bytes = fs::read(&f).unwrap();
+    let second = fs::read(&s).unwrap();
+    let h = offset(&second, b"INTEHEAD");
+    assert_eq!(
+        second[h + 64 * 4..h + 67 * 4],
+        [29_i32, 2, 2000].map(i32::to_be_bytes).concat()
+    );
+    assert_eq!(&bytes[..8], b"\0\0\0\x10SEQN");
+    bytes.extend_from_slice(&second);
+    let both = case.0.join("BOTH.UNRST");
+    fs::write(&both, bytes).unwrap();
+    for report in [1, 2] {
+        let rest = run(&case.deck(), restart(&both, report)).unwrap();
+        assert_eq!(rest.steps.len(), 4 - report);
+        for (a, b) in rest.steps.iter().zip(&baseline.steps[report..]) {
+            assert_eq!(a.day, b.day);
+            assert!(
+                (a.pressure - b.pressure).abs() < 1e-4,
+                "day {} {} vs {}",
+                a.day,
+                a.pressure,
+                b.pressure
+            );
+            assert!((a.produced[0] - b.produced[0]).abs() < 1e-5);
+            assert!((a.sea.injected - b.sea.injected).abs() < 1e-8);
+            assert!((a.sea.others["DYE"].injected - b.sea.others["DYE"].injected).abs() < 1e-8);
+            assert!(a.sea.balance_error < 1e-12 && a.sea.others["DYE"].balance_error < 1e-12);
+        }
+    }
+    let text = fs::read_to_string(case.deck()).unwrap();
+    fs::write(
+        case.deck(),
+        text.replace("SOLUTION", "SOLUTION\nRESTART\n 'BOTH' 2 /"),
+    )
+    .unwrap();
+    assert_eq!(
+        run(&case.deck(), HistoryOptions::default()).unwrap().steps[0].day,
+        3.
+    );
+    assert!(run(&case.deck(), restart(&both, 1)).is_err());
+}
+
+#[test]
+fn restart_can_replace_equil_and_rsvd_but_needs_capillary_endpoints() {
+    let case = Case::new();
+    let path = case.export("INITIAL.UNRST", 2);
+    let expected = run(&case.deck(), restart(&path, 2)).unwrap();
+    assert!(!expected.reconstructed_initial);
+    let deck = fs::read_to_string(case.deck()).unwrap();
+    let start = deck.find("EQUIL\n").unwrap();
+    let end = deck.find("SUMMARY\n").unwrap();
+    let mut replacement = deck;
+    replacement.replace_range(start..end, "RESTART\n 'INITIAL' 2 /\n");
+    fs::write(case.deck(), replacement).unwrap();
+    let actual = run(&case.deck(), HistoryOptions::default()).unwrap();
+    assert!(actual.reconstructed_initial);
+    assert_eq!(expected.steps.len(), actual.steps.len());
+    for (a, b) in actual.steps.iter().zip(&expected.steps) {
+        assert_eq!(a.day, b.day);
+        assert!((a.pressure - b.pressure).abs() < 1e-9);
+        assert!((a.sea.produced - b.sea.produced).abs() < 1e-10);
+        assert_eq!(a.produced, b.produced);
+    }
+    assert!(actual.stats.inventory_error.iter().all(|e| *e < 1e-7));
+    let mut bytes = fs::read(&path).unwrap();
+    let i = offset(&bytes, b"PPCW    ") - 24;
+    bytes[i..i + 4].copy_from_slice(b"NONE");
+    fs::write(path, bytes).unwrap();
+    let err = run(&case.deck(), HistoryOptions::default()).err().unwrap();
+    assert!(err.contains("PPCW"), "{err}");
+}
+
+#[test]
+fn standard_vectors_continue_without_darcy_metadata_and_handoff_to_native() {
+    let case = Case::new();
+    let file = case.export("SOURCE.UNRST", 2);
+    let mut bytes = fs::read(&file).unwrap();
+    // Drop all three Darcy-specific records. This input now has only
+    // ordinary Eclipse fields and no timestep proposal or phase flags.
+    let start = offset(&bytes, b"DRCYACT ") - 28;
+    let end = offset(&bytes, b"STARTSOL") - 28;
+    bytes.drain(start..end);
+    let path = case.0.join("STANDARD.UNRST");
+    fs::write(&path, bytes).unwrap();
+    let baseline = run(&case.deck(), restart(&path, 2)).unwrap();
+    let dcr = case.0.join("THREE.dcr");
+    let third = run(
+        &case.deck(),
+        HistoryOptions {
+            checkpoint_at: Some(3),
+            checkpoint: Some(dcr.clone()),
+            ..restart(&path, 2)
+        },
+    )
+    .unwrap();
+    assert_eq!(third.steps[0].day, 3.);
+    let result = run(
+        &case.deck(),
+        HistoryOptions {
+            restart: Some(dcr),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let after = result.steps.last().unwrap();
+    assert_eq!(after.day, 4.);
+    assert_eq!(after.pressure, baseline.steps[1].pressure);
+    assert_eq!(after.sea.injected, baseline.steps[1].sea.injected);
+    assert!(after.sea.injected > third.steps[0].sea.injected);
+    assert!(after.sea.balance_error < 1e-12);
+    assert_eq!(after.sea.others["DYE"].injected, after.sea.injected * 0.5);
+}
+
+#[test]
+fn rejects_nonfinite_wrong_date_grid_units_and_missing_or_corrupt_records() {
+    let case = Case::new();
+    let file = case.export("ORIGINAL.UNRST", 1);
+    let data = fs::read(&file).unwrap();
+    let bad = case.0.join("CORRUPT.UNRST");
+    let rejects = |bytes: &[u8]| {
+        fs::write(&bad, bytes).unwrap();
+        assert!(run(&case.deck(), restart(&bad, 1)).is_err());
+    };
+    let h = offset(&data, b"INTEHEAD");
+    for (offset, value) in [
+        (0, 0),
+        (32, 0),
+        (h + 2 * 4, 2),
+        (h + 8 * 4, 3),
+        (h + 11 * 4, 5),
+        (h + 64 * 4, 26),
+        (h + 24 * 4, -1),
+        (h + 34 * 4, 1),
+        (
+            offset(&data, b"PRESSURE"),
+            (f64::NAN.to_bits() >> 32) as i32,
+        ),
+        (offset(&data, b"SWAT    "), (1.5_f64.to_bits() >> 32) as i32),
+        (offset(&data, b"DRCYACT "), 5),
+        (offset(&data, b"ICON    ") + 4, 3),
+        (offset(&data, b"XWEL    ") - 16, i32::MAX),
+    ] {
+        let mut changed = data.clone();
+        changed[offset..offset + 4].copy_from_slice(&value.to_be_bytes());
+        rejects(&changed);
+    }
+    for n in [1, 25, data.len() - 1, data.len() - 24] {
+        rejects(&data[..n]);
+    }
+    rejects(&[data.as_slice(), data.as_slice()].concat());
+    for step in [0, 2, 4] {
+        assert!(run(&case.deck(), restart(&file, step)).is_err());
+    }
+    assert!(run(
+        &case.deck(),
+        HistoryOptions {
+            unrst: Some(file.clone()),
+            ..Default::default()
+        }
+    )
+    .is_err());
+    assert_eq!(data, fs::read(file).unwrap());
+}
+
+#[test]
+#[ignore = "requires the day 8 and day 502 Flow archives under .data"]
+fn resumes_flow_norne_with_and_without_an_injected_plume() {
+    for (folder, n, day) in [("8", 1, 25.), ("502", 40, 505.)] {
+        let path = PathBuf::from(format!(".data/norne-{folder}-flow/NORNE_ATW2013.UNRST"));
+        let result = simulate(
+            ".data/norne/NORNE_ATW2013.DATA",
+            &Options {
+                max_dt: 1.,
+                ..Default::default()
+            },
+            &HistoryOptions {
+                intervals: n + 1,
+                completion_history: true,
+                flow_tracers: true,
+                newton_only: true,
+                ..restart(&path, n)
+            },
+        )
+        .unwrap();
+        let last = result.steps.last().unwrap();
+        assert_eq!(last.day, day);
+        if n == 1 {
+            assert!((last.pressure - 270.30661).abs() < 0.01);
+            assert!((last.produced[0] - 131518.).abs() < 1.);
+            assert_eq!(last.sea.injected, 0.);
+        } else {
+            // Daily Flow→Flow control from results/norne/restart/handoffs.json.
+            // Keep the original default tolerances comparison alongside
+            // the tighter Flow run in results/norne/restart/switch.json.
+            assert_eq!(result.steps.len(), 3);
+            for (s, (pressure, limit)) in result.steps.iter().zip([
+                (312.122314, 1.08),
+                (365.719604, 5.37),
+                (382.881226, 1.37),
+            ]) {
+                let well = s.wells.iter().find(|w| w.name == "C-1H").unwrap();
+                assert!(well.water_injector && (well.bhp - pressure).abs() < limit);
+            }
+            for (s, (reference, limit, rates)) in result.steps.iter().zip([
+                (310.972238, 0.079, [2967.730, 1030.920, 969.976, 1345.466]),
+                (360.362778, 0.010, [2700.682, 1189.510, 930.084, 1493.824]),
+                (381.517464, 0.003, [2778.728, 1318.917, 884.677, 1331.779]),
+            ]) {
+                let well = s.wells.iter().find(|w| w.name == "C-1H").unwrap();
+                assert!((well.bhp - reference).abs() < limit);
+                let perfs = s.completions.as_ref().unwrap();
+                for (k, expected) in [16, 18, 19, 20].into_iter().zip(rates) {
+                    let p = perfs
+                        .iter()
+                        .find(|p| p.well == "C-1H" && p.ijk == [26, 44, k])
+                        .unwrap();
+                    assert!((p.rates[1] + expected).abs() < 2.2);
+                }
+            }
+            assert!((last.produced[0] - 10_064_715.).abs() < 0.03);
+            assert!((last.pressure - 239.389084).abs() < 0.001);
+            let since_restart = last.sea.produced - 8.426321074346555;
+            assert!((since_restart - 0.3430628180503845).abs() < 1e-6);
+            assert!((last.sea.injected - 1_054_417.230826).abs() < 1e-5);
+            assert!((last.sea.opening_balance + 1797.162535).abs() < 1e-5);
+            assert!(last.sea.balance_error < 1e-10);
+        }
+    }
+}

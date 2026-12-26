@@ -1,5 +1,9 @@
 # Black-oil sectors from SPE10 and SPE1
 
+The [gas startup regression](startup/README.md) repeats both sectors
+with a revised Newton predictor. The results below retain the original
+run, including the Upper Ness error that motivated the change.
+
 These two **synthetic** FIELD cases use the Tarbert nearshore and Upper Ness
 fluvial portions of the same SPE10 model. They test heterogeneous grids,
 well controls and gas appearance over eight days. They do not constitute

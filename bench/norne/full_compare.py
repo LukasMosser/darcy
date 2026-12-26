@@ -171,7 +171,7 @@ def load_flow(folder, *, gpu=False):
     return meta, rows
 
 
-def tracer_history(rows, name):
+def tracer_history(rows, name, *, gross=False):
     """Darcy starts reporting a secondary species when its first pulse arrives."""
     label = "sea" if name == "SEA" else name
     keys = [f"{p}{name}" for p in ("FTIR", "FTIT", "FTPR", "FTPT", "FTPC")]
@@ -179,8 +179,11 @@ def tracer_history(rows, name):
     started = name == "SEA"
     max_error = 0.0
     previous_injected = previous_produced = 0.0
+    last_loss = 0.0
     for row in rows:
         columns = [*keys, inventory, error]
+        if gross:
+            columns.extend((f"{label}_crossflow_loss", f"{label}_opening_balance"))
         if not started and not any(k in row for k in columns):
             row.update(dict.fromkeys(keys, 0.0))
             continue
@@ -191,7 +194,12 @@ def tracer_history(rows, name):
         if injected < previous_injected or produced < previous_produced:
             raise ValueError(f"Decreasing {name} total at day {row['TIME']}")
         previous_injected, previous_produced = injected, produced
-        balance = abs(row[inventory] + produced - injected) / max(injected, 1)
+        if gross:
+            loss = row[f"{label}_crossflow_loss"]
+            if not last_loss <= loss or row[f"{label}_opening_balance"] != 0:
+                raise ValueError(f"Invalid {name} crossflow or opening balance")
+            last_loss = loss
+        balance = abs(row[inventory] + produced + last_loss - injected) / max(injected, 1)
         if not math.isclose(balance, row[error], abs_tol=1e-14) or balance > 1e-9:
             raise ValueError(f"Inconsistent {name} balance")
         max_error = max(max_error, balance)

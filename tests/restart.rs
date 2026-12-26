@@ -135,6 +135,8 @@ fn split(deck: &Path, saved: &Path, mut opts: HistoryOptions, report: usize) -> 
         assert_eq!(a.injected, b.injected);
         assert_eq!(a.inventory, b.inventory);
         assert_eq!(a.sea.produced, b.sea.produced);
+        assert_eq!(a.sea.crossflow_loss, b.sea.crossflow_loss);
+        assert_eq!(a.sea.well_injection_rates, b.sea.well_injection_rates);
         assert_eq!(a.sea.injected, b.sea.injected);
         assert_eq!(a.sea.max_change, b.sea.max_change);
         assert_eq!(a.sea.well_concentrations, b.sea.well_concentrations);
@@ -182,6 +184,61 @@ fn accepted_state_with_flowing_wells_stop_and_workover() {
         assert!(tail.steps.last().unwrap().sea.injected > 0.1);
         assert!(tail.cells.iter().any(|s| s.sg > 0.));
     }
+}
+
+#[test]
+fn pressure_diagnostics_keep_only_accepted_connections_and_do_not_change_bhp() {
+    let case = Case::new();
+    let mut opts = HistoryOptions {
+        intervals: usize::MAX,
+        event_steps: true,
+        ..Default::default()
+    };
+    let plain = run(&case.deck, &opts);
+    opts.completion_history = true;
+    let full = run(&case.deck, &opts);
+    assert_eq!(plain.steps.len(), full.steps.len());
+    for (a, b) in plain.steps.iter().zip(&full.steps) {
+        assert!(a.completions.is_none());
+        assert_eq!((a.day, a.pressure), (b.day, b.pressure));
+        for (x, y) in a.wells.iter().zip(&b.wells) {
+            assert_eq!(x.bhp, y.bhp);
+        }
+        let items = b.completions.as_ref().unwrap();
+        assert_eq!(items.len(), if b.day <= 2. { 4 } else { 5 });
+        assert!(items.iter().all(|item| item.pressure > 0.));
+    }
+    opts.reports_only = true;
+    let reports = run(&case.deck, &opts);
+    assert_eq!(reports.steps.len(), 4);
+    let last = reports.steps.last().unwrap().completions.as_ref().unwrap();
+    for (x, y) in last.iter().zip(&full.completions) {
+        assert_eq!((&x.well, x.ijk, x.pressure), (&y.well, y.ijk, y.pressure));
+        assert_eq!(x.rates, y.rates);
+    }
+}
+
+#[test]
+fn report_boundary_restarts_preserve_short_steps_and_flow_tracers() {
+    let case = Case::new();
+    let opts = HistoryOptions {
+        intervals: 4,
+        event_steps: true,
+        flow_tracers: true,
+        ..Default::default()
+    };
+    let solution = run(&case.deck, &opts);
+    let days: Vec<_> = solution
+        .steps
+        .iter()
+        .map(|s| s.day)
+        .filter(|d| *d > 1. && *d <= 2.)
+        .collect();
+    assert_eq!(days, [1.25, 1.5, 1.75, 2.]);
+    for s in &solution.steps {
+        assert!(s.sea.balance_error < 1e-9 && s.sea.others["DYE"].balance_error < 1e-9);
+    }
+    split(&case.deck, &case.saved, opts, 1);
 }
 
 #[test]
@@ -274,10 +331,17 @@ fn norne_restart_after_first_report() {
 #[cfg(feature = "cuda")]
 #[test]
 fn restore_device_mass_after_tracer_injection() {
+    check_device_restart(false);
+    check_device_restart(true);
+}
+
+#[cfg(feature = "cuda")]
+fn check_device_restart(flow_tracers: bool) {
     let case = Case::new();
     let mut options = HistoryOptions {
         intervals: 4,
         backend: Backend::GpuVerify,
+        flow_tracers,
         ..Default::default()
     };
     let full = run(&case.deck, &options);

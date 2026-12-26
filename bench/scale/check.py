@@ -65,7 +65,7 @@ def validate_rows(case, rows):
 
 
 def validate(case, engine, meta, rows):
-    cells, digest, _ = CASES[case]
+    _, digest, _ = CASES[case]
     require(meta["deck_sha256"] == digest, "wrong input identity")
     require([r["day"] for r in rows] == list(range(1, 9)), "missing daily reports")
     validate_rows(case, rows)
@@ -80,27 +80,30 @@ def validate(case, engine, meta, rows):
         if engine == "flow":
             require(run["threads"] == 1 and run["steps"] >= 8, "wrong Flow run")
         else:
-            stats = run["darcy"]
-            require(stats["active_cells"] == cells, "incorrect active cells")
-            require(
-                stats["report_steps"] == 8 and stats["accepted_steps"] >= 8,
-                "incorrect horizon",
-            )
-            require(
-                0 <= stats["max_cnv"] <= 1e-4 and 0 <= stats["max_balance"] <= 1e-7,
-                "solver tolerance",
-            )
-            require(
-                len(stats["inventory_error"]) == 3
-                and all(abs(err) < 1e-6 for err in stats["inventory_error"]),
-                "inventory error",
-            )
-            if engine == "gpu":
-                cpr = stats["gpu_cpr"]
-                require(
-                    cpr["method"] == "aggregation" and cpr["cycles"] > 0,
-                    "GPU AMG not used",
-                )
+            validate_darcy_stats(case, engine, run["darcy"], 8)
+
+
+def validate_darcy_stats(case, engine, stats, reports):
+    require(stats["active_cells"] == CASES[case][0], "incorrect active cells")
+    require(
+        stats["report_steps"] == reports and stats["accepted_steps"] >= reports,
+        "incorrect horizon",
+    )
+    require(
+        0 <= stats["max_cnv"] <= 1e-4 and 0 <= stats["max_balance"] <= 1e-7,
+        "solver tolerance",
+    )
+    require(
+        len(stats["inventory_error"]) == 3
+        and all(abs(err) < 1e-6 for err in stats["inventory_error"]),
+        "inventory error",
+    )
+    if engine == "gpu":
+        cpr = stats["gpu_cpr"]
+        require(
+            cpr["method"] == "aggregation" and cpr["cycles"] > 0,
+            "GPU AMG not used",
+        )
 
 
 def nrmse(values, reference):
@@ -165,7 +168,7 @@ def read(case, engine):
 
 def process(case, engine):
     meta, rows = read(case, engine)
-    validate(case, engine, meta, rows)
+    validate(case, Path(engine).name, meta, rows)
     result = {
         "csv_sha256": hashlib.sha256(
             (ROOT / engine / (case + ".csv")).read_bytes()

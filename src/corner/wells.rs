@@ -11,6 +11,7 @@ mod schedule;
 #[cfg(test)]
 mod tests;
 pub use schedule::{read_all_schedule, read_schedule, WellTest};
+pub(super) use schedule::{read_with_order, DeclarationOrder};
 
 #[derive(Default, Clone, Debug)]
 pub struct Interval {
@@ -173,6 +174,42 @@ impl Well {
         }
     }
 
+    pub(super) fn tracer_source(&self, name: &str, gross: bool) -> f64 {
+        if !gross {
+            return (-self.q[1]).max(0.) * self.tracer_concentration(name);
+        }
+        // WTRACER is a connection boundary concentration in OPM Flow,
+        // including water entering a cell by wellbore crossflow.
+        let c = if name == "SEA" {
+            self.sea
+        } else {
+            self.tracers.get(name).copied().unwrap_or_default()
+        };
+        c * self.perf.iter().map(|p| (-p.q[1]).max(0.)).sum::<f64>()
+    }
+
+    pub(super) fn tracer_return(&self, cells: &[f64]) -> (f64, f64) {
+        let mut incoming = 0.;
+        let mut tracer = 0.;
+        for p in &self.perf {
+            let water = p.q[1].max(0.);
+            incoming += water;
+            tracer += water * cells[p.cell];
+        }
+        // Flow ignores producer crossflow with less than 10 L/day
+        // net water. No returning injector stream counts as production.
+        if self.injector()
+            || incoming == 0.
+            || self.q[1] <= 0.
+            || (self.q[1] < incoming && self.q[1] <= 0.01)
+        {
+            (0., tracer)
+        } else {
+            let mixed = tracer / incoming.max(self.q[1]);
+            (mixed, (incoming - self.q[1]).max(0.) * mixed)
+        }
+    }
+
     /// A zero-target injector keeps its identity in the reported schedule
     /// but shares the zero-net-flow equation with stopped producers.
     fn equation(&self) -> Control {
@@ -185,6 +222,14 @@ impl Well {
 
     fn stopped(&self) -> bool {
         self.equation() == Control::Stopped
+    }
+
+    pub(super) fn starts_injector_stop(&self, previous: &Self) -> bool {
+        self.injector()
+            && self.stopped()
+            && !self.group_rate
+            && previous.injector()
+            && (previous.q[1] < -1e-10 || previous.q[2] < -1e-10)
     }
 
     /// A zero-target injector retains its pressure column. Never use a
@@ -229,6 +274,23 @@ impl Well {
         self.perf.iter().map(|p| (p.cell, self.bhp + p.head, p.q))
     }
 
+    /// Datum, BHP bound and the Eclipse active control code for output.
+    pub(super) fn restart_controls(&self) -> (f64, f64, i32) {
+        let control = match self.equation() {
+            _ if self.bhp_limited => 7,
+            Control::WaterRate | Control::Rate(Production::Water) => 2,
+            Control::GasRate | Control::Rate(Production::Gas) => 3,
+            Control::Rate(Production::Liquid) => 4,
+            Control::Voidage | Control::Rate(Production::Reservoir) => 5,
+            _ => 1,
+        };
+        (self.datum.unwrap(), self.limit, control)
+    }
+
+    pub(super) fn restart_connections(&self) -> impl Iterator<Item = (f64, f64)> + '_ {
+        self.perf.iter().map(|p| (p.wi, p.depth))
+    }
+
     /// Freeze conversion conditions and hydrostatic heads for one timestep.
     /// Use the previous accepted flow below each segment, including signed
     /// depth differences for deviated wells. A stopped well has no net flow.
@@ -259,7 +321,11 @@ impl Well {
             // the workover. Retain the injection phase in that stagnant leg
             // until there is a full report with the new completion path.
             let stagnant = j == 0 && self.injector() && self.stopped();
-            let rho = if stagnant && crossflow && !self.new_datum_leg {
+            // Perforations can exchange water and gas below a stopped
+            // water injector. No returning stream traverses the liquid
+            // column above the first connection. Flash the retained water
+            // there even when the connected cell contains free gas.
+            let rho = if stagnant && crossflow && !self.new_datum_leg && !self.water_injector() {
                 // Net flow at the datum is zero. Inferring its composition
                 // from a cancellation residual is ill-conditioned. Use the
                 // adjacent cell's in-situ phase holdup for the stagnant leg.

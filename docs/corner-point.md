@@ -5,7 +5,7 @@ the two-point transmissibility graph, and computes initial pressure, saturation,
 composition and component volumes. It stops at `SUMMARY`, `SCHEDULE` or `END`.
 The [Norne comparison](../results/norne/README.md) covers this static path.
 The [first history interval](#first-history-interval) uses the same METRIC grid. The [Cartesian solvers](keywords.md) retain their FIELD input.
-The history driver can [checkpoint a run and resume at a report boundary](restart.md).
+The history driver supports [native checkpoints and Eclipse UNRST exchange](restart.md).
 
 ```sh
 cargo build --locked --release --bin darcy-init
@@ -187,8 +187,10 @@ Component arrays use oil, water, gas order.
   at zero target the specified phase initially sets the column density.
   Evaluate it at the midpoint of the last accepted pressures bounding each
   segment. With sustained crossflow, flash the signed segment rates from
-  the previous accepted step. The top stagnant leg uses the adjacent cell's
-  in-situ density because the net rate there vanishes. The common datum
+  the previous accepted step. Above the uppermost connection of a
+  stopped water injector, the stagnant column retains the water density.
+  For a stopped gas injector with established circulation, use the
+  adjacent cell's in-situ density. The common datum
   offset shifts reported BHP without driving flow between completions.
   A change of top completion replaces the adjacent layer. During that
   workover interval the stagnant top column retains the injection phase.
@@ -268,7 +270,7 @@ Group limits persist through subsequent dates until changed or removed with
   well. This solver has no automatic economic or physical closure model.
   Explicit stops and shut-ins stay in force until a schedule change.
   Numeric `RPTRST` modes 0 and 2 set `Interval::restart_requested()`.
-  Native [checkpoint files](restart.md) require explicit output options.
+  [Native and Eclipse output](restart.md) require explicit output options.
 
 The public Rust function `darcy::corner::read_all_schedule(path, &reservoir)`
 returns the dated snapshots. The keyword layouts follow OPM's
@@ -324,6 +326,31 @@ The JSON includes tracer injection and production rates (`FTIRSEA`,
 the injected concentration is one, so tracer amount represents standard m³
 of seawater. Early arrival at producers is sensitive to timestep size.
 
+### Flow tracer comparisons
+
+`--flow-tracers` selects the connection boundary convention in OPM
+Flow's [TracerModel](https://github.com/OPM/opm-simulators/blob/release%2F2024.10%2Ffinal/opm/simulators/flow/TracerModel.hpp#L483-L526).
+Every connection injecting water into the reservoir takes its scheduled
+concentration, even if the well has zero net water injection. Returning
+connections remove tracer. For a producing well only the portion of
+that mixture corresponding to net surface water production counts toward
+tracer production. Darcy records the remainder in `*_crossflow_loss`.
+This convention can remove substantial amounts of tracer at the well.
+It leaves the black-oil water balance unchanged.
+
+The check for each species is the absolute value of inventory plus
+production plus crossflow loss minus injection minus opening balance,
+divided by the greater of one and cumulative injection. An imported
+restart may have a nonzero opening balance. For a fresh run it is zero.
+The default well treatment recirculates the mixture and has no crossflow
+loss. The [study](../results/norne/crossflow/README.md) compares both.
+
+For an accepted-step audit, `--completion-history` includes the same
+completion vectors as the final output at every retained step. Combine
+it with `--reports-only` to keep only schedule dates. Each vector uses
+one-based IJK and absolute pressure in bar. The [C-4H comparison](../results/norne/datum/README.md)
+shows why checking completion pressure in addition to BHP matters.
+
 ### Timestep selection
 
 The default controller uses the initial step, cap and growth factor in
@@ -366,6 +393,13 @@ the inverse square root of the larger change, limiting the factor to
 0.5–1.5. The transport proposal has a 0.125-day floor, subject to the
 user cap, Newton restrictions, retries and report boundaries.
 
+`--event-steps` uses the transport cap throughout the first schedule
+interval when a previously flowing injector changes to zero target
+with open completions. This avoids skipping the transient on a multi-day
+step. It uses Newton feedback elsewhere. A closed well, an already
+stopped injector or a variable group allocation does not trigger it.
+The deck limits, `--max-dt` and retry cuts still apply.
+
 Use `--tracer-max-dt DAYS` to change the transport cap.
 `--field-tracer --tracer-max-dt 0.5` reproduces the day-360 controller
 with field-average feedback, a retained shutdown sample and 0.04 and
@@ -376,7 +410,7 @@ from the Flow reference. The ordered list must include every requested
 date and end at the last one. It replaces the deck's step sizes, including
 the cap, while `--max-dt` and convergence failures can still split a step.
 The list contains no solution values. It cannot be combined with
-`--legacy-steps`, `--newton-only`, `--field-tracer` or `--tracer-max-dt`.
+`--legacy-steps`, `--newton-only`, `--field-tracer`, `--event-steps` or `--tracer-max-dt`.
 
 ### CPU and CUDA options
 
@@ -415,4 +449,4 @@ unfiltered pressure differences and operating-status mismatches. A scheduled
 shut-in, a connected well with a zero target and an automatic stop in a
 reference solver have different pressure semantics. The group allocation
 described above does not implement a surface network, VFP-based THP controls
-or automatic well testing. Restart files use Darcy's native METRIC format.
+or automatic well testing.

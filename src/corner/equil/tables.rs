@@ -98,7 +98,7 @@ pub(in crate::corner) struct Tables {
 }
 
 impl Tables {
-    pub fn read(input: &Input) -> Result<Self, String> {
+    pub fn fluid_tables(input: &Input) -> Result<Self, String> {
         let oil = branches(input, "PVTO")?;
         let gas = branches(input, "PVTG")?;
         let density = fixed_rows(input, "DENSITY", 3)?;
@@ -146,6 +146,17 @@ impl Tables {
             f.rho.copy_from_slice(&density[i]);
             pvt.push(f);
         }
+        Ok(Self {
+            pvt,
+            swof,
+            sgof,
+            equil: vec![],
+            rsvd: vec![],
+        })
+    }
+
+    pub fn read(input: &Input) -> Result<Self, String> {
+        let fluids = Self::fluid_tables(input)?;
         let equil = fixed_rows(input, "EQUIL", 9)?;
         let rsvd = curves(input, "RSVD", 2)?;
         if rsvd.len() != equil.len() || rsvd.iter().flatten().any(|a| a[1] < 0.) {
@@ -160,11 +171,9 @@ impl Tables {
             }
         }
         Ok(Self {
-            pvt,
-            swof,
-            sgof,
             equil,
             rsvd,
+            ..fluids
         })
     }
 }

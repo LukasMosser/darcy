@@ -60,13 +60,30 @@ def trace_steps(command, result, output):
         )
 
 
-def main(engine, repeats, revision):
+def command_for(engine, case):
     gpu = engine == "gpu"
-    binary = Path("target/release/darcy-cuda" if gpu else "target/release/darcy")
     flags = ["--blackoil", "--preconditioner", "cpr-aggregation"] if gpu else []
+    return [
+        "target/release/darcy-cuda" if gpu else "target/release/darcy",
+        f".data/scale/{case}.DATA",
+        *flags,
+        "--max-dt",
+        "1",
+        "--cnv",
+        "0.0001",
+        "--balance",
+        "1e-7",
+        "--linear-tol",
+        "0.01",
+    ]
+
+
+def main(engine, repeats, revision, startup=False):
+    gpu = engine == "gpu"
     if not gpu:
         os.environ["DARCY_AMG_THREADS"] = "1"
-    target = Path("results/scale", engine)
+    root = Path("results/scale")
+    target = (root / "startup" if startup else root) / engine
     target.mkdir(parents=True, exist_ok=True)
     files = [Path(p) for p in ("Cargo.toml", "Cargo.lock", "build.rs")]
     files += sorted(Path("src").rglob("*.rs"))
@@ -82,7 +99,6 @@ def main(engine, repeats, revision):
             json.dumps(sources, sort_keys=True).encode()
         ).hexdigest(),
         "base_revision": revision,
-        "binary_sha256": digest(binary),
         "amg_threads": os.getenv("DARCY_AMG_THREADS"),
         "engine": engine,
     }
@@ -101,22 +117,15 @@ def main(engine, repeats, revision):
         )
     failures = []
     for case in ("TARBERT", "NESS"):
-        path = Path(".data/scale", case + ".DATA")
-        command = [
-            str(binary),
-            str(path),
-            *flags,
-            "--max-dt",
-            "1",
-            "--cnv",
-            "0.0001",
-            "--balance",
-            "1e-7",
-            "--linear-tol",
-            "0.01",
-        ]
+        command = command_for(engine, case)
+        path = Path(command[1])
         result = dict(
-            machine, deck=path.name, deck_sha256=digest(path), command=command, runs=[]
+            machine,
+            binary_sha256=digest(Path(command[0])),
+            deck=path.name,
+            deck_sha256=digest(path),
+            command=command,
+            runs=[],
         )
         output = target / (case + ".csv")
         try:
@@ -144,7 +153,12 @@ if __name__ == "__main__":
     parser.add_argument("--engine", choices=["cpu", "gpu"], required=True)
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--revision", default="working-tree")
+    parser.add_argument(
+        "--startup",
+        action="store_true",
+        help="write to results/scale/startup, retaining the original trials",
+    )
     args = parser.parse_args()
     if args.repeats < 1:
         parser.error("repeats must be positive")
-    main(args.engine, args.repeats, args.revision)
+    main(args.engine, args.repeats, args.revision, args.startup)

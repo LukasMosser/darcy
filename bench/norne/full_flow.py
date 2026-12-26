@@ -49,12 +49,12 @@ def payload():
     image=modal.Image.from_dockerfile("bench/flow/Dockerfile"),
     cpu=(1, 1),
     memory=(4096, 4096),
-    timeout=2100,
+    timeout=4200,
     retries=0,
     max_containers=1,
     single_use_containers=True,
 )
-def reference(files):
+def reference(files, options):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         for name, chunk in files.items():
@@ -65,8 +65,8 @@ def reference(files):
         last = runpy.run_path(str(root / "bench/norne/refined_flow.py"))[
             "final_restart"
         ]
-        stats, log = trial["trial"](root, [])
-        stats["command"] = trial["FLOW"]
+        stats, log = trial["trial"](root, options)
+        stats["command"] = [*trial["FLOW"], *options]
         stats["package"] = subprocess.check_output(
             ["dpkg-query", "-W", "-f=${Version}", "libopm-simulators-bin"], text=True
         ).strip()
@@ -88,9 +88,22 @@ def reference(files):
 
 
 @app.local_entrypoint()
-def main(control_check: bool = False, shut_check: bool = False):
+def main(
+    control_check: bool = False, shut_check: bool = False, event_check: bool = False
+):
     files = payload()
     out = OUT
+    options = []
+    if event_check:
+        if shut_check or control_check:
+            raise ValueError("Select one refinement study at a time")
+        shut_check = True
+        options = [
+            "--solver-max-time-step-in-days=3",
+            "--tolerance-cnv=0.0001",
+            "--tolerance-cnv-relaxed=0.0001",
+            "--tolerance-mb-relaxed=1e-7",
+        ]
     if shut_check:
         if control_check:
             raise ValueError("Select one refinement study at a time")
@@ -142,7 +155,9 @@ def main(control_check: bool = False, shut_check: bool = False):
             raise ValueError("control check modified the original schedule")
         files[SCHEDULE] = zlib.compress(raw)
         out = OUT.with_name(OUT.name + "-controls")
-    stats, outputs = reference.remote(files)
+    if event_check:
+        out = OUT.with_name(OUT.name + "-events")
+    stats, outputs = reference.remote(files, options)
     stats["input_sha256"] = {
         k: hashlib.sha256(zlib.decompress(files[k])).hexdigest()
         for k in (DECK, SCHEDULE)
