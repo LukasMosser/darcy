@@ -1,4 +1,4 @@
-"""Compare active cells at the first Norne history date in global cell order."""
+"""Compare active cells at a Norne history date in global cell order."""
 
 import csv
 import math
@@ -9,8 +9,8 @@ from bench.flow.run import arrays
 FIELDS = {"pressure": "PRESSURE", "sw": "SWAT", "sg": "SGAS", "rs": "RS", "rv": "RV"}
 
 
-def _reference(path):
-    # The two runs share one EGRID. The refined run is in its own subdirectory.
+def _reference(path, seqnum, day):
+    # Individual report or refined run subdirectories share the parent EGRID.
     grid = path.with_suffix(".EGRID")
     if not grid.is_file():
         grid = grid.parent.parent / grid.name
@@ -27,27 +27,31 @@ def _reference(path):
         if key in required:
             if key in data:
                 raise ValueError(
-                    f"Repeated {key}. Isolate the day-eight restart before comparing."
+                    f"Repeated {key}. Isolate the day-{day} restart before comparing."
                 )
             data[key] = values
     if missing := required - data.keys():
         raise ValueError(f"Missing restart fields {sorted(missing)}")
-    if data["SEQNUM"] != (1,) or not data["DOUBHEAD"] or data["DOUBHEAD"][0] != 8.0:
-        raise ValueError("Expected the first report at day 8")
+    if (
+        data["SEQNUM"] != (seqnum,)
+        or not data["DOUBHEAD"]
+        or data["DOUBHEAD"][0] != day
+    ):
+        raise ValueError(f"Expected restart number {seqnum} at day {day}")
     for key in FIELDS.values():
         if len(data[key]) != len(active) or not all(map(math.isfinite, data[key])):
             raise ValueError(f"Invalid active cell array {key}")
     return active, data
 
 
-def compare(csv_path: Path, flow_unrst: Path) -> dict:
+def compare(csv_path: Path, flow_unrst: Path, *, seqnum: int = 1, day: int = 8) -> dict:
     """Return cellwise errors in bar, saturation fractions and metric solution ratios.
 
     Global IDs are zero based, including in the error locations. CSV order is arbitrary.
     In addition to all-cell statistics, report Rs where Flow oil saturation exceeds 1e-5,
     and Rv where Flow gas saturation exceeds 1e-5. Empty selections have null errors.
     """
-    active, reference = _reference(flow_unrst)
+    active, reference = _reference(flow_unrst, seqnum, day)
     unresolved = {g: i for i, g in enumerate(active)}
     errors = {key: [0.0] * len(active) for key in FIELDS}
     with csv_path.open(newline="") as stream:

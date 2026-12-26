@@ -110,25 +110,32 @@ and [material law manager](https://github.com/OPM/opm-common/blob/release%2F2024
   `THPRES`. It does not evaluate displacement, wells, group or history
   controls, or generate a restart file. No CUDA kernels run on this path.
 
-## First history interval
+<a id="first-history-interval"></a>
 
-The [history solver](../src/corner/history.rs) reads the original deck and
-stops at the first `DATES` record. For the pinned Norne input this is
-14 November 1997. It takes no initial data from Flow. The
-[comparison](../results/norne/history/README.md) uses Flow solely as a reference.
+## Norne history
+
+The [history solver](../src/corner/history.rs) initializes directly from
+the original deck. The default stops after the first `DATES` record on
+14 November 1997. Use `--intervals 7` to advance through 29 March 1998.
+See the [seven-date comparison](../results/norne/extended/README.md).
 
 ```sh
 python3 bench/norne/fetch.py
 cargo build --release --locked --bin darcy-history
-DARCY_AMG_THREADS=1 target/release/darcy-history .data/norne/NORNE_ATW2013.DATA --cells .data/final.csv
+DARCY_AMG_THREADS=1 target/release/darcy-history .data/norne/NORNE_ATW2013.DATA --intervals 7 --snapshots .data/states
 ```
 
-The library entry point is `darcy::corner::history::first_interval(path, &options, gpu)`.
-The CLI prints JSON with a report per accepted substep, final completions,
-solver counters and timings in seconds. The optional CSV gives zero-based
-global IDs, oil pressure in bar absolute, Sw, Sg, Rs and Rv. Completion
-coordinates are one-based. Rates are signed standard m³/day, positive
-for production. Component arrays use oil, water, gas order.
+Call `darcy::corner::history::simulate(path, &options, &history_options)`
+from Rust. `HistoryOptions` selects intervals, backend, snapshots and
+optional substep endpoints. `first_interval` remains available for a single
+date. The CLI prints JSON for every accepted substep with a `report` flag
+on schedule dates. It includes final completions, counters and elapsed
+seconds. Use `--cells FILE` for the last state and `--snapshots DIR` for
+`day-<days>.csv` at each report. CSV rows contain zero-based global cell
+IDs, absolute oil pressure in bar, Sw, Sg, Rs and Rv. Completion coordinates
+are one-based. Completion rates use signed standard m³/day with production
+positive. Injection vectors FGIR and FGIT count injected gas as positive.
+Component arrays use oil, water, gas order.
 
 ### Equations and controls
 
@@ -139,19 +146,26 @@ for production. Component arrays use oil, water, gas order.
   avoid a singular solution-ratio column. History uses reversible,
   nondirectional three-point scaling (`SCALECRS YES`) and supports Carlson
   relative-permeability hysteresis (`SATOPTS HYSTER`, `EHYSTR` model 0, KR).
-  Saturation extrema advance only on accepted steps.
+  Saturation extrema advance only on accepted steps. When free gas
+  disappears, the next Newton iterate caps the initial Rs guess using
+  the last accepted gas/oil component ratio to reduce repeated switches.
 - Each explicit `THPRES` barrier applies to the phase potential difference
   including gravity across its `EQLNUM` pair. Inside the dead band the
   flux and derivative vanish. Outside, subtract the signed threshold.
   Unlisted region pairs have zero threshold. The shared
   [flux assembly](../src/model.rs) uses upstream phase mobility and
-  carries solution gas with oil and vaporized oil with gas.
+  carries solution gas with oil and vaporized oil with gas. At potential
+  differences within 1e−10 bar of zero, CPU and GPU select the lower
+  active cell index for upwinding to avoid roundoff-dependent Jacobians.
 - The [schedule reader](../src/corner/wells/schedule.rs) expands includes
   after `SCHEDULE`. It requires open `WELSPECS` and `COMPDAT` completions
   with explicit positive connection factors. These already account for
   direction and skin. It does not calculate missing directional factors.
   The deck's `VAPPARS` supersedes the earlier `DRSDT`. An active `DRSDT`
-  at the first date is unsupported.
+  at the first date is unsupported. The requested prefix defines the union
+  of reservoir and well matrix entries once. Controls change at interval
+  boundaries and compatible wells retain their accepted pressure and
+  segment flows across target changes.
 - The [well equations](../src/corner/wells.rs) handle `WCONHIST RESV`
   production and zero-target `ORAT` wells with crossflow. Observed and
   predicted production convert independently to reservoir volume at
@@ -161,7 +175,13 @@ for production. Component arrays use oil, water, gas order.
   to lower-pressure cells, conserving each component. A bracketed Newton
   solve eliminates bottom-hole pressure. Differentiating the well constraint
   couples all completed cells in the reservoir matrix.
-- `TUNING` supplies initial step size, maximum step size and growth factor.
+- `WCONINJE GAS RATE` specifies a surface gas target and a positive
+  bottom-hole pressure ceiling. When the ceiling binds, the solver holds
+  pressure fixed and solves for injection rate. C-4H converts to gas
+  injection after day 8. B-2H changes from zero ORAT to RESV after day 25.
+  D-2H starts producing after day 41 with nine Y-direction connections.
+- `TUNING` supplies the initial step for each interval, maximum step size
+  and growth factor.
   Other iteration limits and tolerances use Darcy defaults. A failed
   Newton or Krylov iteration restores the accepted primary variables and
   well state and halves the timestep. Invalid productivity, unreachable
@@ -169,15 +189,39 @@ for production. Component arrays use oil, water, gas order.
   substeps. Default CNV, material balance and relative linear tolerances
   are 1e-4, 1e-7 and 0.01.
 
-On the CPU, the default block ILU(0) solver can use a pressure AMG stage
-on wide graphs via `DARCY_AMG_THREADS`. The paired CPU benchmarks used one
-thread. With `--features cuda` and `--gpu`, the host builds the graph once
-and sends normalized 3 × 3 blocks and residuals at each Newton iteration.
-CUDA updates Galerkin operators, applies aggregation AMG and block DILU,
-and solves the full system with BiCGSTAB. Only the correction and counters
-return to the host. A GPU request fails explicitly if CUDA is unavailable.
+For a controlled timestep comparison, pass `--endpoints bench/norne/steps.txt`.
+This file contains the ten substep end days from Flow. The list must be
+strictly increasing, include every requested date and end at the last
+one. This mode replaces the deck's step sizes. An explicit `--max-dt`
+or convergence failure can still split a step. The file supplies no
+solution values. Use independent stepping to test timestep sensitivity.
 
-This path covers the first Norne interval only. VFP tables, network
-settings and group definitions are consumed without activating THP,
-network or group equations. Later schedule events, tracer transport,
-general injection controls and restart file output remain unsupported.
+### CPU and CUDA options
+
+The CPU block ILU(0) solver can use a pressure AMG stage on wide graphs
+via `DARCY_AMG_THREADS`. The paired CPU runs used one thread. Build with
+`--features cuda` to enable the following modes. A GPU request fails
+explicitly when CUDA is unavailable.
+
+| Flag | Reservoir assembly | Linear solve |
+|---|---|---|
+| `--gpu-linear` | Rust sends the normalized system each Newton iteration | CUDA |
+| `--gpu` | CUDA keeps the matrix and residual on the device | CUDA |
+| `--verify-assembly` | Both implementations at every identical iterate | CUDA |
+
+Rust packs regional fluid tables, geometry and well slots once. Each step
+uploads saturation history and previous component masses. Each Newton
+iteration sends primary variables and sparse well contributions. Rust
+evaluates completion properties, solves well constraints, applies Newton
+updates and switches phases. CUDA computes reservoir properties and
+derivatives, accumulation, thresholded flux, the block Jacobian and
+residual, and volume normalization. The device updates the Galerkin
+operators and applies pressure AMG and block DILU inside BiCGSTAB.
+Corrections and convergence summaries return each iteration. On acceptance
+the device also returns component masses and solution ratios. Verification
+reads back the full normalized system for comparison.
+
+The validated prefix stops before the B-4H shut-in using `WCONPROD`.
+VFP tables, network settings and group definitions are consumed without
+activating THP, network or group equations. The remaining schedule,
+tracer transport, general injection controls and restart output remain open.

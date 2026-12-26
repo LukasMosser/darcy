@@ -32,7 +32,7 @@ impl From<fluid::State> for State {
 
 // A table starts with its row count, then (argument, values...) in row order.
 // Offsets count f64 elements from the start of the buffer.
-fn table<const N: usize>(buf: &mut Vec<f64>, t: &Table<N>) -> f64 {
+pub(crate) fn table<const N: usize>(buf: &mut Vec<f64>, t: &Table<N>) -> f64 {
     let offset = buf.len();
     buf.push(t.0.len() as f64);
     for &(x, v) in &t.0 {
@@ -57,7 +57,10 @@ fn branches<T>(buf: &mut Vec<f64>, rows: &[T], data: impl Fn(&T) -> (f64, f64, &
 
 pub(crate) fn pack(d: &Deck) -> Vec<f64> {
     // Reuse CPU table construction, including inherited undersaturated data.
-    let f = Fluid::new(d);
+    pack_fluid(&Fluid::new(d))
+}
+
+pub(crate) fn pack_fluid(f: &Fluid) -> Vec<f64> {
     // Device interpolation always reads two adjacent rows. Preserve that
     // invariant even for a Deck assembled by hand outside the deck parser.
     assert!(f.ow.0.len() >= 2 && f.go.0.len() >= 2);
@@ -87,7 +90,7 @@ pub(crate) fn pack(d: &Deck) -> Vec<f64> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{
         deck::read_deck,
@@ -248,6 +251,10 @@ int main() {
         for d in decks {
             cases(d, &mut input, &mut reference);
         }
+        compare_header(PROBE, input, reference);
+    }
+
+    pub(crate) fn compare_header(probe: &str, input: String, reference: Vec<Vec<f64>>) {
         let compiler = std::env::var_os("CXX").unwrap_or_else(|| "c++".into());
         let dir = std::env::temp_dir().join(format!(
             "darcy-fluid-{}-{:?}",
@@ -258,7 +265,7 @@ int main() {
         let source = dir.join("probe.cpp");
         let bin = dir.join("probe");
         let data = dir.join("input");
-        fs::write(&source, PROBE).unwrap();
+        fs::write(&source, probe).unwrap();
         let build = Command::new(compiler)
             .args(["-std=c++17", "-ffp-contract=off", "-Icuda"])
             .arg(&source)

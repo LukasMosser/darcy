@@ -1,4 +1,5 @@
-//! GPU linear solver for host-assembled 3 × 3 black-oil systems.
+//! GPU 3 × 3 black-oil systems with host or device assembly.
+mod metric;
 use super::{bo_create, check, coloring, host_levels, idx, CprStats, Device, Mesh, Ptr, Summary};
 use crate::{
     gpu_aggregation::hierarchy,
@@ -23,6 +24,7 @@ pub(crate) struct Solver {
     n: usize,
     nnz: usize,
     pub stats: CprStats,
+    pub metric: Option<metric::Metric>,
 }
 
 impl Solver {
@@ -85,6 +87,7 @@ impl Solver {
             device: Device(ptr),
             n,
             nnz,
+            metric: None,
             stats: CprStats {
                 band: 0,
                 levels: levels.len(),
@@ -102,7 +105,11 @@ impl Solver {
         unsafe {
             check(bo_solve(
                 self.device.0,
-                system.a.as_ptr(),
+                if self.metric.is_some() {
+                    std::ptr::null()
+                } else {
+                    system.a.as_ptr()
+                },
                 system.rhs.as_ptr(),
                 system.x.as_mut_ptr(),
                 idx(limit)?,

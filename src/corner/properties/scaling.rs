@@ -29,12 +29,12 @@ pub(super) fn options(input: &Input) -> Result<bool, String> {
 }
 
 #[derive(Clone, Copy)]
-struct Ends {
-    swl: f64,
-    swcr: f64,
-    sowcr: f64,
-    sgcr: f64,
-    sogcr: f64,
+pub(super) struct Ends {
+    pub(super) swl: f64,
+    pub(super) swcr: f64,
+    pub(super) sowcr: f64,
+    pub(super) sgcr: f64,
+    pub(super) sogcr: f64,
 }
 
 impl Ends {
@@ -61,9 +61,9 @@ impl Ends {
 }
 
 pub(super) struct Curves {
-    ow: Table<3>,
-    go: Table<3>,
-    ends: Ends,
+    pub(super) ow: Table<3>,
+    pub(super) go: Table<3>,
+    pub(super) ends: Ends,
 }
 
 impl Curves {
@@ -138,14 +138,14 @@ fn inverse(t: &Table<3>, value: f64, col: usize) -> f64 {
 }
 
 pub(super) struct Scaling {
-    drainage: usize,
-    imb: usize,
-    hysteresis: bool,
-    drain: Ends,
-    wet: Ends,
-    pcow_scale: f64,
-    oil_shift: f64,
-    gas_shift: f64,
+    pub(super) drainage: usize,
+    pub(super) imb: usize,
+    pub(super) hysteresis: bool,
+    pub(super) drain: Ends,
+    pub(super) wet: Ends,
+    pub(super) pcow_scale: f64,
+    pub(super) oil_shift: f64,
+    pub(super) gas_shift: f64,
 }
 
 impl Scaling {

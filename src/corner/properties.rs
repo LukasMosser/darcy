@@ -7,6 +7,8 @@ use super::{
 };
 use crate::fluid::{c, Fluid, Hydrocarbon, Props, State, D};
 use crate::linear::V;
+#[cfg(any(feature = "cuda", test))]
+mod pack;
 mod scaling;
 use scaling::{Curves, Scaling};
 #[cfg(test)]

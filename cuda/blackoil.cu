@@ -158,7 +158,7 @@ __global__ void heads(System a) {
 
 // Evaluate each row independently. Gravity changes sign in the reverse row.
 // The upwind composition contributes to both the phase and transported mass.
-__global__ void assemble(System a, double dt) {
+__global__ void assemble(System a, double dt, const double *threshold = nullptr) {
     CELL;
     if (i >= a.n)
         return;
@@ -181,8 +181,14 @@ __global__ void assemble(System a, double dt) {
                 D l = u.pressure[k] - u.rho[k] * g;
                 D r = z.pressure[k] + z.rho[k] * g;
                 double dp = l.v - r.v;
+                if (threshold && threshold[e] > 0.) {
+                    if (fabs(dp) <= threshold[e])
+                        continue;
+                    dp -= copysign(threshold[e], dp);
+                }
                 // Match the reverse row even when both phase potentials coincide.
-                bool up = dp > 0. || (dp == 0. && i < a.col[e]);
+                const bool tied = threshold ? fabs(dp) <= 1e-10 : dp == 0.;
+                bool up = tied ? i < a.col[e] : dp > 0.;
                 const Props &src = up ? u : z;
                 D m = src.mob[k] * t;
                 double flux = m.v * dp;
@@ -654,7 +660,21 @@ template <class F> int guard(F f) {
         return -1;
     }
 }
+struct WellTerm {
+    int slot, row;
+    Mat block;
+    V rhs;
+};
+struct MetricValues {
+    V mass;
+    double rs, rv;
+};
+
 struct Solver {
+    double *threshold = nullptr, *metric_history = nullptr;
+    WellTerm *terms = nullptr;
+    int term_capacity = 0;
+    MetricValues *values = nullptr;
     System a{};
     std::vector<AggLevel> levels;
     int perfs = 0, ctas = 1, cache = 0, nnz = 0;
@@ -883,14 +903,19 @@ static void solve_linear(Solver *s, int limit, double tol) {
         small_system<<<1, width>>>(a, limit, tol);
 }
 
+#include "metric_system.cuh"
+
 extern "C" int bo_solve(Solver *s, const Mat *matrix, const V *rhs, V *x, int limit, double tol,
                         Summary *out) {
     static_assert(sizeof(Mat) == 9 * sizeof(double) && sizeof(V) == 3 * sizeof(double));
     return guard([&] {
         auto a = s->a;
         check(cudaMemsetAsync(a.out, 0, sizeof(Summary)));
-        check(cudaMemcpy(a.a, matrix, s->nnz * sizeof(Mat), cudaMemcpyHostToDevice));
-        check(cudaMemcpy(a.rhs, rhs, a.n * sizeof(V), cudaMemcpyHostToDevice));
+        // A null matrix selects the system just assembled on this device.
+        if (matrix) {
+            check(cudaMemcpy(a.a, matrix, s->nnz * sizeof(Mat), cudaMemcpyHostToDevice));
+            check(cudaMemcpy(a.rhs, rhs, a.n * sizeof(V), cudaMemcpyHostToDevice));
+        }
         solve_linear(s, limit, tol);
         check(cudaMemcpy(out, a.out, sizeof(Summary), cudaMemcpyDeviceToHost));
         if (!out->bad)

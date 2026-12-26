@@ -42,13 +42,44 @@ WCONHIST
 DATES
  1 MAR 2000 00:00:00.001 /
 /
+WCONINJE
+ 'W1' GAS 1* RATE 230 1* 80 /
+/
+DATES
+ 2 MAR 2000 /
+ 3 MAR 2000 /
+/
+WELSPECS
+ 'W2' FIELD 1 1 1* OIL /
+/
+COMPDAT
+ 'W2' 1 1 3 3 OPEN 1* 0.8 4* Y /
+/
+WCONHIST
+ 'W2' OPEN RESV 5 0 10 /
+/
+WCONINJE
+ 'W1' GAS OPEN RATE 300 1* 90 /
+/
+RPTSCHED
+ 3*0 /
+DATES
+ 5 MAR 2000 /
+/
 UNSUPPORTED
 ",
     )
     .unwrap();
-    let result = read(&path, &r);
+    assert!(read_schedule(&path, &r, 0).is_err());
+    assert!(read_schedule(&path, &r, 5).is_err());
+    let result = read_schedule(&path, &r, 4);
     std::fs::remove_file(path).unwrap();
-    let interval = result.unwrap();
+    let schedule = result.unwrap();
+    assert_eq!(
+        schedule.iter().map(|s| s.days).collect::<Vec<_>>(),
+        [2., 3., 4., 6.]
+    );
+    let interval = &schedule[0];
     assert_eq!(interval.days, 2.);
     assert_eq!(interval.vappars, [0.5, 0.]);
     let w = &interval.wells[0];
@@ -56,6 +87,27 @@ UNSUPPORTED
     assert_eq!(w.datum, Some(95.));
     assert_eq!(w.cells().collect::<Vec<_>>(), [0, 1]);
     assert!(w.perf.iter().all(|p| p.wi == 1.5));
+    for interval in &schedule[1..3] {
+        assert_eq!(interval.wells.len(), 1);
+        let w = &interval.wells[0];
+        assert!(w.injector());
+        assert_eq!(w.target, 230.);
+        assert_eq!(w.limit, 80.);
+    }
+    assert_eq!(schedule[3].wells.len(), 2);
+    let mut previous = schedule[2].wells[0].clone();
+    previous.bhp = 60.;
+    previous.perf[1].q[2] = -100.;
+    let mut updated = schedule[3].wells[0].clone();
+    updated.inherit(&previous);
+    assert_eq!(updated.bhp, 60.);
+    assert_eq!(updated.perf[1].q[2], -100.);
+    assert_eq!(updated.target, 300.);
+    assert_eq!(updated.limit, 90.);
+    let mut stopped = w.clone();
+    stopped.inherit(&previous);
+    assert_eq!(stopped.bhp, 0.);
+    assert_eq!(stopped.perf[1].q[2], 0.);
 }
 
 fn well(control: Control) -> Well {
@@ -105,14 +157,37 @@ fn crossflow_conservation_and_voidage_jacobian() {
     ];
     let eval = |s: [State; 2]| s.map(|s| f.eval(s, f64::INFINITY));
     let props = eval(states);
-    for mode in [Control::Stopped, Control::Voidage] {
+    for (mode, rate, limit) in [
+        (Control::Stopped, 0., 0.),
+        (Control::Voidage, 0., 0.),
+        (Control::GasRate, 10., 100.),
+        (Control::GasRate, 1000., 100.),
+        (Control::GasRate, 1e4, 55.),
+    ] {
         let mut w = well(mode);
+        w.target = rate;
+        w.limit = limit;
         w.prepare(&props, f, 50., 20., 0.001);
         let mut sys = system();
         w.assemble(&props, f, &mut sys).unwrap();
         if mode == Control::Stopped {
             assert!(sys.rhs[0].0[0] > 0.);
             assert!((sys.rhs[0] + sys.rhs[1]).norm() < 1e-10);
+        } else if w.injector() {
+            assert!(w.q[0].abs() < 1e-9 && w.q[1].abs() < 1e-9);
+            assert!(w.q[2] < 0.);
+            assert!(w.bhp <= limit);
+            if rate == 1e4 {
+                assert!(w.bhp_limited);
+                assert_eq!(w.bhp, 55.);
+                assert!(-w.q[2] < rate);
+            } else {
+                assert!(!w.bhp_limited);
+                assert!((w.q[2] + rate).abs() < 1e-8);
+            }
+            if rate == 10. {
+                assert!(w.perf[0].q[0] > 0. && w.perf[1].q[0] < 0.);
+            }
         } else {
             // Observed GOR=40 has free gas. Produced GOR<20 has none.
             let target = 1. + (5. - 0.001 * 200. + 0.01 * 100.) / 0.98;

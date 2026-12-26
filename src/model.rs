@@ -67,7 +67,12 @@ pub(crate) struct Face {
 }
 
 /// Conservative two-point flux and both sides of its block Jacobian.
-pub(crate) fn fluxes(faces: &[Face], props: &[Props], sys: &mut System, wet: bool) {
+pub(crate) fn fluxes<const METRIC: bool>(
+    faces: &[Face],
+    props: &[Props],
+    sys: &mut System,
+    wet: bool,
+) {
     for f in faces {
         let (i, j) = (f.i, f.j);
         let (a, b) = (&props[i], &props[j]);
@@ -86,12 +91,20 @@ pub(crate) fn fluxes(faces: &[Face], props: &[Props], sys: &mut System, wet: boo
                 }
                 dp -= f.threshold.copysign(dp);
             }
-            let up = if dp >= 0. { a } else { b };
+            // Hydrostatic cells can differ by a few ulps across CPU and
+            // CUDA. Choose the same upwind derivative on both sides of a
+            // metric face in this case. Do not change the potential itself.
+            let from_i = if METRIC && dp.abs() <= 1e-10 {
+                i < j
+            } else {
+                dp >= 0.
+            };
+            let up = if from_i { a } else { b };
             let m = up.mob[k] * f.trans;
             let flux = m * dp;
             let mut dl = u.1 * m.0;
             let mut dr = v.1 * (-m.0);
-            if dp >= 0. {
+            if from_i {
                 dl = dl + flux.1;
             } else {
                 dr = dr + flux.1;
@@ -104,7 +117,7 @@ pub(crate) fn fluxes(faces: &[Face], props: &[Props], sys: &mut System, wet: boo
                 q.0[2] = flux.0 * rs.0;
                 left.0[2] = dl * rs.0;
                 right.0[2] = dr * rs.0;
-                if dp >= 0. {
+                if from_i {
                     left.0[2] = left.0[2] + rs.1 * flux.0;
                 } else {
                     right.0[2] = right.0[2] + rs.1 * flux.0;
@@ -114,7 +127,7 @@ pub(crate) fn fluxes(faces: &[Face], props: &[Props], sys: &mut System, wet: boo
                 q.0[0] += flux.0 * rv.0;
                 left.0[0] = left.0[0] + dl * rv.0;
                 right.0[0] = right.0[0] + dr * rv.0;
-                if dp >= 0. {
+                if from_i {
                     left.0[0] = left.0[0] + rv.1 * flux.0;
                 } else {
                     right.0[0] = right.0[0] + rv.1 * flux.0;
@@ -438,7 +451,7 @@ impl<'a> Model<'a> {
             sys.rhs[i] = (V(v.mass.map(|m| m.0)) - self.initial[i]) * a;
             sys.a[sys.diag[i]] = Block(v.mass.map(|m| m.1 * a));
         }
-        fluxes(&self.faces, &self.props, sys, self.fluid.wet());
+        fluxes::<false>(&self.faces, &self.props, sys, self.fluid.wet());
         for w in &mut self.wells {
             w.assemble(&self.props, sys);
         }

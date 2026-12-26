@@ -58,7 +58,7 @@ def payload():
 def trial(mode, flags, export=False):
     cmd = ["target/release/darcy-history", DECK, *flags]
     if mode == "gpu":
-        cmd.append("--gpu")
+        cmd.append("--gpu-linear")
     if export:
         cmd += ["--cells", "final.csv", "--verbose"]
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as log:

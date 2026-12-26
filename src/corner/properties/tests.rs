@@ -1,7 +1,7 @@
 use super::*;
 use crate::corner::equil::{initialize, tests::layers};
 
-fn fixture() -> Input {
+pub(super) fn fixture() -> Input {
     let mut d = layers();
     let row = |s: &str| s.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
     for (key, value) in [

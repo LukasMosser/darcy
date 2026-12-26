@@ -38,6 +38,27 @@ impl Interval {
             return Ok(());
         }
         let w = well.ok_or_else(|| format!("{key} before WELSPECS for {name}"))?;
+        if key == "WCONINJE" {
+            if field(r, 1, "") != "GAS"
+                || field(r, 2, "OPEN") != "OPEN"
+                || field(r, 3, "") != "RATE"
+                || !field(r, 5, "").is_empty()
+                || r.iter().skip(7).any(|s| !s.is_empty())
+            {
+                return Err(format!(
+                    "expected open WCONINJE GAS RATE and BHP limit for {name}"
+                ));
+            }
+            w.target = num(field(r, 4, "0"))?;
+            w.limit = num(field(r, 6, "0"))?;
+            if w.target <= 0. || w.limit <= 0. {
+                return Err(format!(
+                    "expected positive gas rate and BHP limit for {name}"
+                ));
+            }
+            w.control = Control::GasRate;
+            return Ok(());
+        }
         if field(r, if key == "COMPDAT" { 5 } else { 1 }, "OPEN") != "OPEN" {
             return Err(format!("only OPEN {key} supported for {name}"));
         }
@@ -90,7 +111,14 @@ impl Interval {
         Ok(())
     }
 
-    fn parse(&mut self, path: &Path, grid: &Grid, depth: usize) -> Result<(), String> {
+    fn parse(
+        &mut self,
+        path: &Path,
+        grid: &Grid,
+        depth: usize,
+        schedule: &mut Vec<Interval>,
+        count: usize,
+    ) -> Result<(), String> {
         if depth > 32 {
             return Err("SCHEDULE INCLUDE nesting exceeds 32".into());
         }
@@ -106,7 +134,7 @@ impl Interval {
                 }
             }
         }
-        while self.days == 0. {
+        while schedule.len() < count {
             let Some((_, key)) = src.next()? else { break };
             match key {
                 "NOECHO" | "ECHO" | "/" => (),
@@ -115,7 +143,13 @@ impl Interval {
                     if file.len() != 1 {
                         return Err("expected SCHEDULE INCLUDE file name".into());
                     }
-                    self.parse(&path.with_file_name(file[0]), grid, depth + 1)?;
+                    self.parse(
+                        &path.with_file_name(file[0]),
+                        grid,
+                        depth + 1,
+                        schedule,
+                        count,
+                    )?;
                 }
                 // No THP or group controls in this interval. Consume the
                 // unused VFP tables and group definitions without storing them.
@@ -132,7 +166,7 @@ impl Interval {
                         src.runs(|_, _, _| Ok(()))?;
                     }
                 }
-                "WELSPECS" | "COMPDAT" | "WCONHIST" | "GRUPTREE" => loop {
+                "WELSPECS" | "COMPDAT" | "WCONHIST" | "WCONINJE" | "GRUPTREE" => loop {
                     let r = src.record()?;
                     if r.is_empty() {
                         break;
@@ -141,7 +175,7 @@ impl Interval {
                         self.record(key, &r, grid)?;
                     }
                 },
-                "ZIPPY2" | "NETBALAN" | "WPAVE" => {
+                "ZIPPY2" | "NETBALAN" | "WPAVE" | "RPTSCHED" => {
                     src.record()?;
                 }
                 "TUNING" => {
@@ -159,21 +193,60 @@ impl Interval {
                     self.vappars = [num(field(&r, 0, "0"))?, num(field(&r, 1, "0"))?];
                 }
                 "DATES" => {
-                    self.days =
-                        ((calendar_day(&src.record()?)? - self.start) * 86400.).round() / 86400.;
-                    if self.days <= 0. {
-                        return Err("first DATES must follow START".into());
+                    while schedule.len() < count {
+                        let row = src.record()?;
+                        if row.is_empty() {
+                            break;
+                        }
+                        let day = ((calendar_day(&row)? - self.start) * 86400.).round() / 86400.;
+                        if day <= self.days {
+                            return Err("DATES must increase strictly after START".into());
+                        }
+                        self.days = day;
+                        self.validate()?;
+                        // The controls preceding this date apply until that date.
+                        // Subsequent edits affect only future snapshots.
+                        schedule.push(self.clone());
                     }
                 }
-                _ => return Err(format!("unsupported first interval keyword {key}")),
+                "END" => break,
+                _ => {
+                    return Err(format!(
+                        "unsupported schedule keyword {key} after day {}",
+                        self.days
+                    ))
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        if self.drsdt.is_some() {
+            return Err("active DRSDT not supported in metric history".into());
+        }
+        if self.initial_dt <= 0. || self.max_dt <= 0. || self.growth < 1. {
+            return Err("expected valid TUNING timesteps".into());
+        }
+        for w in &self.wells {
+            if w.perf.is_empty() || matches!(w.control, Control::Unspecified) {
+                return Err(format!("missing COMPDAT or well controls for {}", w.name));
             }
         }
         Ok(())
     }
 }
 
-/// Parse just the controls between SCHEDULE and the first DATES record.
-pub fn read(path: impl AsRef<Path>, reservoir: &Reservoir) -> Result<Interval, String> {
+/// Parse the first count report dates. Each snapshot contains all wells
+/// and controls in effect for the interval ending on that date.
+pub fn read_schedule(
+    path: impl AsRef<Path>,
+    reservoir: &Reservoir,
+    count: usize,
+) -> Result<Vec<Interval>, String> {
+    if count == 0 {
+        return Err("expected at least one report date".into());
+    }
     let start = reservoir
         .input
         .records("START")?
@@ -186,21 +259,13 @@ pub fn read(path: impl AsRef<Path>, reservoir: &Reservoir) -> Result<Interval, S
         growth: 3.,
         ..Default::default()
     };
-    interval.parse(path.as_ref(), &reservoir.grid, 0)?;
-    if interval.drsdt.is_some() {
-        return Err("active DRSDT not supported in metric history".into());
+    let mut schedule = Vec::new();
+    interval.parse(path.as_ref(), &reservoir.grid, 0, &mut schedule, count)?;
+    if schedule.len() != count {
+        return Err(format!(
+            "requested {count} report dates, found {}",
+            schedule.len()
+        ));
     }
-    if interval.days <= 0.
-        || interval.initial_dt <= 0.
-        || interval.max_dt <= 0.
-        || interval.growth < 1.
-    {
-        return Err("expected first DATES and valid TUNING timesteps".into());
-    }
-    for w in &interval.wells {
-        if w.perf.is_empty() || matches!(w.control, Control::Unspecified) {
-            return Err(format!("missing COMPDAT or WCONHIST for {}", w.name));
-        }
-    }
-    Ok(interval)
+    Ok(schedule)
 }

@@ -1,4 +1,4 @@
-//! History producers with explicit METRIC well indices. Surface component
+//! History producers and gas injectors with explicit METRIC well indices. Surface component
 //! rates are oil, water, gas (m³/day), positive from cell to well.
 use super::properties::undersaturated_oil;
 use crate::fluid::{c, Fluid, Props, D};
@@ -7,10 +7,11 @@ use crate::linear::{System, V};
 mod schedule;
 #[cfg(test)]
 mod tests;
-pub use schedule::read;
+pub use schedule::read_schedule;
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Interval {
+    /// End of the interval, as elapsed days from START.
     pub days: f64,
     pub initial_dt: f64,
     pub max_dt: f64,
@@ -27,6 +28,7 @@ enum Control {
     Unspecified,
     Voidage,
     Stopped,
+    GasRate,
 }
 
 #[derive(Default, Clone)]
@@ -35,6 +37,8 @@ pub struct Well {
     pub bhp: f64,
     pub q: [f64; 3],
     pub target: f64,
+    limit: f64,
+    bhp_limited: bool,
     datum: Option<f64>,
     control: Control,
     observed: [f64; 3],
@@ -100,6 +104,28 @@ fn local_density(v: &Props) -> f64 {
 }
 
 impl Well {
+    pub fn injector(&self) -> bool {
+        self.control == Control::GasRate
+    }
+
+    /// Carry the accepted column into a new rate target. Never seed a gas
+    /// injector from a stopped producer's crossflow or a changed well path.
+    pub fn inherit(&mut self, old: &Self) {
+        if self.name != old.name
+            || self.control != old.control
+            || self.datum != old.datum
+            || !self.cells().eq(old.cells())
+        {
+            return;
+        }
+        self.bhp = old.bhp;
+        self.q = old.q;
+        for (p, previous) in self.perf.iter_mut().zip(&old.perf) {
+            p.head = previous.head;
+            p.q = previous.q;
+        }
+    }
+
     pub fn cells(&self) -> impl Iterator<Item = usize> + '_ {
         self.perf.iter().map(|p| p.cell)
     }
@@ -114,7 +140,9 @@ impl Well {
     /// depth differences for deviated wells. A stopped well has no net flow.
     pub fn prepare(&mut self, props: &[Props], f: &Fluid, pressure: f64, rs: f64, rv: f64) {
         self.field = [pressure, rs, rv];
-        self.target = voidage(f, self.field, self.observed.map(c)).0;
+        if !self.injector() {
+            self.target = voidage(f, self.field, self.observed.map(c)).0;
+        }
         self.heads(props, f);
     }
 
@@ -128,7 +156,10 @@ impl Well {
                 (self.perf[j - 1].depth, self.perf[j - 1].head)
             };
             flow = flow + V(perf.q);
-            let rho = if self.control == Control::Stopped || flow.norm() < 1e-12 {
+            let rho = if self.injector() && flow.norm() < 1e-12 {
+                let p = props[perf.cell].pressure[0];
+                f.rho[2] * f.gas_pvt(p, c(0.))[0].0
+            } else if self.control == Control::Stopped || flow.norm() < 1e-12 {
                 local_density(&props[perf.cell])
             } else {
                 let p = c(self.bhp + (h + perf.head) * 0.5);
@@ -149,16 +180,26 @@ impl Well {
     // At BHP b, all inflows mix before flowing back to any lower-pressure
     // cells. A single zero-net-flow equation thus balances *each* component,
     // including when the well has zero ORAT and internal crossflow.
-    // 'active' selects one cell's three AD directions, or none for d/db.
+    // 'active' selects one cell's three AD directions, or none for d/dx.
     fn rates(
         &self,
         props: &[Props],
         f: &Fluid,
-        b: D,
+        x: D,
         active: Option<usize>,
         q: &mut [[D; 3]],
     ) -> D {
-        let mut mix = [c(0.); 3];
+        // Injection adds a surface gas stream to any reservoir inflows.
+        // At the pressure ceiling the local unknown changes from BHP to
+        // signed gas rate. The residual decreases with x in either mode.
+        let (b, gas) = if self.bhp_limited {
+            (c(self.limit), -x)
+        } else if self.injector() {
+            (x, c(self.target))
+        } else {
+            (x, c(0.))
+        };
+        let mut mix = [c(0.), c(0.), gas];
         for (p, row) in self.perf.iter().zip(q.iter_mut()) {
             let v = &props[p.cell];
             let local = |x: D| if active == Some(p.cell) { x } else { c(x.0) };
@@ -188,6 +229,9 @@ impl Well {
                 fraction = fraction + back;
             }
         }
+        if self.injector() {
+            return mix[2] * fraction;
+        }
         let rate = if self.control == Control::Stopped {
             mix[0] + mix[1] + mix[2]
         } else {
@@ -197,7 +241,12 @@ impl Well {
     }
 
     // Safeguard the BHP Newton solve across changes in flow direction.
-    fn solve(&mut self, props: &[Props], f: &Fluid, q: &mut [[D; 3]]) -> Result<f64, String> {
+    fn solve(
+        &mut self,
+        props: &[Props],
+        f: &Fluid,
+        q: &mut [[D; 3]],
+    ) -> Result<(f64, f64), String> {
         let mut lo = f64::INFINITY;
         let mut hi = f64::NEG_INFINITY;
         for p in &self.perf {
@@ -205,13 +254,21 @@ impl Well {
             lo = lo.min(pressure);
             hi = hi.max(pressure);
         }
-        if self.control == Control::Voidage {
+        self.bhp_limited = false;
+        if self.injector() {
+            hi = self.limit;
+            if self.rates(props, f, c(hi), None, q).0 > 0. {
+                self.bhp_limited = true;
+                lo = -self.target;
+                hi = 0.;
+            }
+        } else if self.control == Control::Voidage {
             lo = 1.01325;
         }
-        let mut b = (lo + hi) * 0.5;
+        let mut x = (lo + hi) * 0.5;
         let mut iterations = 0;
         let slope = loop {
-            let error = self.rates(props, f, D(b, V([1., 0., 0.])), None, q);
+            let error = self.rates(props, f, D(x, V([1., 0., 0.])), None, q);
             let slope = error.1 .0[0];
             if !error.0.is_finite() || !slope.is_finite() || slope >= 0. {
                 return Err(format!("invalid productivity for {}", self.name));
@@ -227,18 +284,18 @@ impl Well {
                 ));
             }
             if error.0 > 0. {
-                lo = b;
+                lo = x;
             } else {
-                hi = b;
+                hi = x;
             }
-            let next = b - error.0 / slope;
-            b = if lo < next && next < hi {
+            let next = x - error.0 / slope;
+            x = if lo < next && next < hi {
                 next
             } else {
                 (lo + hi) * 0.5
             };
         };
-        self.bhp = b;
+        self.bhp = if self.bhp_limited { self.limit } else { x };
         self.q = [0.; 3];
         for (p, row) in self.perf.iter_mut().zip(q) {
             p.q = row.map(|x| x.0);
@@ -249,32 +306,32 @@ impl Well {
         if self.control == Control::Stopped {
             self.q = [0.; 3];
         }
-        Ok(slope)
+        Ok((x, slope))
     }
 
     /// Eliminate BHP locally and differentiate the constraint implicitly.
     pub fn assemble(&mut self, props: &[Props], f: &Fluid, sys: &mut System) -> Result<(), String> {
         let mut q = vec![[c(0.); 3]; self.perf.len()];
-        if self.bhp == 0. && self.control == Control::Voidage {
-            // At startup there is no accepted column. Predict the inflows
-            // with mobility-weighted cell densities and flash that column
-            // once at the resulting flowing pressures before coupling.
+        if self.bhp == 0. && (self.control == Control::Voidage || self.injector()) {
+            // At startup there is no accepted column. Predict the flows
+            // from local densities and flash that column once at the
+            // resulting flowing pressures before coupling.
             self.solve(props, f, &mut q)?;
             self.heads(props, f);
         }
-        let slope = self.solve(props, f, &mut q)?;
+        let (x, slope) = self.solve(props, f, &mut q)?;
         for p in &self.perf {
             sys.rhs[p.cell] = sys.rhs[p.cell] + V(p.q);
         }
         let mut jac = q.clone();
         for j in self.cells() {
-            let error = self.rates(props, f, c(self.bhp), Some(j), &mut jac);
-            let db = error.1 * (-1. / slope);
+            let error = self.rates(props, f, c(x), Some(j), &mut jac);
+            let dx = error.1 * (-1. / slope);
             for ((p, deriv), partial) in self.perf.iter().zip(&jac).zip(&q) {
                 let e = sys.index(p.cell, j);
                 for k in 0..3 {
                     let row = &mut sys.a[e].0[k];
-                    *row = *row + deriv[k].1 + db * partial[k].1 .0[0];
+                    *row = *row + deriv[k].1 + dx * partial[k].1 .0[0];
                 }
             }
         }

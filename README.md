@@ -2,7 +2,7 @@
 
 A fully implicit black-oil simulator in Rust. Darcy models oil, water and gas, including gas dissolving into oil and oil condensing from wet gas. The default build uses only the Rust standard library. Large pressure systems can use multithreaded algebraic multigrid. The optional CUDA backend runs three-phase black oil and has a specialized solver for large waterfloods.
 
-The general CPU solver runs 11 unmodified decks from [OPM/opm-tests](https://github.com/OPM/opm-tests/tree/9707edc3cc965f107bd00234b61dd8f4b180f586) covering SPE1, SPE3, SPE9 and SPE10 model 1. The CUDA solver also runs the full [SPE10 model 2 benchmark](results/spe10/README.md). The Cartesian solvers support a [documented subset of OPM Flow keywords](docs/keywords.md) in FIELD units. The METRIC corner-point solver runs [Norne ATW 2013 through its first eight days](results/norne/history/README.md) with CPU or CUDA linear solves. Later history intervals, general group controls, aquifers, solvents, restart files and SPE5 remain open.
+The general CPU solver runs 11 unmodified decks from [OPM/opm-tests](https://github.com/OPM/opm-tests/tree/9707edc3cc965f107bd00234b61dd8f4b180f586) covering SPE1, SPE3, SPE9 and SPE10 model 1. The CUDA solver also runs the full [SPE10 model 2 benchmark](results/spe10/README.md). The Cartesian solvers support a [documented subset of OPM Flow keywords](docs/keywords.md) in FIELD units. The METRIC corner-point solver runs [Norne ATW 2013 through day 143](results/norne/extended/README.md) with CPU or CUDA reservoir assembly and linear solves. Later history intervals, general group controls, aquifers, solvents, restart files and SPE5 remain open.
 
 ## Run a case
 
@@ -38,16 +38,16 @@ Input decks can open local files through `INCLUDE`. Use trusted inputs. CSV goes
 
 ## Norne corner-point simulation
 
-`darcy-history` advances the fully implicit three-phase model from 6 to 14 November 1997. Rust handles the 44,431-cell reservoir, all 18 well connections and nonlinear iterations. The optional H100 path solves each linear system with GPU CPR-AMG. It includes the transfer of the assembled matrix and the return of the correction.
+`darcy-history` advances Norne from 6 November 1997 through 29 March 1998 on 44,431 active cells. The first seven report dates include a conversion to gas injection, production target changes and a fourth well. The default stops after the first date. Use `--intervals 7` for the longer run.
 
 ```sh
 python3 bench/norne/fetch.py
-DARCY_AMG_THREADS=1 cargo run --release --locked --bin darcy-history -- .data/norne/NORNE_ATW2013.DATA
-# With CUDA
-cargo run --release --locked --features cuda --bin darcy-history -- .data/norne/NORNE_ATW2013.DATA --gpu
+DARCY_AMG_THREADS=1 cargo run --release --locked --bin darcy-history -- .data/norne/NORNE_ATW2013.DATA --intervals 7
+# With CUDA and the ten substep endpoints used in the Flow comparison
+cargo run --release --locked --features cuda --bin darcy-history -- .data/norne/NORNE_ATW2013.DATA --intervals 7 --endpoints bench/norne/steps.txt --gpu
 ```
 
-On one CPU, median process time was **2.36 s for Darcy and 6.48 s for Flow**. On a separate host, adding the H100 reduced Darcy's time from **2.46 s to 1.25 s**. Day-eight GPU pressure RMSE against Flow was **0.00077 bar**. See the [paired measurements, cell errors and JutulDarcy diagnostic](results/norne/history/README.md) and [supported schedule](docs/corner-point.md#first-history-interval).
+On the same H100 host, median elapsed time fell from **3.36 s to 1.21 s** when CUDA assembled the reservoir residual and Jacobian in addition to solving the linear system. CPU-only Darcy took **10.17 s** there. On a separate one-core worker, Darcy took **8.28 s** and OPM Flow took **14.31 s**. Both comparisons used the same substep endpoints. Day-143 H100 pressure RMSE against Flow was **0.00107 bar**. See the [timings, validation and reproduction commands](results/norne/extended/README.md), [schedule and GPU options](docs/corner-point.md#norne-history) and [earlier eight-day study](results/norne/history/README.md).
 
 ### Inspect the initial state
 

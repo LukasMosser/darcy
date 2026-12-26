@@ -1,5 +1,9 @@
 # Norne ATW 2013 through day 8
 
+The [143-day study](../extended/README.md) extends this test through gas
+injection and a new producer. The GPU timings below use host assembly,
+now selected by `darcy-history --gpu-linear`.
+
 Darcy advanced the [original Norne deck](https://github.com/OPM/opm-tests/blob/9707edc3cc965f107bd00234b61dd8f4b180f586/norne/NORNE_ATW2013.DATA)
 from **6 to 14 November 1997** on 44,431 active cells with 132,151 connections.
 It stopped at the first schedule date. All three wells and 18 completions
