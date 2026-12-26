@@ -245,7 +245,8 @@ impl Fluid {
         }
     }
 
-    fn oil_pvt(&self, p: D, rs: D) -> [D; 2] {
+    /// Pressure and component volume units follow the supplied PVT tables.
+    pub(crate) fn oil_pvt(&self, p: D, rs: D) -> [D; 2] {
         if !self.live() {
             return self.dead.eval(p, false);
         }
@@ -274,7 +275,8 @@ impl Fluid {
     }
 
     // Interpolate PVTG at the same fraction of saturated Rv on each isobar.
-    fn gas_pvt(&self, p: D, rv: D) -> [D; 2] {
+    /// Pressure and component volume units follow the supplied PVT tables.
+    pub(crate) fn gas_pvt(&self, p: D, rv: D) -> [D; 2] {
         if !self.wet() {
             return self.gas.eval(p, false);
         }

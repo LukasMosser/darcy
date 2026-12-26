@@ -1,5 +1,6 @@
-//! Cartesian, fully implicit black-oil simulation in FIELD units.
+//! Fully implicit FIELD black oil and METRIC corner-point initialization.
 mod amg;
+pub mod corner;
 pub mod deck;
 mod fluid;
 mod linear;

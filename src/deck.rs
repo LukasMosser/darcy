@@ -103,7 +103,7 @@ fn require(ok: bool, reason: &str) -> Parse<()> {
     }
 }
 
-fn num(s: &str) -> Parse<f64> {
+pub(crate) fn num(s: &str) -> Parse<f64> {
     let v = if s.contains(['d', 'D']) {
         s.replace(['d', 'D'], "e").parse::<f64>()
     } else {
@@ -182,14 +182,14 @@ fn calendar_day(row: &[&str]) -> Parse<f64> {
 // A deck may contain slashes in quoted paths and stars in well patterns.
 // Keep the raw slices borrowed until we know which kind of record this is.
 #[derive(Clone)]
-struct Input<'a> {
+pub(crate) struct Input<'a> {
     lines: std::str::Lines<'a>,
     rest: &'a str,
     line: usize,
 }
 
 impl<'a> Input<'a> {
-    fn new(text: &'a str) -> Self {
+    pub(crate) fn new(text: &'a str) -> Self {
         Self {
             lines: text.lines(),
             rest: "",
@@ -197,8 +197,22 @@ impl<'a> Input<'a> {
         }
     }
 
+    // A slash can be followed by free-form annotations, including another
+    // slash in a date or well name. Used by the line-oriented corner reader.
+    pub(crate) fn skip_annotation(&mut self) {
+        // Keep consecutive slash records on the same line. Free text
+        // after a record (e.g. "updated 22/7") starts with a letter.
+        if self
+            .rest
+            .trim_start()
+            .starts_with(|c: char| c.is_ascii_alphabetic())
+        {
+            self.rest = "";
+        }
+    }
+
     // Tokenize on demand. A dense include can contain millions of numbers.
-    fn next(&mut self) -> Parse<Option<(usize, &'a str)>> {
+    pub(crate) fn next(&mut self) -> Parse<Option<(usize, &'a str)>> {
         loop {
             let s = self
                 .rest
@@ -233,7 +247,10 @@ impl<'a> Input<'a> {
 
     // Visit each literal or run once, with the expanded start/count. This
     // avoids both reparsing repeated numbers and building temporary arrays.
-    fn runs(&mut self, mut visit: impl FnMut(usize, usize, &'a str) -> Parse<()>) -> Parse<usize> {
+    pub(crate) fn runs(
+        &mut self,
+        mut visit: impl FnMut(usize, usize, &'a str) -> Parse<()>,
+    ) -> Parse<usize> {
         let mut pos = 0;
         while let Some((_, word)) = self.next()? {
             if word == "/" {
@@ -260,7 +277,7 @@ impl<'a> Input<'a> {
         Err("unterminated slash record".into())
     }
 
-    fn record(&mut self) -> Parse<Vec<&'a str>> {
+    pub(crate) fn record(&mut self) -> Parse<Vec<&'a str>> {
         let mut out = Vec::new();
         self.runs(|pos, n, v| {
             out.resize(pos + n, v);

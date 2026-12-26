@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 default-run = "darcy"
 license = "Apache-2.0"
-description = "Fully implicit Cartesian black-oil reservoir simulator"
+description = "Fully implicit black-oil simulator and corner-point reservoir initializer"
 
 [profile.release]
 lto = "thin"
