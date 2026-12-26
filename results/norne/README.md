@@ -7,9 +7,10 @@ pairs** in OPM Flow 2024.10. In every active cell the initial pressure,
 water saturation, gas saturation, dissolved gas ratio and vaporized oil
 ratio agree at the precision of Flow's restart file.
 
-This is a CPU initialization result. Darcy stops before the first history
-step. See the [implementation and limitations](../../docs/corner-point.md)
-and the [remaining field simulation work](../../docs/industry-benchmarks.md).
+This page covers CPU initialization. The [first history report](history/README.md)
+extends the comparison to day 8 on CPU and GPU. See the [implementation
+and limitations](../../docs/corner-point.md) and [remaining field simulation
+work](../../docs/industry-benchmarks.md).
 
 ![Darcy's initial hydrocarbon saturation, fluid profiles by equilibrium region and pressure by depth](initial.svg)
 

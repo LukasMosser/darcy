@@ -16,6 +16,12 @@ The optional positional argument stops at an elapsed day, shortening the last in
 
 ## What runs where
 
+The FIELD path below runs assembly and linear algebra on the device. The
+[METRIC history path](corner-point.md#first-history-interval) reuses the
+graph-based GPU linear solver via [a separate Rust interface](../src/blackoil/linear.rs).
+It keeps regional fluids, well assembly and Newton updates on the host.
+The two paths call the same CUDA pressure setup and BiCGSTAB kernels.
+
 - [Rust](../src/blackoil.rs) reads the schedule, initializes the reservoir using the same [grid builder](../src/model.rs) as the CPU solver, and orders the active cells. It packs two-point transmissibilities, signed depth differences, well connections, probe indices and fluid tables once for each simulation.
 - [Device fluid functions](../cuda/fluid.cuh) evaluate pressure-dependent phase properties, component accumulation, capillary pressure, relative permeability and three forward derivatives in double precision. The third primary variable is solution gas ratio in undersaturated oil, gas saturation when both hydrocarbons are present, or vaporized oil ratio in undersaturated gas. Switching, dissolution limits, condensation and the update bounds follow the [CPU equations](numerics.md).
 - [CUDA kernels](../cuda/blackoil.cu) form one row per cell. Oil flux carries dissolved gas at the upstream oil composition. Gas flux carries vaporized oil at the upstream gas composition. Each perforated well solves its rate or bottom-hole pressure constraint, including pressure derivatives between perforations. The GPU evaluates component imbalance before transforming the Jacobian to reservoir volume rows.

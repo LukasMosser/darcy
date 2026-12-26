@@ -2,7 +2,7 @@
 
 A fully implicit black-oil simulator in Rust. Darcy models oil, water and gas, including gas dissolving into oil and oil condensing from wet gas. The default build uses only the Rust standard library. Large pressure systems can use multithreaded algebraic multigrid. The optional CUDA backend runs three-phase black oil and has a specialized solver for large waterfloods.
 
-The general CPU solver runs 11 unmodified decks from [OPM/opm-tests](https://github.com/OPM/opm-tests/tree/9707edc3cc965f107bd00234b61dd8f4b180f586) covering SPE1, SPE3, SPE9 and SPE10 model 1. The CUDA solver also runs the full [SPE10 model 2 benchmark](results/spe10/README.md). The time-dependent solvers support a [documented subset of OPM Flow keywords](docs/keywords.md) for single-region Cartesian FIELD models. A separate Rust initializer supports METRIC corner-point geometry and regional equilibrium on [Norne ATW 2013](results/norne/README.md). Time stepping on corner-point grids, group controls, crossflow, aquifers, solvents, restart files and SPE5 remain open.
+The general CPU solver runs 11 unmodified decks from [OPM/opm-tests](https://github.com/OPM/opm-tests/tree/9707edc3cc965f107bd00234b61dd8f4b180f586) covering SPE1, SPE3, SPE9 and SPE10 model 1. The CUDA solver also runs the full [SPE10 model 2 benchmark](results/spe10/README.md). The Cartesian solvers support a [documented subset of OPM Flow keywords](docs/keywords.md) in FIELD units. The METRIC corner-point solver runs [Norne ATW 2013 through its first eight days](results/norne/history/README.md) with CPU or CUDA linear solves. Later history intervals, general group controls, aquifers, solvents, restart files and SPE5 remain open.
 
 ## Run a case
 
@@ -36,7 +36,20 @@ Input decks can open local files through `INCLUDE`. Use trusted inputs. CSV goes
 | `--linear-tol X` | Set the relative linear residual tolerance, default 0.01 |
 | `--verbose` | Print convergence and accepted step diagnostics |
 
-## Norne corner-point initialization
+## Norne corner-point simulation
+
+`darcy-history` advances the fully implicit three-phase model from 6 to 14 November 1997. Rust handles the 44,431-cell reservoir, all 18 well connections and nonlinear iterations. The optional H100 path solves each linear system with GPU CPR-AMG. It includes the transfer of the assembled matrix and the return of the correction.
+
+```sh
+python3 bench/norne/fetch.py
+DARCY_AMG_THREADS=1 cargo run --release --locked --bin darcy-history -- .data/norne/NORNE_ATW2013.DATA
+# With CUDA
+cargo run --release --locked --features cuda --bin darcy-history -- .data/norne/NORNE_ATW2013.DATA --gpu
+```
+
+On one CPU, median process time was **2.36 s for Darcy and 6.48 s for Flow**. On a separate host, adding the H100 reduced Darcy's time from **2.46 s to 1.25 s**. Day-eight GPU pressure RMSE against Flow was **0.00077 bar**. See the [paired measurements, cell errors and JutulDarcy diagnostic](results/norne/history/README.md) and [supported schedule](docs/corner-point.md#first-history-interval).
+
+### Inspect the initial state
 
 `darcy-init` builds the faulted grid, computes transmissibilities and initializes oil, water, free gas, dissolved gas and vaporized oil. It stops at day zero. Run the included six-cell model or fetch the [pinned Norne deck](results/norne/README.md).
 
@@ -69,7 +82,7 @@ The general CPU and GPU solvers share the options above. Use `--repeat N` to rer
 
 The [Model 1 benchmark](results/model1/README.md) covers 8,000 days of gas displacement on 2,000 active cells. Darcy took a median **3.07 seconds** per H100 process. Final oil and gas production differed by −0.029% and +0.0095% from CPU Flow 2026.10. The comparison includes GPU and CPU runs of Flow and JutulDarcy, a CPU Darcy baseline, and errors over all 800 reports.
 
-The [three-phase pressure solver](docs/blackoil-cuda.md#choosing-the-gpu-preconditioner) supports block reduction on narrow matrices and aggregation AMG on wider graphs. See the [Norne initialization reference and industry benchmark guide](docs/industry-benchmarks.md) for field-scale requirements beyond the current Cartesian solver.
+The [three-phase pressure solver](docs/blackoil-cuda.md#choosing-the-gpu-preconditioner) supports block reduction on narrow matrices and aggregation AMG on wider graphs. The [industry benchmark guide](docs/industry-benchmarks.md) covers field-scale cases and the remaining Norne schedule.
 
 ## SPE10 model 2 on NVIDIA GPUs
 

@@ -1,10 +1,10 @@
-# Metric corner-point initialization
+# Metric corner-point initialization and history
 
 `darcy-init` loads a trusted Eclipse-style METRIC deck, builds the grid and
 the two-point transmissibility graph, and computes initial pressure, saturation,
 composition and component volumes. It stops at `SUMMARY`, `SCHEDULE` or `END`.
 The [Norne comparison](../results/norne/README.md) covers this static path.
-The [time-dependent solvers](keywords.md) retain their Cartesian FIELD input.
+The [first history interval](#first-history-interval) uses the same METRIC grid. The [Cartesian solvers](keywords.md) retain their FIELD input.
 
 ```sh
 cargo build --locked --release --bin darcy-init
@@ -109,3 +109,75 @@ and [material law manager](https://github.com/OPM/opm-common/blob/release%2F2024
 - The initializer retains static metadata for hysteresis, tracers and
   `THPRES`. It does not evaluate displacement, wells, group or history
   controls, or generate a restart file. No CUDA kernels run on this path.
+
+## First history interval
+
+The [history solver](../src/corner/history.rs) reads the original deck and
+stops at the first `DATES` record. For the pinned Norne input this is
+14 November 1997. It takes no initial data from Flow. The
+[comparison](../results/norne/history/README.md) uses Flow solely as a reference.
+
+```sh
+python3 bench/norne/fetch.py
+cargo build --release --locked --bin darcy-history
+DARCY_AMG_THREADS=1 target/release/darcy-history .data/norne/NORNE_ATW2013.DATA --cells .data/final.csv
+```
+
+The library entry point is `darcy::corner::history::first_interval(path, &options, gpu)`.
+The CLI prints JSON with a report per accepted substep, final completions,
+solver counters and timings in seconds. The optional CSV gives zero-based
+global IDs, oil pressure in bar absolute, Sw, Sg, Rs and Rv. Completion
+coordinates are one-based. Rates are signed standard m³/day, positive
+for production. Component arrays use oil, water, gas order.
+
+### Equations and controls
+
+- The three cell unknowns are oil pressure, Sw and one of Sg, Rs and Rv.
+  The [metric properties](../src/corner/properties.rs) differentiate PVT,
+  rock compressibility, capillarity and scaled permeability with respect
+  to the current variables. Water-filled cells keep Sg as an unknown to
+  avoid a singular solution-ratio column. History uses reversible,
+  nondirectional three-point scaling (`SCALECRS YES`) and supports Carlson
+  relative-permeability hysteresis (`SATOPTS HYSTER`, `EHYSTR` model 0, KR).
+  Saturation extrema advance only on accepted steps.
+- Each explicit `THPRES` barrier applies to the phase potential difference
+  including gravity across its `EQLNUM` pair. Inside the dead band the
+  flux and derivative vanish. Outside, subtract the signed threshold.
+  Unlisted region pairs have zero threshold. The shared
+  [flux assembly](../src/model.rs) uses upstream phase mobility and
+  carries solution gas with oil and vaporized oil with gas.
+- The [schedule reader](../src/corner/wells/schedule.rs) expands includes
+  after `SCHEDULE`. It requires open `WELSPECS` and `COMPDAT` completions
+  with explicit positive connection factors. These already account for
+  direction and skin. It does not calculate missing directional factors.
+  The deck's `VAPPARS` supersedes the earlier `DRSDT`. An active `DRSDT`
+  at the first date is unsupported.
+- The [well equations](../src/corner/wells.rs) handle `WCONHIST RESV`
+  production and zero-target `ORAT` wells with crossflow. Observed and
+  predicted production convert independently to reservoir volume at
+  the previous hydrocarbon-pore-volume-weighted conditions. The solver
+  predicts initial hydrostatic heads from inflows, then uses the previous
+  accepted segment rates. Zero-rate wells mix inflows and return them
+  to lower-pressure cells, conserving each component. A bracketed Newton
+  solve eliminates bottom-hole pressure. Differentiating the well constraint
+  couples all completed cells in the reservoir matrix.
+- `TUNING` supplies initial step size, maximum step size and growth factor.
+  Other iteration limits and tolerances use Darcy defaults. A failed
+  Newton or Krylov iteration restores the accepted primary variables and
+  well state and halves the timestep. Invalid productivity, unreachable
+  targets and CUDA setup errors stop the run. Use `--max-dt 1` for daily
+  substeps. Default CNV, material balance and relative linear tolerances
+  are 1e-4, 1e-7 and 0.01.
+
+On the CPU, the default block ILU(0) solver can use a pressure AMG stage
+on wide graphs via `DARCY_AMG_THREADS`. The paired CPU benchmarks used one
+thread. With `--features cuda` and `--gpu`, the host builds the graph once
+and sends normalized 3 × 3 blocks and residuals at each Newton iteration.
+CUDA updates Galerkin operators, applies aggregation AMG and block DILU,
+and solves the full system with BiCGSTAB. Only the correction and counters
+return to the host. A GPU request fails explicitly if CUDA is unavailable.
+
+This path covers the first Norne interval only. VFP tables, network
+settings and group definitions are consumed without activating THP,
+network or group equations. Later schedule events, tracer transport,
+general injection controls and restart file output remain unsupported.

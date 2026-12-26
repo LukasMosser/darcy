@@ -1,8 +1,9 @@
 # Industry benchmark readiness
 
-**Norne ATW 2013 is validated through day zero.** The next target is the
-first history interval, 6–14 November 1997. See the [measured comparison](../results/norne/README.md)
-for grid, initial state, fluid inventories and initialization costs. The three
+**Norne ATW 2013 now runs through 14 November 1997.** See the
+[day-zero comparison](../results/norne/README.md) for grid and fluid
+inventories and the [first eight days](../results/norne/history/README.md)
+for well rates, pressures, cell errors, CPU costs and GPU acceleration. The three
 other cases below isolate different modeling requirements and remain untested.
 
 From the repository root, run `python3 bench/model1/scan.py`. The
@@ -58,16 +59,15 @@ uv run --no-project --with modal==1.6.4 modal run bench/model1/norne.py
    use separate solution-ratio tables. The [validation](../results/norne/comparison.json)
    includes the active mask, every connection, one initial state per cell
    and inventories by equilibrium region.
-2. **Displacement is next.** Connect the metric state, well geometry and
-   precomputed transmissibilities to the Newton residual and Jacobian.
-   Preserve regional capillary scaling and component units. Implement
-   [hysteresis, threshold pressures and tracers](https://github.com/OPM/opm-tests/blob/9707edc3cc965f107bd00234b61dd8f4b180f586/norne/NORNE_ATW2013.DATA#L266-L396).
-   Verify hydrostatic stability, saturation reversals, threshold fluxes,
-   component conservation and rollback before timing the CPU or GPU solver.
-3. **History controls.** The [schedule](https://github.com/OPM/opm-tests/blob/9707edc3cc965f107bd00234b61dd8f4b180f586/norne/INCLUDE/BC0407_HIST01122006.SCH#L124-L214)
-   starts with directional completions, connection-specific factors and
-   `WCONHIST` reservoir-volume control. First match 6–14 November 1997.
-   Then handle changing completions, shut-ins, tracer injection and
+2. **First interval complete.** The [METRIC history path](corner-point.md#first-history-interval)
+   advances through the [first date](https://github.com/OPM/opm-tests/blob/9707edc3cc965f107bd00234b61dd8f4b180f586/norne/INCLUDE/BC0407_HIST01122006.SCH#L124-L214).
+   It uses explicit directional connection factors, reservoir-volume
+   history control, crossflow, regional pressure thresholds, endpoint
+   scaling and hysteresis. Both CPU and H100 runs have matched
+   Flow reference runs with default and one-day step limits.
+3. **Later history.** The next interval changes D-1H's historical targets.
+   Preserve the accepted state and well column when applying schedule
+   events. Later changes include new completions, shut-ins, tracers and
    [group injection control](https://github.com/OPM/opm-tests/blob/9707edc3cc965f107bd00234b61dd8f4b180f586/norne/INCLUDE/BC0407_HIST01122006.SCH#L8691-L8698).
    The history has 58 `COMPDAT`, 47 `WELOPEN` and 247 `DATES` blocks through
    [1 December 2006](https://github.com/OPM/opm-tests/blob/9707edc3cc965f107bd00234b61dd8f4b180f586/norne/INCLUDE/BC0407_HIST01122006.SCH#L9538-L9569).

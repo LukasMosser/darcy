@@ -1,0 +1,67 @@
+{
+  "active": 44417,
+  "comparable": false,
+  "controls": "https://github.com/sintefmath/JutulDarcy.jl/blob/v0.3.10/src/input_simulation/data_input.jl#L1972-L2014",
+  "days": [
+    1.0,
+    3.25,
+    8.0
+  ],
+  "deck_sha256": "14727979bd68765e91df273938b365e178803de3a969b94dc73529bb6958c240",
+  "final": {
+    "FGPR": 474654.3333395258,
+    "FGPT": 3797365.7282274384,
+    "FOPR": 4371.289833907398,
+    "FOPT": 34961.37409516878,
+    "FPR": 271.3221520028516,
+    "FWPR": 4.504288537235843,
+    "FWPT": 44.30005400945055,
+    "WBHP_D-1H": 219.59341029245883
+  },
+  "julia": "1.11.6",
+  "manifest_sha256": "8c755885fe0b7eb50a370abed996f7c747843757ee179911defa6729782493d5",
+  "model_messages": [
+    "Unsupported keyword: Keyword DRSDT was present, but is not supported.",
+    "Unsupported keyword: Keyword GRUPTREE was present, but is not supported.",
+    "Unsupported keyword: Keyword ZIPPY2 was present, but is not supported.",
+    "Unsupported keyword: Keyword WPAVE was present, but is not supported.",
+    "Unsupported keyword: Keyword NETBALAN was present, but is not supported.",
+    "Unsupported keyword: Keyword VAPPARS was present, but is not supported.",
+    "Initialization: Negative saturation in 215 cells for phase 2. Normalizing.",
+    "Transmissibility: Replaced 2 non-finite half-transmissibilities (out of 268308, 0.0%) with zero."
+  ],
+  "packages": {
+    "GeoEnergyIO": "1.1.34",
+    "Jutul": "0.4.27",
+    "JutulDarcy": "0.3.10"
+  },
+  "parser": "https://github.com/sintefmath/GeoEnergyIO.jl/blob/v1.1.34/src/InputParser/InputParser.jl#L46-L85",
+  "parser_warnings": {
+    "GRID/MESSAGES": "Unsupported keyword. It will be ignored.",
+    "GRID/PINCH": "PINCH is only partially supported by JutulDarcy solvers.",
+    "PROPS/EHYSTR": "EHYSTR is only partially supported by JutulDarcy solvers.",
+    "PROPS/TRACER": "Unsupported keyword. It will be ignored.",
+    "RUNSPEC/EQLOPTS": "Unsupported keyword. It will be ignored.",
+    "RUNSPEC/SATOPTS": "Unsupported keyword. It will be ignored.",
+    "RUNSPEC/TRACERS": "Unsupported keyword. It will be ignored.",
+    "SCHEDULE/DRSDT": "Unsupported keyword. It will be ignored.",
+    "SCHEDULE/NETBALAN": "Unsupported keyword. It will be ignored.",
+    "SCHEDULE/VAPPARS": "Unsupported keyword. It will be ignored.",
+    "SCHEDULE/VFPINJ": "Unsupported keyword. It will be ignored.",
+    "SCHEDULE/VFPPROD": "Unsupported keyword. It will be ignored.",
+    "SCHEDULE/WPAVE": "Unsupported keyword. It will be ignored.",
+    "SCHEDULE/ZIPPY2": "Unsupported keyword. It will be ignored.",
+    "SOLUTION/THPRES": "Unsupported keyword. It will be ignored.",
+    "SOLUTION/TVDPF2FB": "Unsupported keyword. It will be ignored.",
+    "SOLUTION/TVDPF4FB": "Unsupported keyword. It will be ignored.",
+    "SOLUTION/TVDPFDFB": "Unsupported keyword. It will be ignored.",
+    "SOLUTION/TVDPFHTO": "Unsupported keyword. It will be ignored.",
+    "SOLUTION/TVDPFS36": "Unsupported keyword. It will be ignored.",
+    "SOLUTION/TVDPFSEA": "Unsupported keyword. It will be ignored.",
+    "SOLUTION/TVDPFTFB": "Unsupported keyword. It will be ignored."
+  },
+  "reason": "GeoEnergyIO 1.1.34 skips THPRES and VAPPARS. JutulDarcy 0.3.10 disables producers on zero ORAT. Treat as a diagnostic only.",
+  "schedule_sha256": "11984f4d545fc5c0ef1dde52e6723bc30d95191c8a0898d079e84cae9d0e6f77",
+  "status": "complete",
+  "units": "Standard m3, standard m3/day, bar absolute"
+}
