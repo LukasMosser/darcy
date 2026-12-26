@@ -72,11 +72,66 @@ enforces the pressure floor and produces oil, as do the other two Flow
 runs. This explains the status mismatch. It does not establish exact
 pressure agreement at the other wells.
 
+## Six-hour checks after injector stops
+
+We selected every original report interval lasting up to eight days in
+which a previously flowing injector stopped at the surface with a positive
+bottom-hole pressure. The 18 intervals cover 76 days and contain 30
+well stops. A separate CPU Flow 2024.10 run inserted 286 extra report
+dates within those intervals. All other controls and dates were retained.
+The Darcy CPU replay targeted the same six-hour boundaries inside each
+window and the original Flow timesteps elsewhere. Outside those windows
+the two solvers can follow different timestep sequences.
+
+These [errors](shut-comparison.json) compare the last pressure in each
+window against the six-hour Flow run, weighting all 30 stops equally.
+
+| Candidate | RMSE, bar | Maximum absolute error, bar |
+|---|---:|---:|
+| Adaptive Darcy H100 | 1.883 | 3.728 |
+| Three-day Darcy H100 | 6.185 | 17.783 |
+| Original CPU Flow | 10.561 | 27.125 |
+| GPU Flow | 10.246 | 25.577 |
+| CPU JutulDarcy, pressure only | 101.651 | 274.051 |
+| Darcy CPU replay, original targets | 10.345 | 25.656 |
+| Darcy CPU replay, six-hour windows | 1.619 | 3.576 |
+
+The Julia archive provides well pressure but lacks a zero-rate mask.
+Its row uses the same wells and dates without confirming their operating
+status. The replay rows use prescribed time grids and are excluded
+from independent performance comparisons.
+
+At C-1H on day 3,037, adaptive Darcy reported 337.272 bar. Refining
+Flow in the short intervals changed its pressure from 361.727 to
+334.602 bar, reducing the discrepancy from 24.455 to 2.670 bar. The
+earlier winter reference refined **every** interval after day 252
+through day 502. Its different pressure history explains why the
+two six-hour references can give different values on the same date.
+
+Across all [496 within-window pressure pairs](shut.json), the refined
+replay RMSE was 2.408 bar. A 10.438 bar difference remains at C-4H
+on day 417.25. Six hours later Flow moved from 270.579 to 279.939 bar,
+while Darcy continued declining. Report-end comparisons alone miss
+that transient. The refined reference tests timestep sensitivity and
+does not establish the true downhole pressure.
+
+## Native checkpoint across the full schedule
+
+The single-threaded CPU replay took 675 accepted steps with 90 retries.
+We repeated it in two processes, writing a [native checkpoint](../../../docs/restart.md)
+at day 1,883 after 352 accepted steps with all seven tracer histories
+present. The resumed process took 323 steps. All 216,186 summary
+entries and the 155 final completion records were identical to the
+continuous run. The Newton, linear iteration, assembly and retry counts
+also matched. The [archive](shut.json) records SHA-256 hashes of the
+canonical JSON rows and final completions. Rechecking the actual
+trajectory requires the local inputs and a new pair of runs.
+
 ## Reproduction
 
 Use the [full history inputs and references](../full/README.md) and the
 same source tree as the archived solver, with Rust 1.92.0 for the CPU
-replay. The Modal command runs a separate billed reference case. Raw
+replay. Each Modal command runs a separate billed reference case. Raw
 restart files stay under `.data/`.
 
 ```sh
@@ -90,7 +145,26 @@ DARCY_AMG_THREADS=1 target/release/darcy-history .data/norne/NORNE_ATW2013.DATA 
 python3.12 bench/norne/pressure.py --collect
 ```
 
-Running without flags recomputes the published comparison offline.
+To reproduce the short shut-ins and the split run, start with the same
+build and a fresh checkpoint path. The restart reads the entire list of
+target times and continues after report 148.
+
+```sh
+python3.12 bench/norne/shutdown.py
+uv run --no-project --with modal==1.6.4 modal run bench/norne/full_flow.py --shut-check
+python3.12 bench/norne/shutdown.py --endpoints .data/full-shut-steps.txt
+export DARCY_AMG_THREADS=1
+replay_norne() {
+  target/release/darcy-history .data/norne/NORNE_ATW2013.DATA --all \
+    --endpoints .data/full-shut-steps.txt --verbose "$@"
+}
+replay_norne > .data/full-shut-replay.json
+replay_norne --checkpoint .data/full-1883.dcr --checkpoint-at 148 > .data/full-restart-first.json
+replay_norne --restart .data/full-1883.dcr > .data/full-restart-last.json
+python3.12 bench/norne/shutdown.py --collect
+```
+
+Running either comparison script without flags checks its archive offline.
 `--collect` regenerates the files in this directory. Norne data © 2015
 Statoil, licensed under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)
 and [DbCL 1.0](https://opendatacommons.org/licenses/dbcl/1-0/).

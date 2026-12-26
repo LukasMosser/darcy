@@ -1,6 +1,7 @@
 """Pressure transient study for all Norne injector stops up to eight days."""
 
 import argparse
+import hashlib
 import itertools
 import json
 import math
@@ -49,7 +50,11 @@ def targets(times, events):
 
 def study():
     raw = pressure.flow_rows(fc.FLOW)
-    _, flow = fc.decode((fc.OUTPUT / "flow.json").read_text())
+    meta, flow = fc.decode((fc.OUTPUT / "flow.json").read_text())
+    if meta["binary_sha256"]["UNSMRY"] != fc.sha(
+        (fc.FLOW / fc.DECK).with_suffix(".UNSMRY")
+    ):
+        raise ValueError("different source endpoints")
     events = list(stops(raw, flow))
     if len(events) != 18 or sum(e - s for s, e, _ in events) != 76:
         raise ValueError("unexpected stop count or length")
@@ -59,9 +64,62 @@ def study():
 
 def indexed(rows):
     result = {r["TIME"]: r for r in rows}
-    if len(rows) != len(result) or rows[-1]["TIME"] != 3312:
+    if (
+        not rows
+        or len(rows) != len(result)
+        or rows[-1]["TIME"] != 3312
+        or sorted(result) != list(result)
+    ):
         raise ValueError("duplicate or incomplete steps")
     return result
+
+
+def digest(rows, completions):
+    payload = json.dumps(
+        [rows, completions], sort_keys=True, allow_nan=False, separators=(",", ":")
+    )
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def checkpoint_check(full, first, last):
+    runs = (full, first, last)
+    if any(
+        r["active"] != 44431
+        or r["gpu_assemblies"]
+        or r["accepted"] != len(r["reports"])
+        for r in runs
+    ):
+        raise ValueError("wrong CPU replay metadata")
+    boundary = first["reports"][-1]
+    if (
+        boundary["TIME"] != 1883
+        or not boundary["report"]
+        or sum(r["report"] for r in first["reports"]) != 148
+        or sum(r["report"] for r in full["reports"]) != 247
+        or full["reports"][-1]["TIME"] != 3312
+    ):
+        raise ValueError("incorrect checkpoint boundary")
+    if not all(boundary["FTIT" + t] > 0 for t in fc.TRACERS):
+        raise ValueError("expected all seven tracer histories")
+    if any(
+        first[k] + last[k] != full[k]
+        for k in ("accepted", "rejected", "newton", "linear", "assemblies")
+    ):
+        raise ValueError("different work after restart")
+    rows = first["reports"] + last["reports"]
+    if any(r["initial"] != full["initial"] for r in runs):
+        raise ValueError("initial inventory changed")
+    if rows != full["reports"] or last["completions"] != full["completions"]:
+        raise ValueError("checkpoint changed the trajectory")
+    return {
+        "day": 1883,
+        "report": 148,
+        "steps": [first["accepted"], last["accepted"]],
+        "summary_entries": sum(map(len, rows)),
+        "final_completions": len(full["completions"]),
+        "continuous_sha256": digest(full["reports"], full["completions"]),
+        "split_sha256": digest(rows, last["completions"]),
+    }
 
 
 def collect(source):
@@ -71,7 +129,18 @@ def collect(source):
     info = json.loads((REFERENCE / "timing.json").read_text())
     if info["steps"] != len(raw) or info["exit"]:
         raise ValueError("incomplete Flow output")
+    info["binary_sha256"] = {
+        ext: fc.sha((REFERENCE / fc.DECK).with_suffix("." + ext))
+        for ext in ("SMSPEC", "UNSMRY")
+    }
     replay = json.loads(RAW.read_text())
+    split = checkpoint_check(
+        replay,
+        *(
+            json.loads((ROOT / f".data/full-restart-{part}.json").read_text())
+            for part in ("first", "last")
+        ),
+    )
     rows = indexed(replay.pop("reports"))
     if not set(map(float, steps.split())).issubset(rows):
         raise ValueError("Darcy did not visit all target boundaries")
@@ -105,6 +174,7 @@ def collect(source):
             traces.append({"start": start, "day": end, "well": w, "values": values})
     record = {
         "flow": info,
+        "restart": split,
         "replay": replay,
         "columns": ["day", "flow_bar", "replay_bar"],
         "traces": traces,
@@ -116,17 +186,27 @@ def collect(source):
 def compare():
     record = json.loads((OUT / "shut.json").read_text())
     steps = list(map(float, (OUT / "shut-steps.txt").read_text().split()))
-    original = indexed(fc.decode((fc.OUTPUT / "flow.json").read_text())[1])
+    split = record["restart"]
+    if (
+        split["continuous_sha256"] != split["split_sha256"]
+        or sum(split["steps"]) != record["replay"]["accepted"]
+        or split["report"] != 148
+        or split["day"] != 1883
+    ):
+        raise ValueError("inconsistent full-history split")
     data = {
         label: indexed(fc.decode(path.read_text())[1])
         for label, path in {
             "original": fc.OUTPUT / "flow.json",
+            "gpu_flow": fc.OUTPUT / "flow_gpu.json",
+            "jutul_bhp_only": fc.OUTPUT / "jutul.json",
             "adaptive": fc.OUTPUT / "darcy-adaptive.json",
             "fast": fc.OUTPUT / "darcy-fast.json",
             "baseline_replay": OUT / "replay.json",
         }.items()
     }
     traces = record["traces"]
+    original = data["original"]
     windows = {(s["start"], s["day"]) for s in traces}
     if (
         len(windows) != 18
@@ -134,7 +214,9 @@ def compare():
         or len(traces) != 30
     ):
         raise ValueError("unexpected number of samples")
-    if len(steps) != 637 or sorted(set(steps)) != steps or steps[-1] != 3312:
+    base_steps = map(float, (OUT / "steps.txt").read_text().split())
+    expected_steps = targets(base_steps, [(s, e, []) for s, e in windows])
+    if len(steps) != 637 or steps != expected_steps or steps[-1] != 3312:
         raise ValueError("incorrect target times")
     points = {k: [] for k in (*data, "refined_replay", "replay_substeps")}
     for event in traces:
@@ -157,9 +239,12 @@ def compare():
         _, p, a = event["values"][-1]
         points["refined_replay"].append((w, day, a, p))
         for name, rows in data.items():
-            if not rows[day].get("STOP_" + w):
+            if name != "jutul_bhp_only" and not rows[day].get("STOP_" + w):
                 raise ValueError("inconsistent well status")
-            points[name].append((w, day, rows[day]["WBHP_" + w], p))
+            actual = rows[day]["WBHP_" + w]
+            if not math.isfinite(actual) or actual <= 0:
+                raise ValueError("invalid report BHP")
+            points[name].append((w, day, actual, p))
     return {k: fc.pressure_stats(v) for k, v in points.items()}
 
 

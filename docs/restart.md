@@ -65,3 +65,6 @@ cargo test --release --locked --features cuda --test restart
 The [tests](../tests/restart.rs) compare continuous and split histories,
 including a stop, a recompletion, two tracers and prescribed endpoints.
 The ignored full-grid test needs the cached Norne inputs.
+The [full-history restart study](../results/norne/pressure/README.md#native-checkpoint-across-the-full-schedule)
+checks all 675 accepted CPU replay steps through day 3,312, including
+the 323 steps after restarting with all seven tracer histories present.

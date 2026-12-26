@@ -64,3 +64,49 @@ class ShutInTests(unittest.TestCase):
         replay = json.loads((pressure.OUT / "replay.json").read_text())
         self.assertNotIn("completions", replay["metadata"])
         self.assertEqual(len(replay["reports"]), 247)
+
+    def test_refined_shut_in_archive(self):
+        summary = shutdown.compare()
+        self.assertEqual(summary["replay_substeps"]["count"], 496)
+        for key in [
+            "original",
+            "adaptive",
+            "fast",
+            "baseline_replay",
+            "refined_replay",
+        ]:
+            self.assertEqual(summary[key]["count"], 30)
+
+    def test_split_rejects_changed_tracer_and_completion(self):
+        def segment(rows):
+            return {
+                "reports": rows,
+                "active": 44431,
+                "gpu_assemblies": 0,
+                "accepted": len(rows),
+                "rejected": 0,
+                "newton": 0,
+                "linear": 0,
+                "assemblies": 0,
+                "initial": [1],
+                "completions": [{"pressure": 100.0}],
+            }
+
+        rows = [{"TIME": i, "report": True} for i in range(1, 248)]
+        rows[147].update({"FTIT" + t: 1 for t in shutdown.fc.TRACERS})
+        rows[147]["TIME"] = 1883
+        for row in rows[148:]:
+            row["TIME"] += 1883
+        rows[-1].update(TIME=3312, FTITSEA=5)
+        full = segment(rows)
+        first = segment(rows[:148])
+        last = segment([r.copy() for r in rows[148:]])
+        split = shutdown.checkpoint_check(full, first, last)
+        self.assertEqual(split["continuous_sha256"], split["split_sha256"])
+        last["reports"][-1]["FTITSEA"] = 6
+        with self.assertRaisesRegex(ValueError, "trajectory"):
+            shutdown.checkpoint_check(full, first, last)
+        last["reports"][-1]["FTITSEA"] = 5
+        last["completions"][0]["pressure"] += 1
+        with self.assertRaisesRegex(ValueError, "trajectory"):
+            shutdown.checkpoint_check(full, first, last)
