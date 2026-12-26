@@ -1,0 +1,309 @@
+{
+  "case": "NORNE_ATW2013.DATA",
+  "manifest_sha256": "8c755885fe0b7eb50a370abed996f7c747843757ee179911defa6729782493d5",
+  "darcy": {
+    "dims": [
+      46,
+      112,
+      22
+    ],
+    "active_cells": 44431,
+    "reference_pore_volume_rm3": 673148278.0402058,
+    "minpv_removed_cells": 496,
+    "minpv_removed_rm3": 100450.00691835127,
+    "connections": 132151,
+    "positive_transmissibility_counts": {
+      "TRANX": 38121,
+      "TRANY": 42839,
+      "TRANZ": 39905,
+      "TRANNNC": 11286
+    },
+    "vertical_bridges": 1598,
+    "initial_field": {
+      "hydrocarbon_pore_volume_weighted_pressure_bara": 271.79982256108923,
+      "pore_volume_rm3": 673152525.6904103,
+      "oil_sm3": 160791439.17120245,
+      "liquid_oil_sm3": 160231046.90998697,
+      "vaporized_oil_sm3": 560392.2612154667,
+      "water_sm3": 402039081.30398035,
+      "gas_sm3": 27059690227.20697,
+      "free_gas_sm3": 9745184126.355864,
+      "dissolved_gas_sm3": 17314506100.85111
+    }
+  },
+  "flow_sha256": {
+    "EQLNUM": "30305a59d58ca1264e6c0e54ca7e602c53d08fe0d6e5386b28cd15933c84e6ab",
+    "DEPTH": "dda1c952c43d5b434ff29efb2055cf0439540eee1272719ed844f0c3b35918ec",
+    "PRESSURE": "fbbbfe07b2a994f79b31e251163b8298b2482906a0708a82ccb58e40dbb5ab7a",
+    "SWAT": "1a7524dc4b9d438785015c42537a981c70f6a86660dfc2f3e71dc467e6b395d2",
+    "SGAS": "1314cd81f5f3df6be7db3879156045643d1f274ed8683a457bcff7c39a930648",
+    "RS": "75c715965aa63c45a6721b3cce4c0050c08231f5d1983cc39f271f636bc86e90",
+    "RV": "f412e8d59d2b164e3ac25770033526feae37cdd4e34d6fa36dfef42f837cf379",
+    "PPCW": "d92e9e16228f46b6e34a503a58c391f667808d6ed43559d0e731cb62b3bfcba7",
+    "pairs": "ee0c724b9c98189d18af3593e7ec096d09221b5cc1f37b6b58ba41f2db3187dd"
+  },
+  "errors": {
+    "DEPTH": {
+      "n": 44431,
+      "rmse": 7.060163184465246e-05,
+      "max_abs": 0.00012109375074942363,
+      "max_relative": 4.842226412812239e-08,
+      "max_at_global": 5805,
+      "float32_differences": 0
+    },
+    "PORV": {
+      "n": 44431,
+      "rmse": 0.0004902747564730586,
+      "max_abs": 0.003900439362041652,
+      "max_relative": 5.927212018973058e-08,
+      "max_at_global": 110774,
+      "float32_differences": 4
+    },
+    "EQLNUM": {
+      "n": 44431,
+      "rmse": 0.0,
+      "max_abs": 0.0,
+      "max_relative": 0.0,
+      "max_at_global": null,
+      "float32_differences": 0
+    },
+    "PRESSURE": {
+      "n": 44431,
+      "rmse": 8.802760180300152e-06,
+      "max_abs": 1.5258326300227054e-05,
+      "max_relative": 5.728923796968292e-08,
+      "max_at_global": 6879,
+      "float32_differences": 0
+    },
+    "SWAT": {
+      "n": 44431,
+      "rmse": 2.0520169852425784e-09,
+      "max_abs": 5.960464483090178e-09,
+      "max_relative": 3.973642830828406e-08,
+      "max_at_global": 11803,
+      "float32_differences": 0
+    },
+    "SGAS": {
+      "n": 44431,
+      "rmse": 5.6822046882852175e-09,
+      "max_abs": 2.978912361228936e-08,
+      "max_relative": 4.097807124814793e-08,
+      "max_at_global": 12428,
+      "float32_differences": 0
+    },
+    "RS": {
+      "n": 44431,
+      "rmse": 2.743835821937005e-06,
+      "max_abs": 3.814553551251265e-06,
+      "max_relative": 4.0518760661400115e-08,
+      "max_at_global": 42941,
+      "float32_differences": 0
+    },
+    "RV": {
+      "n": 44431,
+      "rmse": 1.3185132120740923e-12,
+      "max_abs": 3.637706753661582e-12,
+      "max_relative": 5.947629511042373e-08,
+      "max_at_global": 89021,
+      "float32_differences": 0
+    },
+    "PPCW": {
+      "n": 44431,
+      "rmse": 1.3482015808980217e-07,
+      "max_abs": 9.53443390017128e-07,
+      "max_relative": 5.926319847951263e-08,
+      "max_at_global": 808,
+      "float32_differences": 0
+    },
+    "FIPOIL": {
+      "n": 44431,
+      "rmse": 0.00017624133526090784,
+      "max_abs": 0.001084273804735858,
+      "max_relative": 5.904479923743821e-08,
+      "max_at_global": 47757,
+      "float32_differences": 4
+    },
+    "FIPGAS": {
+      "n": 44431,
+      "rmse": 0.028460542585365494,
+      "max_abs": 0.3799017332494259,
+      "max_relative": 5.9356541674257327e-08,
+      "max_at_global": 1435,
+      "float32_differences": 4
+    },
+    "FIPWAT": {
+      "n": 44431,
+      "rmse": 0.00038010216303051194,
+      "max_abs": 0.003873454188578762,
+      "max_relative": 5.951832715288708e-08,
+      "max_at_global": 110970,
+      "float32_differences": 6
+    },
+    "TRANX": {
+      "n": 38121,
+      "rmse": 1.522871611009041e-06,
+      "max_abs": 5.110675056130276e-05,
+      "max_relative": 5.932194175984689e-08,
+      "max_at_global": [
+        79494,
+        79495
+      ],
+      "float32_differences": 3
+    },
+    "TRANY": {
+      "n": 42839,
+      "rmse": 2.2599785480666616e-06,
+      "max_abs": 0.00022881157565279864,
+      "max_relative": 5.9328137326463995e-08,
+      "max_at_global": [
+        110314,
+        110360
+      ],
+      "float32_differences": 4
+    },
+    "TRANZ": {
+      "n": 39905,
+      "rmse": 2.1868354281463407e-05,
+      "max_abs": 0.00048398866601928603,
+      "max_relative": 5.923286382259149e-08,
+      "max_at_global": [
+        79770,
+        84922
+      ],
+      "float32_differences": 12
+    },
+    "TRANNNC": {
+      "n": 11286,
+      "rmse": 2.464955854126374e-07,
+      "max_abs": 1.4295926575869089e-05,
+      "max_relative": 5.83245792675787e-08,
+      "max_at_global": [
+        64272,
+        79774
+      ],
+      "float32_differences": 3
+    }
+  },
+  "regions": [
+    {
+      "eqlnum": 1,
+      "cells": 4224,
+      "PORV": {
+        "darcy": 59484729.79229746,
+        "flow": 59484729.803100586,
+        "difference": -0.01080312579870224
+      },
+      "FIPOIL": {
+        "darcy": 8986911.73451998,
+        "flow": 8986911.72989273,
+        "difference": 0.004627250134944916
+      },
+      "FIPGAS": {
+        "darcy": 7915269642.695069,
+        "flow": 7915269642.214844,
+        "difference": 0.4802255630493164
+      },
+      "FIPWAT": {
+        "darcy": 14585127.908740962,
+        "flow": 14585127.910476685,
+        "difference": -0.0017357226461172104
+      }
+    },
+    {
+      "eqlnum": 2,
+      "cells": 1198,
+      "PORV": {
+        "darcy": 14729287.831360482,
+        "flow": 14729287.821472168,
+        "difference": 0.009888313710689545
+      },
+      "FIPOIL": {
+        "darcy": 5259841.306347323,
+        "flow": 5259841.305007935,
+        "difference": 0.0013393880799412727
+      },
+      "FIPGAS": {
+        "darcy": 517841862.2520831,
+        "flow": 517841861.98828125,
+        "difference": 0.2638018727302551
+      },
+      "FIPWAT": {
+        "darcy": 7637715.2943256255,
+        "flow": 7637715.303756714,
+        "difference": -0.009431088343262672
+      }
+    },
+    {
+      "eqlnum": 3,
+      "cells": 1296,
+      "PORV": {
+        "darcy": 22490709.493584126,
+        "flow": 22490709.502441406,
+        "difference": -0.008857280015945435
+      },
+      "FIPOIL": {
+        "darcy": 2341083.086793934,
+        "flow": 2341083.0874404907,
+        "difference": -0.0006465567275881767
+      },
+      "FIPGAS": {
+        "darcy": 1306557423.9942198,
+        "flow": 1306557424.25,
+        "difference": -0.2557802200317383
+      },
+      "FIPWAT": {
+        "darcy": 13980855.995513061,
+        "flow": 13980855.994384766,
+        "difference": 0.001128295436501503
+      }
+    },
+    {
+      "eqlnum": 4,
+      "cells": 5605,
+      "PORV": {
+        "darcy": 51445252.448353216,
+        "flow": 51445252.463775635,
+        "difference": -0.015422418713569641
+      },
+      "FIPOIL": {
+        "darcy": 0.0,
+        "flow": 0.0,
+        "difference": 0.0
+      },
+      "FIPGAS": {
+        "darcy": 0.0,
+        "flow": 0.0,
+        "difference": 0.0
+      },
+      "FIPWAT": {
+        "darcy": 49557721.535405874,
+        "flow": 49557721.49246216,
+        "difference": 0.042943716049194336
+      }
+    },
+    {
+      "eqlnum": 5,
+      "cells": 32108,
+      "PORV": {
+        "darcy": 524998298.47461444,
+        "flow": 524998298.4719238,
+        "difference": 0.002690613269805908
+      },
+      "FIPOIL": {
+        "darcy": 144203603.0435408,
+        "flow": 144203602.9891014,
+        "difference": 0.054439395666122437
+      },
+      "FIPGAS": {
+        "darcy": 17320021298.265587,
+        "flow": 17320021302.655273,
+        "difference": -4.389686584472656
+      },
+      "FIPWAT": {
+        "darcy": 316277660.56999725,
+        "flow": 316277660.6216202,
+        "difference": -0.05162292718887329
+      }
+    }
+  ]
+}

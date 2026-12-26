@@ -1,6 +1,9 @@
 # Deck support
 
-Darcy reads an uppercase, single-region subset of the OPM Flow input format.
+For the `darcy-init` binary, see [METRIC corner-point initialization](corner-point.md).
+The following coverage applies to time stepping with `darcy` and `darcy-cuda`.
+
+The time-dependent solver reads an uppercase, single-region subset of the OPM Flow input format.
 Use `FIELD` units throughout. Pressures are psia, lengths are ft, permeabilities
 are mD, time is in days, liquid rates are STB/day and gas rates are Mscf/day.
 Dissolved gas is measured in Mscf/STB and vaporized oil in STB/Mscf.

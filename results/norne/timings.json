@@ -1,0 +1,249 @@
+{
+  "cpu": {
+    "vendor_id": "AuthenticAMD",
+    "cpu family": "25",
+    "model": "1",
+    "model name": "unknown"
+  },
+  "worker": {
+    "cpu_cores": 1,
+    "memory_mib": 4096,
+    "omp_threads": 1
+  },
+  "rustc": "rustc 1.88.0 (6b00bc388 2025-06-23)",
+  "flow": "flow 2024.10",
+  "package": "2024.10+ds-6",
+  "build": [
+    "cargo",
+    "build",
+    "--release",
+    "--locked",
+    "--bin",
+    "darcy-init"
+  ],
+  "commands": {
+    "darcy": [
+      "target/release/darcy-init",
+      "NORNE_ATW2013.DATA"
+    ],
+    "flow": [
+      "flow",
+      "NORNE_ATW2013.DATA",
+      "--threads-per-process=1",
+      "--enable-dry-run=true",
+      "--enable-ecl-output=false"
+    ]
+  },
+  "trials": [
+    {
+      "name": "darcy",
+      "exit": 0,
+      "process_s": 0.323045232,
+      "user_s": 0.26,
+      "kernel_s": 0.049999999999999996,
+      "peak_rss_kib": 96116,
+      "output_bytes": {},
+      "summary": {
+        "dims": [
+          46,
+          112,
+          22
+        ],
+        "active_cells": 44431,
+        "reference_pore_volume_rm3": 673148278.0402058,
+        "minpv_removed_cells": 496,
+        "minpv_removed_rm3": 100450.00691835127,
+        "connections": 132151,
+        "positive_transmissibility_counts": {
+          "TRANX": 38121,
+          "TRANY": 42839,
+          "TRANZ": 39905,
+          "TRANNNC": 11286
+        },
+        "vertical_bridges": 1598,
+        "initial_field": {
+          "hydrocarbon_pore_volume_weighted_pressure_bara": 271.79982256108923,
+          "pore_volume_rm3": 673152525.6904103,
+          "oil_sm3": 160791439.17120245,
+          "liquid_oil_sm3": 160231046.90998697,
+          "vaporized_oil_sm3": 560392.2612154667,
+          "water_sm3": 402039081.30398035,
+          "gas_sm3": 27059690227.20697,
+          "free_gas_sm3": 9745184126.355864,
+          "dissolved_gas_sm3": 17314506100.85111
+        }
+      }
+    },
+    {
+      "name": "flow",
+      "exit": 0,
+      "process_s": 3.378747087,
+      "user_s": 2.96,
+      "kernel_s": 0.26999999999999996,
+      "peak_rss_kib": 539676,
+      "output_bytes": {
+        ".PRT": 226432,
+        ".DBG": 226142
+      },
+      "active_cells": 44431,
+      "pore_volume_before_minpv_rm3": 673248728,
+      "initial_field": {
+        "reference_pore_volume_rm3": 673148278,
+        "hydrocarbon_pore_volume_weighted_pressure_bara": 271.8,
+        "oil_sm3": 160791439,
+        "liquid_oil_sm3": 160231047,
+        "vaporized_oil_sm3": 560392,
+        "water_sm3": 402039081,
+        "gas_sm3": 27059690227,
+        "free_gas_sm3": 9745184126,
+        "dissolved_gas_sm3": 17314506101
+      }
+    },
+    {
+      "name": "darcy",
+      "exit": 0,
+      "process_s": 0.359654003,
+      "user_s": 0.32999999999999996,
+      "kernel_s": 0.02,
+      "peak_rss_kib": 96116,
+      "output_bytes": {},
+      "summary": {
+        "dims": [
+          46,
+          112,
+          22
+        ],
+        "active_cells": 44431,
+        "reference_pore_volume_rm3": 673148278.0402058,
+        "minpv_removed_cells": 496,
+        "minpv_removed_rm3": 100450.00691835127,
+        "connections": 132151,
+        "positive_transmissibility_counts": {
+          "TRANX": 38121,
+          "TRANY": 42839,
+          "TRANZ": 39905,
+          "TRANNNC": 11286
+        },
+        "vertical_bridges": 1598,
+        "initial_field": {
+          "hydrocarbon_pore_volume_weighted_pressure_bara": 271.79982256108923,
+          "pore_volume_rm3": 673152525.6904103,
+          "oil_sm3": 160791439.17120245,
+          "liquid_oil_sm3": 160231046.90998697,
+          "vaporized_oil_sm3": 560392.2612154667,
+          "water_sm3": 402039081.30398035,
+          "gas_sm3": 27059690227.20697,
+          "free_gas_sm3": 9745184126.355864,
+          "dissolved_gas_sm3": 17314506100.85111
+        }
+      }
+    },
+    {
+      "name": "flow",
+      "exit": 0,
+      "process_s": 3.322596566,
+      "user_s": 2.84,
+      "kernel_s": 0.31,
+      "peak_rss_kib": 539736,
+      "output_bytes": {
+        ".PRT": 226432,
+        ".DBG": 226142
+      },
+      "active_cells": 44431,
+      "pore_volume_before_minpv_rm3": 673248728,
+      "initial_field": {
+        "reference_pore_volume_rm3": 673148278,
+        "hydrocarbon_pore_volume_weighted_pressure_bara": 271.8,
+        "oil_sm3": 160791439,
+        "liquid_oil_sm3": 160231047,
+        "vaporized_oil_sm3": 560392,
+        "water_sm3": 402039081,
+        "gas_sm3": 27059690227,
+        "free_gas_sm3": 9745184126,
+        "dissolved_gas_sm3": 17314506101
+      }
+    },
+    {
+      "name": "darcy",
+      "exit": 0,
+      "process_s": 0.352718594,
+      "user_s": 0.32,
+      "kernel_s": 0.02,
+      "peak_rss_kib": 96116,
+      "output_bytes": {},
+      "summary": {
+        "dims": [
+          46,
+          112,
+          22
+        ],
+        "active_cells": 44431,
+        "reference_pore_volume_rm3": 673148278.0402058,
+        "minpv_removed_cells": 496,
+        "minpv_removed_rm3": 100450.00691835127,
+        "connections": 132151,
+        "positive_transmissibility_counts": {
+          "TRANX": 38121,
+          "TRANY": 42839,
+          "TRANZ": 39905,
+          "TRANNNC": 11286
+        },
+        "vertical_bridges": 1598,
+        "initial_field": {
+          "hydrocarbon_pore_volume_weighted_pressure_bara": 271.79982256108923,
+          "pore_volume_rm3": 673152525.6904103,
+          "oil_sm3": 160791439.17120245,
+          "liquid_oil_sm3": 160231046.90998697,
+          "vaporized_oil_sm3": 560392.2612154667,
+          "water_sm3": 402039081.30398035,
+          "gas_sm3": 27059690227.20697,
+          "free_gas_sm3": 9745184126.355864,
+          "dissolved_gas_sm3": 17314506100.85111
+        }
+      }
+    },
+    {
+      "name": "flow",
+      "exit": 0,
+      "process_s": 3.299446257,
+      "user_s": 2.83,
+      "kernel_s": 0.32,
+      "peak_rss_kib": 539632,
+      "output_bytes": {
+        ".PRT": 226432,
+        ".DBG": 226142
+      },
+      "active_cells": 44431,
+      "pore_volume_before_minpv_rm3": 673248728,
+      "initial_field": {
+        "reference_pore_volume_rm3": 673148278,
+        "hydrocarbon_pore_volume_weighted_pressure_bara": 271.8,
+        "oil_sm3": 160791439,
+        "liquid_oil_sm3": 160231047,
+        "vaporized_oil_sm3": 560392,
+        "water_sm3": 402039081,
+        "gas_sm3": 27059690227,
+        "free_gas_sm3": 9745184126,
+        "dissolved_gas_sm3": 17314506101
+      }
+    }
+  ],
+  "medians": {
+    "darcy": {
+      "process_s": 0.352718594,
+      "peak_rss_kib": 96116
+    },
+    "flow": {
+      "process_s": 3.322596566,
+      "peak_rss_kib": 539676
+    }
+  },
+  "source_sha256": "00bc9dc9777fdd6effd33589722a4ebe56abf37f7d809246908b1be2ab36c96e",
+  "manifest_sha256": "8c755885fe0b7eb50a370abed996f7c747843757ee179911defa6729782493d5",
+  "scope": [
+    "One untimed run of each timed configuration warms the file cache. Each measured process is fresh. Compilation, downloads, provisioning and result parsing are excluded.",
+    "Darcy reads the static model, builds geometry and connections, initializes all cells and prints a field summary. Cell and edge CSV output is disabled.",
+    "Flow dry run also parses the history schedule, configures its simulator and writes diagnostics including the initial PRT inventory. Per-trial file sizes show the I/O retained.",
+    "Timings compare day-zero workflows only. Neither process advances the history."
+  ]
+}

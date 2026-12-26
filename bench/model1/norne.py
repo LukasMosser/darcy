@@ -8,49 +8,17 @@ import hashlib
 import json
 import math
 import re
+import runpy
 import subprocess
 import tempfile
 from pathlib import Path
 
 import modal
 
-REV = "9707edc3cc965f107bd00234b61dd8f4b180f586"
 DECK = "NORNE_ATW2013.DATA"
-URL = f"https://raw.githubusercontent.com/OPM/opm-tests/{REV}/norne/"
-# SHA-256 of json.dumps({relative_path: sha256_hex}, sort_keys=True) in UTF-8.
-MANIFEST = "8c755885fe0b7eb50a370abed996f7c747843757ee179911defa6729782493d5"
 OPTIONS = ["--threads-per-process=1", "--enable-dry-run=true"]
 app = modal.App("darcy-norne-init")
 image = modal.Image.from_dockerfile("bench/flow/Dockerfile")
-
-
-def fetch(root):
-    from concurrent.futures import ThreadPoolExecutor
-    from urllib.request import urlopen
-
-    def get(name):
-        path = root / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        for attempt in range(3):
-            try:
-                with urlopen(URL + name, timeout=15) as response:
-                    data = response.read()
-                path.write_bytes(data)
-                return hashlib.sha256(data).hexdigest()
-            except OSError:
-                if attempt == 2:
-                    raise
-
-    hashes = {DECK: get(DECK)}
-    source = (root / DECK).read_text()
-    files = re.findall(r"(?m)^\s*INCLUDE\s*'\./(INCLUDE/[\w./-]+)'", source)
-    if len(files) != 57 or any(".." in Path(f).parts for f in files):
-        raise ValueError("Unexpected Norne include list")
-    with ThreadPoolExecutor(6) as pool:
-        hashes.update(zip(files, pool.map(get, files), strict=True))
-    if hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest() != MANIFEST:
-        raise ValueError("Pinned input digest mismatch")
-    return hashes
 
 
 def inventory(report):
@@ -149,7 +117,7 @@ def contacts(root, regions):
     retries=0,
     scaledown_window=2,
 )
-def initialize(reader):
+def initialize(reader, fetcher, manifest):
     import sys
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -158,7 +126,11 @@ def initialize(reader):
         sys.path.insert(0, tmp)
         from run import arrays
 
-        hashes = fetch(root)
+        (root / "inputs.json").write_bytes(manifest)
+        script = root / "fetch.py"
+        script.write_bytes(fetcher)
+        source = runpy.run_path(str(script))
+        hashes = source["fetch"](root)
         log = subprocess.check_output(
             ["flow", DECK, *OPTIONS],
             cwd=root,
@@ -174,10 +146,10 @@ def initialize(reader):
         egrid = dict(arrays(base.with_suffix(".EGRID")))
         init = dict(arrays(base.with_suffix(".INIT")))
         return {
-            "deck": URL + DECK,
+            "deck": source["URL"] + DECK,
             "deck_sha256": hashes[DECK],
             "files": len(hashes),
-            "manifest_sha256": MANIFEST,
+            "manifest_sha256": source["MANIFEST"],
             "solver": subprocess.check_output(["flow", "--version"], text=True).strip(),
             "package": subprocess.check_output(
                 ["dpkg-query", "-W", "libopm-simulators-bin"], text=True
@@ -198,7 +170,11 @@ def initialize(reader):
 
 @app.local_entrypoint()
 def main():
-    data = initialize.remote(Path("bench/flow/run.py").read_bytes())
+    data = initialize.remote(
+        Path("bench/flow/run.py").read_bytes(),
+        Path("bench/norne/fetch.py").read_bytes(),
+        Path("bench/norne/inputs.json").read_bytes(),
+    )
     output = Path("results/model1/norne.json")
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(data, indent=2, allow_nan=False) + "\n")

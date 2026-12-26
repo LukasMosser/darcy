@@ -2,7 +2,7 @@
 
 A fully implicit black-oil simulator in Rust. Darcy models oil, water and gas, including gas dissolving into oil and oil condensing from wet gas. The default build uses only the Rust standard library. Large pressure systems can use multithreaded algebraic multigrid. The optional CUDA backend runs three-phase black oil and has a specialized solver for large waterfloods.
 
-The general CPU solver runs 11 unmodified decks from [OPM/opm-tests](https://github.com/OPM/opm-tests/tree/9707edc3cc965f107bd00234b61dd8f4b180f586) covering SPE1, SPE3, SPE9 and SPE10 model 1. The CUDA solver also runs the full [SPE10 model 2 benchmark](results/spe10/README.md). Darcy supports a [documented subset of OPM Flow keywords](docs/keywords.md) for single-region Cartesian FIELD models. It is experimental. Important gaps include corner-point grids, multiple fluid regions, group controls, crossflow, aquifers, solvents, restart files and SPE5.
+The general CPU solver runs 11 unmodified decks from [OPM/opm-tests](https://github.com/OPM/opm-tests/tree/9707edc3cc965f107bd00234b61dd8f4b180f586) covering SPE1, SPE3, SPE9 and SPE10 model 1. The CUDA solver also runs the full [SPE10 model 2 benchmark](results/spe10/README.md). The time-dependent solvers support a [documented subset of OPM Flow keywords](docs/keywords.md) for single-region Cartesian FIELD models. A separate Rust initializer supports METRIC corner-point geometry and regional equilibrium on [Norne ATW 2013](results/norne/README.md). Time stepping on corner-point grids, group controls, crossflow, aquifers, solvents, restart files and SPE5 remain open.
 
 ## Run a case
 
@@ -35,6 +35,20 @@ Input decks can open local files through `INCLUDE`. Use trusted inputs. CSV goes
 | `--balance X` | Bound field component imbalance, default 1e-7 |
 | `--linear-tol X` | Set the relative linear residual tolerance, default 0.01 |
 | `--verbose` | Print convergence and accepted step diagnostics |
+
+## Norne corner-point initialization
+
+`darcy-init` builds the faulted grid, computes transmissibilities and initializes oil, water, free gas, dissolved gas and vaporized oil. It stops at day zero. Run the included six-cell model or fetch the [pinned Norne deck](results/norne/README.md).
+
+```sh
+cargo build --release --locked --bin darcy-init
+target/release/darcy-init tests/corner.DATA
+python3 bench/norne/fetch.py
+target/release/darcy-init .data/norne/NORNE_ATW2013.DATA
+python3 bench/norne/check.py
+```
+
+All 44,431 active cells and 132,151 positive connection pairs matched OPM Flow 2024.10. At single-precision restart resolution, pressure, gas and water saturation, Rs and Rv matched in every cell. See the [method, output fields and limits](docs/corner-point.md) and the [initial state map and measurements](results/norne/README.md).
 
 ## Three-phase black oil on NVIDIA GPUs
 

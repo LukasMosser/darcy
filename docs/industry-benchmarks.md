@@ -1,10 +1,9 @@
 # Industry benchmark readiness
 
-**Prioritize Norne for field-scale black oil.** Start by reproducing its grid
-and initial fluids in place, then match its first history interval. The
-other cases below isolate different modeling requirements. The measurements
-here cover OPM Flow initialization on Norne only. Darcy has no accuracy
-or runtime results for these four cases in this audit.
+**Norne ATW 2013 is validated through day zero.** The next target is the
+first history interval, 6–14 November 1997. See the [measured comparison](../results/norne/README.md)
+for grid, initial state, fluid inventories and initialization costs. The three
+other cases below isolate different modeling requirements and remain untested.
 
 From the repository root, run `python3 bench/model1/scan.py`. The
 [scanner](../bench/model1/scan.py) checks Git blob IDs for seven small
@@ -49,26 +48,22 @@ only the numeric summary and provenance. Norne data © 2015 Statoil,
 uv run --no-project --with modal==1.6.4 modal run bench/model1/norne.py
 ```
 
-### Darcy implementation plan
+### Darcy status and remaining work
 
-Darcy currently assumes [Cartesian geometry, FIELD units and one region](keywords.md).
-The [CUDA backend](blackoil-cuda.md) also fixes the well layout.
-
-Implement and validate Norne in three stages.
-
-1. **Grid and units.** Read `METRIC`, corner-point [pillars and corner depths](https://github.com/OPM/opm-tests/blob/9707edc3cc965f107bd00234b61dd8f4b180f586/norne/INCLUDE/GRID/IRAP_1005.GRDECL#L39-L5379),
-   [pinchouts, faults and net-to-gross](https://github.com/OPM/opm-tests/blob/9707edc3cc965f107bd00234b61dd8f4b180f586/norne/NORNE_ATW2013.DATA#L135-L177),
-   [transmissibility multipliers and minimum pore volume](https://github.com/OPM/opm-tests/blob/9707edc3cc965f107bd00234b61dd8f4b180f586/norne/NORNE_ATW2013.DATA#L222-L250).
-   Match active global IDs and connection pairs exactly. Compare depths,
-   pore volumes and transmissibilities by cell or face, including connections
-   across faults and collapsed layers.
-2. **Initialization and displacement.** The [five equilibrium records](https://github.com/OPM/opm-tests/blob/9707edc3cc965f107bd00234b61dd8f4b180f586/norne/INCLUDE/PETRO/E3.prop#L16-L41)
-   use separate solution-ratio tables. Implement the mixed oil/gas column
-   with `DISGAS` and `VAPOIL`, [endpoint scaling, hysteresis, tracers and
-   regional pressure thresholds](https://github.com/OPM/opm-tests/blob/9707edc3cc965f107bd00234b61dd8f4b180f586/norne/NORNE_ATW2013.DATA#L266-L396).
-   Compare initial pressure, saturations, dissolved gas and vaporized oil
-   by depth, plus regional component inventories. Check saturation reversals
-   and flux across each threshold before using field totals.
+1. **Static model complete for this input.** The [Rust initializer](corner-point.md)
+   reads the [sloping pillars and corner depths](https://github.com/OPM/opm-tests/blob/9707edc3cc965f107bd00234b61dd8f4b180f586/norne/INCLUDE/GRID/IRAP_1005.GRDECL#L39-L5379),
+   applies faults, property edits, minimum pore volume and regional
+   multipliers, and builds the connection graph. The
+   [five equilibrium records](https://github.com/OPM/opm-tests/blob/9707edc3cc965f107bd00234b61dd8f4b180f586/norne/INCLUDE/PETRO/E3.prop#L16-L41)
+   use separate solution-ratio tables. The [validation](../results/norne/comparison.json)
+   includes the active mask, every connection, one initial state per cell
+   and inventories by equilibrium region.
+2. **Displacement is next.** Connect the metric state, well geometry and
+   precomputed transmissibilities to the Newton residual and Jacobian.
+   Preserve regional capillary scaling and component units. Implement
+   [hysteresis, threshold pressures and tracers](https://github.com/OPM/opm-tests/blob/9707edc3cc965f107bd00234b61dd8f4b180f586/norne/NORNE_ATW2013.DATA#L266-L396).
+   Verify hydrostatic stability, saturation reversals, threshold fluxes,
+   component conservation and rollback before timing the CPU or GPU solver.
 3. **History controls.** The [schedule](https://github.com/OPM/opm-tests/blob/9707edc3cc965f107bd00234b61dd8f4b180f586/norne/INCLUDE/BC0407_HIST01122006.SCH#L124-L214)
    starts with directional completions, connection-specific factors and
    `WCONHIST` reservoir-volume control. First match 6–14 November 1997.
