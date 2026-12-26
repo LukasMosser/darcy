@@ -14,6 +14,7 @@ struct Perforation {
 }
 
 extern "C" {
+    fn bo_enable_producer_crossflow(solver: Ptr);
     fn bo_snapshot(solver: Ptr, cells: *mut Ptr) -> i32;
     fn bo_release_snapshot(cells: Ptr);
     fn bo_restore(solver: Ptr, cells: Ptr) -> i32;
@@ -51,6 +52,10 @@ fn report(day: f64, pressure: f64, blocks: Vec<crate::model::BlockSample>) -> Re
 }
 
 impl Engine {
+    pub(crate) fn enable_producer_crossflow(&self) {
+        unsafe { bo_enable_producer_crossflow(self.device.0) }
+    }
+
     pub(crate) fn new(
         d: &Deck,
         opt: &Options,

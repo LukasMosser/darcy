@@ -47,7 +47,8 @@ pub struct CompletionFlow {
     /// Lagged hydrostatic pressure correction relative to the BHP datum, psi.
     pub head: f64,
     pub wi: f64,
-    /// Oil, water and gas in the well's direction, all positive or zero.
+    /// Oil, water and gas in the well's direction. With producer crossflow
+    /// enabled a receiving connection has signed negative rates and volumes.
     pub rate: [f64; 3],
     /// Integrated amounts over this interval only.
     pub volume: [f64; 3],
@@ -116,6 +117,7 @@ pub struct Session<'a> {
     engine: Engine<'a>,
     initial: [f64; 3],
     accepted: Trial,
+    producer_crossflow: bool,
 }
 
 fn validate(d: &Deck, opt: &Options) -> Result<(), String> {
@@ -229,7 +231,12 @@ impl Step {
         }
     }
 
-    fn finish(&mut self, prev: &Self, initial: [f64; 3]) -> Result<(), String> {
+    fn finish(
+        &mut self,
+        prev: &Self,
+        initial: [f64; 3],
+        producer_crossflow: bool,
+    ) -> Result<(), String> {
         let mut rates = [[0.; 3]; 2];
         for w in &self.wells {
             let mut sum = [0.; 3];
@@ -237,7 +244,9 @@ impl Step {
                 if !(perf.head.is_finite()
                     && perf.wi.is_finite()
                     && perf.wi > 0.
-                    && perf.rate.iter().all(|&q| q.is_finite() && q >= 0.))
+                    && perf.rate.iter().all(|&q| {
+                        q.is_finite() && (q >= 0. || (producer_crossflow && !w.injector))
+                    }))
                 {
                     return Err(format!("invalid perforation in {}", w.name));
                 }
@@ -246,10 +255,9 @@ impl Step {
                 }
             }
             if !w.bhp.is_finite()
-                || w.rate
-                    .iter()
-                    .zip(sum)
-                    .any(|(&q, s)| !q.is_finite() || (q - s).abs() > 1e-11 * q.abs().max(1.))
+                || w.rate.iter().zip(sum).any(|(&q, s)| {
+                    !q.is_finite() || q < 0. || (q - s).abs() > 1e-11 * q.abs().max(1.)
+                })
             {
                 return Err(format!("invalid well balance in {}", w.name));
             }
@@ -331,12 +339,33 @@ impl<'a> Session<'a> {
             options: opt.clone(),
             engine,
             initial: step.inventory,
+            producer_crossflow: false,
             accepted: Trial {
                 origin: Arc::new(()),
                 state,
                 step,
             },
         }
+    }
+
+    /// Enable a mixed, signed producer column before the first accepted step.
+    /// Returning perforations use the combined producing stream at local
+    /// reservoir conditions. Surface production is net of those returns.
+    /// A producer unable to sustain net outflow at its pressure floor closes.
+    /// Injectors and explicitly shut wells never crossflow. Also primes the
+    /// first producer column by solving for its mixture at the initial state.
+    /// This invalidates any outstanding trials with the previous policy.
+    pub fn with_producer_crossflow(mut self) -> Result<Self, String> {
+        if self.current().report.day != 0. {
+            return Err("set producer crossflow before starting the session".into());
+        }
+        self.producer_crossflow = true;
+        self.accepted.origin = Arc::new(());
+        #[cfg(feature = "cuda")]
+        if let Engine::Cuda(gpu) = &self.engine {
+            gpu.enable_producer_crossflow();
+        }
+        Ok(self)
     }
 
     pub fn current(&self) -> &Step {
@@ -377,10 +406,13 @@ impl<'a> Session<'a> {
                     .iter()
                     .map(|w| Well::new(self.deck, w, &m.local))
                     .collect::<Result<_, _>>()?;
-                for (new, old) in m.wells.iter_mut().zip(wells) {
-                    new.inherit_column(old);
+                for (i, new) in m.wells.iter_mut().enumerate() {
+                    new.crossflow = self.producer_crossflow && !new.injector;
+                    if let Some(old) = wells.get(i) {
+                        new.inherit_column(old);
+                    }
                 }
-                m.begin_step();
+                m.begin_step()?;
                 m.step(dt, opt).ok_or_else(|| {
                     format!("CPU coupling step did not converge at day {day} for dt {dt}")
                 })?;
@@ -403,7 +435,7 @@ impl<'a> Session<'a> {
             _ => unreachable!("session owns a single backend"),
         };
         step.dt = dt;
-        step.finish(self.current(), self.initial)?;
+        step.finish(self.current(), self.initial, self.producer_crossflow)?;
         Ok(Trial {
             origin: self.accepted.origin.clone(),
             state,

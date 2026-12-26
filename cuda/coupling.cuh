@@ -31,6 +31,7 @@ __global__ void transaction(System a, int perfs, StartCell *cells) {
             a.comp[i].head = head[i];
     }
 }
+extern "C" void bo_enable_producer_crossflow(Solver *s) { s->a.producer_crossflow = true; }
 extern "C" int bo_snapshot(Solver *s, StartCell **out) {
     return guard([&] {
         auto a = s->a;

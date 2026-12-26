@@ -420,7 +420,7 @@ impl<'a> Model<'a> {
         })
     }
 
-    fn begin_step(&mut self) {
+    fn begin_step(&mut self) -> Result<(), String> {
         for ((m, limit), v) in self
             .initial
             .iter_mut()
@@ -439,8 +439,10 @@ impl<'a> Model<'a> {
             }
         }
         for w in &mut self.wells {
-            w.head(&self.props, &self.fluid);
+            w.head(&self.props, &self.fluid)
+                .ok_or_else(|| format!("invalid startup column for {}", w.name))?;
         }
+        Ok(())
     }
 
     fn assemble(&mut self, dt: f64) -> (f64, f64) {
@@ -456,7 +458,9 @@ impl<'a> Model<'a> {
         }
         fluxes::<false>(&self.faces, &self.props, sys, self.fluid.wet());
         for w in &mut self.wells {
-            w.assemble(&self.props, sys);
+            if w.assemble(&self.props, sys).is_none() {
+                return (f64::INFINITY, f64::INFINITY);
+            }
         }
         normalize(
             sys,
@@ -640,7 +644,7 @@ pub fn simulate(d: &Deck, opt: &Options, mut emit: impl FnMut(Report)) -> Result
             // trial may have switched gas phases or changed well flow rates.
             if !retry {
                 old.copy_from_slice(&m.state);
-                m.begin_step();
+                m.begin_step()?;
             }
             if let Some(n) = m.step(trial, opt) {
                 retry = false;

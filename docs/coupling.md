@@ -49,3 +49,5 @@ cargo test --locked --release --features cuda --test coupling
 ```
 
 The [two-layer tests](../tests/coupling.rs) use a four-well [synthetic deck](../tests/coupling.DATA). They check control switching, completion allocation and head, full-step inventory, stale and rejected candidates, pressure limits and CPU/CUDA agreement. The comparison to the ordinary scheduler uses matching timesteps. Neither agreement with another solver nor small material residuals establish field accuracy.
+
+Select [producer crossflow](crossflow.md) explicitly for signed connection transfers and a flowing startup column. The one-way default above remains available.

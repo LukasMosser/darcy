@@ -99,6 +99,7 @@ struct System {
     Multigrid mg;
     Fluid fluid;
     int n, nw, nprobe;
+    bool producer_crossflow;
     double *pv, *trans, *gravity;
     int *row, *col, *diag, *rev, *color, *order, *offsets, *probe;
     int colors;
@@ -136,13 +137,7 @@ __global__ void history(System a, bool retry) {
     a.initial[i] = {v.mass[0].v, v.mass[1].v, v.mass[2].v};
     a.limit[i] = v.rs.v;
 }
-__global__ void heads(System a, bool predict = false) {
-    CELL;
-    if (i >= a.nw)
-        return;
-    Control w = a.controls[i];
-    if (predict && (!w.inject || w.rate == 0.))
-        return;
+__device__ inline void hydrostatic_column(System &a, int i, Control w) {
     V q{};
     for (int j = w.end - 1; j >= w.begin; j--) {
         Completion &c = a.comp[j];
@@ -150,14 +145,25 @@ __global__ void heads(System a, bool predict = false) {
         double dz = a.perf[j].dz - (j > w.begin ? a.perf[j - 1].dz : 0.);
         // Average the two accepted pressures bounding this segment.
         double above = j > w.begin ? a.comp[j - 1].head : 0.;
-        double rho = fmax(q.x, fmax(q.y, q.z)) > 1e-12
-                         ? a.fluid.mixture_density(q, a.wells[i].bhp + (above + c.head) * .5)
+        V stream{fabs(q.x), fabs(q.y), fabs(q.z)};
+        double rho = fmax(stream.x, fmax(stream.y, stream.z)) > 1e-12
+                         ? a.fluid.mixture_density(stream, a.wells[i].bhp + (above + c.head) * .5)
                          : a.props[a.perf[j].i].rho[w.phase].v;
         c.head = dz * rho / 144.;
     }
     double h = 0.;
     for (int j = w.begin; j < w.end; j++)
         a.comp[j].head = (h += a.comp[j].head);
+}
+
+__global__ void heads(System a, bool predict = false) {
+    CELL;
+    if (i >= a.nw)
+        return;
+    Control w = a.controls[i];
+    if (predict && ((!w.inject && !a.producer_crossflow) || w.rate == 0.))
+        return;
+    hydrostatic_column(a, i, w);
 }
 
 // Evaluate each row independently. Gravity changes sign in the reverse row.
@@ -228,6 +234,8 @@ __device__ void accumulate(V &a, V x) {
     atomicAdd(&a.z, x.z);
 }
 
+#include "crossflow.cuh"
+
 // Eliminate BHP analytically, including the derivative of the rate constraint.
 // Atomic scatter allows separate wells to share a cell.
 template <bool predict = false> __global__ void well_system(System a) {
@@ -235,9 +243,20 @@ template <bool predict = false> __global__ void well_system(System a) {
     if (i >= a.nw)
         return;
     Control w = a.controls[i];
-    if (predict && (!w.inject || w.rate == 0.))
+    if (predict && ((!w.inject && !a.producer_crossflow) || w.rate == 0.))
         return;
     int k = w.phase;
+    if (predict && !w.inject) {
+        // Cold producer: provisional target-phase column at cell pressures.
+        double b = isfinite(w.rate) ? .99 * a.props[a.perf[w.begin].i].pressure[0].v : w.bhp;
+        a.wells[i].bhp = b;
+        for (int j = w.begin; j < w.end; ++j) {
+            a.comp[j].head = a.props[a.perf[j].i].pressure[0].v - b;
+            a.comp[j].q = {};
+            a.comp[j].q[k] = 1.;
+        }
+        hydrostatic_column(a, i, w);
+    }
     double sign = w.inject ? -1. : 1.;
     Well out{w.bhp, {}};
     if (w.rate == 0.) {
@@ -294,11 +313,23 @@ template <bool predict = false> __global__ void well_system(System a) {
             out.bhp = bhp;
         }
     }
+    if (a.producer_crossflow && !w.inject) {
+        for (int j = w.begin; j < w.end; ++j) {
+            if (a.comp[j].p.v < out.bhp) {
+                if (!mixed_producer<predict>(a, w, out))
+                    atomicExch(&a.out->bad, 3);
+                a.wells[i] = out;
+                return;
+            }
+        }
+    }
     if constexpr (predict) {
-        // Provisional injector column only. No matrix or ledger contribution.
+        // Provisional column only. No matrix or ledger contribution.
         for (int j = w.begin; j < w.end; j++) {
             Completion &p = a.comp[j];
-            p.q[k] = p.coef[k].v * fmax(out.bhp - p.p.v, 0.);
+            double dp = fmax(sign * (p.p.v - out.bhp), 0.);
+            for (int l = 0; l < 3; ++l)
+                p.q[l] = p.coef[l].v * dp;
         }
         a.wells[i] = out;
         return;

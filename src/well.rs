@@ -1,5 +1,6 @@
 //! Peaceman well model. Eliminate the common well pressure analytically
 //! to couple the perforations, including derivatives of the rate constraint.
+mod crossflow;
 use crate::deck::{Deck, DeckWell};
 use crate::fluid::{c, Fluid, Props, D, DARCY};
 use crate::linear::{System, V};
@@ -7,6 +8,7 @@ use crate::linear::{System, V};
 pub(crate) struct Well {
     pub name: String,
     pub injector: bool,
+    pub crossflow: bool,
     target: usize,
     rate: f64,
     pub resv: Option<f64>,
@@ -78,6 +80,7 @@ impl Well {
         Ok(Self {
             name: w.name.clone(),
             injector: w.injector,
+            crossflow: false,
             target,
             rate: w.rate,
             resv: w.resv.then_some(w.rate),
@@ -109,7 +112,31 @@ impl Well {
 
     // Lag the hydrostatic correction for one timestep. Flash the accumulated
     // inflow below each segment, falling back to local density at startup.
-    pub fn head(&mut self, props: &[Props], fluid: &Fluid) {
+    pub fn head(&mut self, props: &[Props], fluid: &Fluid) -> Option<()> {
+        if self.crossflow && self.bhp == 0. && self.rate > 0. {
+            // Initially the composition is unknown. Seed a pure target-phase
+            // column from the cell pressures, then solve once at fixed cells
+            // to determine the provisional pressure and mixed inflows.
+            self.bhp = if self.rate.is_finite() {
+                0.99 * props[self.perf[0].i].pressure[0].0
+            } else {
+                self.limit
+            };
+            for p in &mut self.perf {
+                p.head = props[p.i].pressure[0].0 - self.bhp;
+                p.q.0[self.target] = 1.;
+            }
+            self.column(props, fluid);
+            self.solve_bhp(props);
+            if self.has_return() {
+                self.mixed_producer(props, None)?;
+            } else {
+                for p in &mut self.perf {
+                    let dp = (p.p.0 - self.bhp).max(0.);
+                    p.q = V(p.coef.map(|x| x.0 * dp));
+                }
+            }
+        }
         self.column(props, fluid);
         if self.injector && self.bhp == 0. && self.rate > 0. {
             // A new injector has known composition but no accepted BHP.
@@ -121,6 +148,7 @@ impl Well {
             }
             self.column(props, fluid);
         }
+        Some(())
     }
 
     fn column(&mut self, props: &[Props], fluid: &Fluid) {
@@ -134,7 +162,7 @@ impl Well {
                 // Both endpoints still hold their accepted cumulative heads
                 // because this pass moves from bottom to top.
                 let above = if j == 0 { 0. } else { self.perf[j - 1].head };
-                fluid.mixture_density(q, self.bhp + (above + p.head) * 0.5)
+                fluid.mixture_density(V(q.0.map(f64::abs)), self.bhp + (above + p.head) * 0.5)
             } else {
                 props[p.i].rho[self.target].0
             };
@@ -153,7 +181,7 @@ impl Well {
         }
     }
 
-    pub fn assemble(&mut self, props: &[Props], sys: &mut System) {
+    pub fn assemble(&mut self, props: &[Props], sys: &mut System) -> Option<()> {
         if self.rate == 0. {
             let mut p = 0.;
             let mut sum = 0.;
@@ -165,10 +193,13 @@ impl Well {
             }
             self.bhp = if sum > 0. { p / sum } else { self.limit };
             self.q = V::default();
-            return;
+            return Some(());
         }
         let sign = if self.injector { -1. } else { 1. };
         let controlled = self.solve_bhp(props);
+        if self.crossflow && self.has_return() {
+            return self.mixed_producer(props, Some(sys));
+        }
         self.q = V::default();
         for j in 0..self.perf.len() {
             let perf = &self.perf[j];
@@ -197,6 +228,7 @@ impl Well {
             self.perf[j].q = q * sign;
             self.q = self.q + q * sign;
         }
+        Some(())
     }
 
     // Return true if the rate constraint controls the common BHP.
