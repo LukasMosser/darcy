@@ -7,7 +7,7 @@ mod linear;
 mod model;
 mod well;
 
-pub use model::{simulate, Options, Report, Stats};
+pub use model::{coupling, simulate, Options, Report, Stats};
 
 #[cfg(feature = "cuda")]
 pub mod accelerated;

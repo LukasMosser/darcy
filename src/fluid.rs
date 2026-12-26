@@ -406,19 +406,23 @@ impl Fluid {
             let rs = rs_at(depth, p);
             self.oil_pvt(c(p), c(rs))[0].0 * (self.rho[0] + self.rho[2] * rs) / 144.
         };
-        let po = integrate(eq[0], eq[1], z, hydrocarbon_gradient);
-        let pc = if self.ow.0[0].1[2] == self.ow.0.last().unwrap().1[2] {
+        let mut po = integrate(eq[0], eq[1], z, hydrocarbon_gradient);
+        let (sw_max, [_, _, pc_min]) = *self.ow.0.last().unwrap();
+        let flat = self.ow.0[0].1[2] == pc_min;
+        let water_pressure = || {
+            let pwc = integrate(eq[0], eq[1], eq[2], hydrocarbon_gradient) - eq[3];
+            integrate(eq[2], pwc, z, |_, p| {
+                self.rho[1] * self.water_pvt(c(p))[0].0 / 144.
+            })
+        };
+        let pc = if flat {
             if z <= eq[2] {
                 f64::INFINITY
             } else {
                 f64::NEG_INFINITY
             }
         } else {
-            let pwc = integrate(eq[0], eq[1], eq[2], hydrocarbon_gradient) - eq[3];
-            let pw = integrate(eq[2], pwc, z, |_, p| {
-                self.rho[1] * self.water_pvt(c(p))[0].0 / 144.
-            });
-            po - pw
+            po - water_pressure()
         };
         let mut sw = self.swc;
         for v in self.ow.0.windows(2) {
@@ -436,6 +440,13 @@ impl Fluid {
         }
         if let Some(&v) = d.swatinit.get(i) {
             sw = v.max(self.swc);
+        }
+        // At the upper Sw endpoint the mobile water column fixes pressure.
+        // Continuing the oil gradient with a clamped Pc would destroy
+        // hydrostatic equilibrium in the water zone, even with residual oil.
+        if !self.wet() && sw >= sw_max {
+            let pw = if flat { water_pressure() } else { po - pc };
+            po = pw + pc_min;
         }
         if self.wet() {
             State {

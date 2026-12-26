@@ -1,3 +1,6 @@
+#[path = "coupling.rs"]
+pub mod coupling;
+
 use crate::deck::Deck;
 use crate::fluid::{c, Fluid, Hydrocarbon, Props, State, DARCY, FT3_PER_BBL};
 use crate::linear::{Block, System, V};

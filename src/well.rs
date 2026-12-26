@@ -40,6 +40,10 @@ pub(crate) fn connection_index(d: &Deck, w: &DeckWell, g: usize) -> f64 {
 }
 
 impl Well {
+    pub(crate) fn completions(&self) -> impl Iterator<Item = (f64, f64, [f64; 3])> + '_ {
+        self.perf.iter().map(|p| (p.head, p.wi, p.q.0))
+    }
+
     pub fn new(d: &Deck, w: &DeckWell, local: &[usize]) -> Result<Self, String> {
         let mut perf = Vec::new();
         for &g in &w.cells {
@@ -106,6 +110,20 @@ impl Well {
     // Lag the hydrostatic correction for one timestep. Flash the accumulated
     // inflow below each segment, falling back to local density at startup.
     pub fn head(&mut self, props: &[Props], fluid: &Fluid) {
+        self.column(props, fluid);
+        if self.injector && self.bhp == 0. && self.rate > 0. {
+            // A new injector has known composition but no accepted BHP.
+            // Predict it with the actual rate limit and initial mobilities,
+            // then re-evaluate the fluid column once before Newton.
+            self.solve_bhp(props);
+            for perf in &mut self.perf {
+                perf.q.0[self.target] = perf.coef[self.target].0 * (self.bhp - perf.p.0).max(0.);
+            }
+            self.column(props, fluid);
+        }
+    }
+
+    fn column(&mut self, props: &[Props], fluid: &Fluid) {
         let mut q = V::default();
         for j in (0..self.perf.len()).rev() {
             let p = &self.perf[j];
@@ -113,7 +131,10 @@ impl Well {
             q = q + p.q;
             let dz = p.dz - prev;
             let rho = if q.norm() > 1e-12 {
-                fluid.mixture_density(q, self.bhp + p.head * 0.5)
+                // Both endpoints still hold their accepted cumulative heads
+                // because this pass moves from bottom to top.
+                let above = if j == 0 { 0. } else { self.perf[j - 1].head };
+                fluid.mixture_density(q, self.bhp + (above + p.head) * 0.5)
             } else {
                 props[p.i].rho[self.target].0
             };
@@ -146,6 +167,40 @@ impl Well {
             self.q = V::default();
             return;
         }
+        let sign = if self.injector { -1. } else { 1. };
+        let controlled = self.solve_bhp(props);
+        self.q = V::default();
+        for j in 0..self.perf.len() {
+            let perf = &self.perf[j];
+            let dp = perf.p - c(self.bhp);
+            let i = perf.i;
+            if sign * dp.0 <= 0. {
+                self.perf[j].q = V::default();
+                continue;
+            }
+            let flux = perf.coef.map(|x| x * dp);
+            let q = V(flux.map(|x| x.0));
+            sys.rhs[i] = sys.rhs[i] + q;
+            for (r, f) in flux.iter().enumerate() {
+                let block = &mut sys.a[sys.diag[i]].0[r];
+                *block = *block + f.1;
+            }
+            if controlled {
+                for other in &self.perf {
+                    let idx = sys.index(i, other.i);
+                    for r in 0..3 {
+                        let block = &mut sys.a[idx].0[r];
+                        *block = *block - other.dbhp * perf.coef[r].0;
+                    }
+                }
+            }
+            self.perf[j].q = q * sign;
+            self.q = self.q + q * sign;
+        }
+    }
+
+    // Return true if the rate constraint controls the common BHP.
+    fn solve_bhp(&mut self, props: &[Props]) -> bool {
         let sign = if self.injector { -1. } else { 1. };
         let k = self.target;
         for perf in &mut self.perf {
@@ -200,33 +255,6 @@ impl Well {
                 V::default()
             };
         }
-        self.q = V::default();
-        for j in 0..self.perf.len() {
-            let perf = &self.perf[j];
-            let dp = perf.p - c(self.bhp);
-            let i = perf.i;
-            if sign * dp.0 <= 0. {
-                self.perf[j].q = V::default();
-                continue;
-            }
-            let flux = perf.coef.map(|x| x * dp);
-            let q = V(flux.map(|x| x.0));
-            sys.rhs[i] = sys.rhs[i] + q;
-            for (r, f) in flux.iter().enumerate() {
-                let block = &mut sys.a[sys.diag[i]].0[r];
-                *block = *block + f.1;
-            }
-            if controlled {
-                for other in &self.perf {
-                    let idx = sys.index(i, other.i);
-                    for r in 0..3 {
-                        let block = &mut sys.a[idx].0[r];
-                        *block = *block - other.dbhp * perf.coef[r].0;
-                    }
-                }
-            }
-            self.perf[j].q = q * sign;
-            self.q = self.q + q * sign;
-        }
+        controlled
     }
 }

@@ -136,18 +136,22 @@ __global__ void history(System a, bool retry) {
     a.initial[i] = {v.mass[0].v, v.mass[1].v, v.mass[2].v};
     a.limit[i] = v.rs.v;
 }
-__global__ void heads(System a) {
+__global__ void heads(System a, bool predict = false) {
     CELL;
     if (i >= a.nw)
         return;
     Control w = a.controls[i];
+    if (predict && (!w.inject || w.rate == 0.))
+        return;
     V q{};
     for (int j = w.end - 1; j >= w.begin; j--) {
         Completion &c = a.comp[j];
         q += c.q;
         double dz = a.perf[j].dz - (j > w.begin ? a.perf[j - 1].dz : 0.);
+        // Average the two accepted pressures bounding this segment.
+        double above = j > w.begin ? a.comp[j - 1].head : 0.;
         double rho = fmax(q.x, fmax(q.y, q.z)) > 1e-12
-                         ? a.fluid.mixture_density(q, a.wells[i].bhp + c.head * .5)
+                         ? a.fluid.mixture_density(q, a.wells[i].bhp + (above + c.head) * .5)
                          : a.props[a.perf[j].i].rho[w.phase].v;
         c.head = dz * rho / 144.;
     }
@@ -226,11 +230,13 @@ __device__ void accumulate(V &a, V x) {
 
 // Eliminate BHP analytically, including the derivative of the rate constraint.
 // Atomic scatter allows separate wells to share a cell.
-__global__ void well_system(System a) {
+template <bool predict = false> __global__ void well_system(System a) {
     CELL;
     if (i >= a.nw)
         return;
     Control w = a.controls[i];
+    if (predict && (!w.inject || w.rate == 0.))
+        return;
     int k = w.phase;
     double sign = w.inject ? -1. : 1.;
     Well out{w.bhp, {}};
@@ -287,6 +293,15 @@ __global__ void well_system(System a) {
                 break;
             out.bhp = bhp;
         }
+    }
+    if constexpr (predict) {
+        // Provisional injector column only. No matrix or ledger contribution.
+        for (int j = w.begin; j < w.end; j++) {
+            Completion &p = a.comp[j];
+            p.q[k] = p.coef[k].v * fmax(out.bhp - p.p.v, 0.);
+        }
+        a.wells[i] = out;
+        return;
     }
     for (int j = w.begin; j < w.end; j++) {
         Completion &p = a.comp[j];
@@ -859,13 +874,17 @@ extern "C" int bo_begin(Solver *s, bool retry) {
             heads<<<blocks(a.nw), width>>>(a);
     });
 }
-extern "C" int bo_residual(Solver *s, double dt, double increase, Summary *out) {
+extern "C" int bo_residual(Solver *s, double dt, double increase, bool startup, Summary *out) {
     return guard([&] {
         auto a = s->a;
         properties<<<blocks(a.n), width>>>(a, increase, false);
+        if (startup && a.nw) {
+            well_system<true><<<blocks(a.nw), width>>>(a);
+            heads<<<blocks(a.nw), width>>>(a, true);
+        }
         assemble<<<blocks(a.n), width>>>(a, dt);
         if (a.nw)
-            well_system<<<blocks(a.nw), width>>>(a);
+            well_system<false><<<blocks(a.nw), width>>>(a);
         normalize<<<blocks(a.n), width>>>(a, dt);
         check(cudaMemcpy(out, a.out, sizeof(Summary), cudaMemcpyDeviceToHost));
         check(cudaMemsetAsync(a.out, 0, sizeof(Summary)));
@@ -942,4 +961,5 @@ extern "C" int bo_report(Solver *s, Well *wells, Sample *samples) {
             check(cudaMemcpy(wells, a.wells, a.nw * sizeof(Well), cudaMemcpyDeviceToHost));
     });
 }
+#include "coupling.cuh"
 } // namespace bo

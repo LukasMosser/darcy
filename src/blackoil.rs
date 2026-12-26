@@ -27,6 +27,7 @@ pub struct CprStats {
     pub cycles: usize,
 }
 
+pub(crate) mod coupled;
 pub(crate) mod linear;
 
 type Triple = [f64; 3];
@@ -128,7 +129,13 @@ extern "C" {
     fn bo_error() -> *const std::ffi::c_char;
     fn bo_controls(handle: Ptr, controls: *const Control, wi: *const f64) -> i32;
     fn bo_begin(handle: Ptr, retry: bool) -> i32;
-    fn bo_residual(handle: Ptr, dt: f64, increase: f64, summary: *mut Summary) -> i32;
+    fn bo_residual(
+        handle: Ptr,
+        dt: f64,
+        increase: f64,
+        startup: bool,
+        summary: *mut Summary,
+    ) -> i32;
     fn bo_correct(handle: Ptr, limit: i32, tol: f64, damping: f64, increase: f64) -> i32;
     fn bo_report(handle: Ptr, wells: *mut Well, samples: *mut [f64; 5]) -> i32;
 }
@@ -464,7 +471,13 @@ pub fn simulate_with(
             let mut success = false;
             for iter in 0..=t.max_newton {
                 unsafe {
-                    check(bo_residual(gpu.0, trial, increase, &mut out))?;
+                    check(bo_residual(
+                        gpu.0,
+                        trial,
+                        increase,
+                        initial.is_none() && !resv,
+                        &mut out,
+                    ))?;
                 }
                 if initial.is_none() {
                     initial = Some(out.inventory);
@@ -472,7 +485,7 @@ pub fn simulate_with(
                         pressure = out.mean(volume);
                         gpu.controls(d, controls, pressure)?;
                         unsafe {
-                            check(bo_residual(gpu.0, trial, increase, &mut out))?;
+                            check(bo_residual(gpu.0, trial, increase, true, &mut out))?;
                         }
                     }
                 }
