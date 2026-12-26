@@ -59,15 +59,18 @@ uv run --no-project --with modal==1.6.4 modal run bench/model1/norne.py
    use separate solution-ratio tables. The [validation](../results/norne/comparison.json)
    includes the active mask, every connection, one initial state per cell
    and inventories by equilibrium region.
-2. **Twenty-nine reports complete.** The [METRIC history path](corner-point.md#norne-history)
-   advances to day 360. It supports explicit directional connection factors,
+2. **Forty reports complete.** The [METRIC history path](corner-point.md#norne-history)
+   advances to day 502. It supports explicit directional connection factors,
    reservoir-volume history control, crossflow, gas and water rate targets
    with a pressure limit, regional pressure thresholds, endpoint scaling and
    hysteresis. Water fluxes transport the passive SEA tracer.
    The benchmark checks selective reopenings on B-4H and D-4H, independent
-   steps, the change from water to gas injection on C-1H and a comparison
-   with the same 42 substeps as Flow. Days 341–345 exercise zero-rate
+   steps, the change from water to gas injection on C-1H and replay
+   of the original Flow endpoints. Days 341–345 exercise zero-rate
    crossflow and a field shutdown. C-4H reopens through two completions.
+   The [winter benchmark](../results/norne/winter/README.md) adds C-2H,
+   C-4H recompletion, simultaneous water injection and a D-2H stop and
+   restart. It compares produced SEA with six-hour Flow through day 502.
    The [day-eight study](../results/norne/history/README.md) also checks daily steps.
 3. **Later history.** Further changes include additional tracer species and
    [group injection control](https://github.com/OPM/opm-tests/blob/9707edc3cc965f107bd00234b61dd8f4b180f586/norne/INCLUDE/BC0407_HIST01122006.SCH#L8691-L8698).

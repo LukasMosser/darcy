@@ -116,13 +116,13 @@ and [material law manager](https://github.com/OPM/opm-common/blob/release%2F2024
 
 The [history solver](../src/corner/history.rs) initializes directly from
 the original deck. The default stops after the first `DATES` record on
-14 November 1997. Use `--intervals 29` to advance through 1 November 1998.
-See the [shutdown and tracer study](../results/norne/reopen/README.md).
+14 November 1997. Use `--intervals 40` to advance through 23 March 1999.
+See the [winter tracer study](../results/norne/winter/README.md).
 
 ```sh
 python3 bench/norne/fetch.py
 cargo build --release --locked --bin darcy-history
-DARCY_AMG_THREADS=1 target/release/darcy-history .data/norne/NORNE_ATW2013.DATA --intervals 29 --snapshots .data/states
+DARCY_AMG_THREADS=1 target/release/darcy-history .data/norne/NORNE_ATW2013.DATA --intervals 40 --snapshots .data/states
 ```
 
 Call `darcy::corner::history::simulate(path, &options, &history_options)`
@@ -178,7 +178,11 @@ Component arrays use oil, water, gas order.
   couples all completed cells in the reservoir matrix.
 - `WCONINJE` in `RATE` mode specifies a gas or water target and a positive
   bottom-hole pressure ceiling. When the ceiling binds, the solver holds
-  pressure fixed and solves for injection rate. C-4H converts to gas
+  pressure fixed and solves for injection rate. With a connected injector
+  at zero target the specified phase sets the column density. Evaluate it
+  at the midpoint of the last accepted pressures bounding each segment.
+  After a change of connections, retain the datum pressure and initialize
+  each connection pressure from its reservoir cell. C-4H converts to gas
   injection after day 8. B-2H changes from zero ORAT to RESV after day 25.
   D-2H starts producing after day 41 with nine Y-direction connections.
 - `WCONPROD SHUT` removes a well from the equations while preserving its
@@ -186,8 +190,6 @@ Component arrays use oil, water, gas order.
   and a `SHUT_<name>` flag. A zero-target `ORAT` well can sustain
   internal crossflow. C-1H opens for water injection after day 252 and
   converts to gas after day 326. Each conversion starts a new well column.
-  Vertical workovers use ascending depth for the hydrostatic calculation.
-  Connection numbers retain the original completion order.
 - `WELOPEN` with default selectors changes whole-well status. Explicit
   coordinates and completion number ranges edit individual connections.
   Three explicit zeros select every connection. A repeated `COMPDAT`
@@ -199,6 +201,11 @@ Component arrays use oil, water, gas order.
   internal flows while reporting zero surface injection. After day 345,
   C-4H reopens through two connections. A zero-to-positive rate change
   starts a new injection column, discarding the prior crossflow heads.
+  After day 414, the C-4H workover adds three shallower completions.
+  For hydrostatic pressure calculations, columns follow their first
+  occurrence and open connections within each column follow increasing
+  depth. This fits the vertical legs and short lateral offsets tested here.
+  The schedule keeps its original connection numbers for later edits.
   `WRFTPLT` requests are parsed without generating RFT files.
 
 ### Passive water tracer
@@ -207,9 +214,16 @@ The parser checks `TRACERS`, `TRACER` and zero-valued `TVDPF*` depth
 profiles. `WTRACER` sets the surface concentration for a water injector.
 The value persists across target changes and applies only to the water
 stream. Norne declares seven water tracers. Only SEA is injected through
-day 360. The other species stay at zero. Nonzero initial profiles, active
+day 502. C-1H returns to water injection on days 424–439, C-2H starts
+after day 441, and C-4H injects water alongside C-2H on days 475–484.
+The other species stay at zero. Nonzero initial profiles, active
 species other than SEA, diffusion, decay and adsorption are outside this
 implementation.
+
+The reservoir and tracer use the same gravity correction on each face.
+Both backends subtract phase pressures before applying the average-density
+head. This avoids rounding two nearly equal heads at full reservoir
+pressure, especially on highly conductive gas connections.
 
 On convergence, solve a separate backward Euler transport equation for
 the tracer concentration in each cell and the mixed water concentration in
@@ -262,30 +276,35 @@ balance and relative linear tolerances are 1e-4, 1e-7 and 0.01.
 controller that restarted at the initial step on every date.
 
 When a positive SEA source is scheduled, the independent controller
-limits the entire coupled solve to half a day by default. This limit
+limits the coupled solve to a quarter day by default. This limit
 stays active while the plume moves after injection stops. The global
 material balance tolerance tightens to the smaller of 1e−9 and the
 user setting. This limits accumulated inventory drift across short steps.
 
 The accepted step supplies two dimensionless changes. The first is
 the largest absolute cell concentration change (`sea_max_change`)
-divided by 0.04. The second is the absolute change in the natural log
-of produced tracer concentration divided by 0.12. Add 1e−12 to each
-concentration before taking logs to suppress noise. A shutdown retains
-the last flowing sample. The controller scales the current step by
+divided by 0.06. The second is the largest change in log concentration
+across individual producing wells, divided by 0.16. The controller compares
+consecutive accepted samples at the same well, adding 1e−12 to concentrations
+before taking logs. It drops a sample when water production stops. The first
+sample after reopening establishes a fresh baseline. This keeps two opposing
+changes at different producers from cancelling each other in the field
+average. The controller scales the current step by
 the inverse square root of the larger change, limiting the factor to
 0.5–1.5. The transport proposal has a 0.125-day floor, subject to the
 user cap, Newton restrictions, retries and report boundaries.
 
-Use `--tracer-max-dt DAYS` to change the transport cap and
-`--newton-only` to reproduce the previous independent controller.
+Use `--tracer-max-dt DAYS` to change the transport cap.
+`--field-tracer --tracer-max-dt 0.5` reproduces the day-360 controller
+with field-average feedback, a retained shutdown sample and 0.04 and
+0.12 change targets. `--newton-only` disables tracer feedback.
 For the controlled comparison use
-`--endpoints results/norne/reopen/steps.txt`. These 42 end days come
+`--endpoints results/norne/winter/steps.txt`. These 58 end days come
 from the Flow reference. The ordered list must include every requested
 date and end at the last one. It replaces the deck's step sizes, including
 the cap, while `--max-dt` and convergence failures can still split a step.
 The list contains no solution values. It cannot be combined with
-`--legacy-steps`, `--newton-only` or `--tracer-max-dt`.
+`--legacy-steps`, `--newton-only`, `--field-tracer` or `--tracer-max-dt`.
 
 ### CPU and CUDA options
 
@@ -319,6 +338,6 @@ BHP limits, heads, completion rates, damping, primaries, phase flags and
 tracer concentrations. The JSON exposes execution counts and maximum
 scaled errors. The normal timing runs omit the independent CPU evaluation.
 
-The 29-date benchmark ends after the October reopening. Later history remains
+The 40-date benchmark ends on 23 March 1999. Later history remains
 unvalidated. VFP tables, network settings and group definitions are consumed
 without activating THP, network or group equations. Restart output remains open.

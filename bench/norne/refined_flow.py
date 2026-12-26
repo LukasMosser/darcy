@@ -2,8 +2,8 @@
 
 Run with --subdivisions 2 (default) for a half-day cap. The same original
 DATES and controls are retained, with shorter TSTEP reports inserted.
-The worker returns summaries and a log. With --cells on the half-day run
-it also returns the grid and the isolated final day-360 restart.
+Use --winter for day 502. The worker returns summaries and a log.
+With --cells it also returns the grid and the isolated final restart.
 """
 
 import hashlib
@@ -33,8 +33,8 @@ OUT = Path("results/norne/reopen")
 WELLS = ("B-2H", "D-1H", "D-2H", "B-4H", "D-4H", "C-4H", "C-1H", "E-3H")
 
 
-def inputs(flow, subdivisions, cells=False):
-    files = flow["inputs"](reopen=True)
+def inputs(flow, subdivisions, cells=False, winter=False):
+    files = flow["inputs"](reopen=True, winter=winter)
     if not cells:
         # Disable only the additional restart requests for summary-only runs.
         deck = zlib.decompress(files[DECK])
@@ -43,7 +43,7 @@ def inputs(flow, subdivisions, cells=False):
             raise ValueError("Expected RPTRST and RPTSOL")
         files[DECK] = zlib.compress(deck, 1)
     baseline = zlib.decompress(files[SCHEDULE])
-    days = flow["REOPEN_DAYS"]
+    days = flow["WINTER_DAYS" if winter else "REOPEN_DAYS"]
     edits = []
     for m, start, stop in zip(
         re.finditer(rb"(?m)^DATES[ \t]*\n", baseline),
@@ -83,7 +83,7 @@ def final_restart(path):
     image=modal.Image.from_dockerfile("bench/flow/Dockerfile"),
     cpu=(1, 1),
     memory=(4096, 4096),
-    timeout=950,
+    timeout=1900,
     max_containers=1,
     retries=0,
     single_use_containers=True,
@@ -117,19 +117,26 @@ def run(files, cells=False):
 
 
 @app.local_entrypoint()
-def main(subdivisions: int = 2, cached: bool = False, cells: bool = False):
+def main(
+    subdivisions: int = 2,
+    cached: bool = False,
+    cells: bool = False,
+    winter: bool = False,
+):
     if subdivisions not in (1, 2, 4):
         raise ValueError("Choose 1, 2 or 4 substeps per day")
-    if cells and subdivisions != 2:
-        raise ValueError("--cells requires the half-day cap")
+    if cells and not winter and subdivisions != 2:
+        raise ValueError("--cells requires the half-day cap for day 360")
     flow = runpy.run_path("bench/norne/events_flow.py")
-    days = flow["REOPEN_DAYS"]
+    days = flow["WINTER_DAYS" if winter else "REOPEN_DAYS"]
+    day = days[-1]
+    out = OUT.with_name("winter") if winter else OUT
     suffix = "" if subdivisions == 2 else f"-{subdivisions}"
-    folder = Path(f".data/norne-360-flow-refined{suffix}")
+    folder = Path(f".data/norne-{day}-flow-refined{suffix}")
     base = folder / DECK
-    restart = (folder / "day-360" / DECK).with_suffix(".UNRST")
+    restart = (folder / f"day-{day}" / DECK).with_suffix(".UNRST")
     if not cached:
-        files = inputs(flow, subdivisions, cells)
+        files = inputs(flow, subdivisions, cells, winter)
         for name in ("bench/norne/history_flow.py", "bench/flow/Dockerfile"):
             files[name] = zlib.compress(Path(name).read_bytes(), 1)
         stats, blobs = run.remote(files, cells)
@@ -153,12 +160,15 @@ def main(subdivisions: int = 2, cached: bool = False, cells: bool = False):
     cells = stats.get("cells", False)
     required = set(runpy.run_path("bench/norne/history_flow.py")["FIELD_VECTORS"])
     required.update(f"WBHP_{well}" for well in WELLS)
+    if winter:
+        required.add("WBHP_C-2H")
+        required.update(flow["WINTER_VECTORS"])
     required.update(
         ("FGIR", "FWIR", "FTIRSEA", "FTITSEA", "FTPRSEA", "FTPTSEA", "FTPCSEA")
     )
     expected = (
         *flow["DAYS"],
-        *(252 + n / subdivisions for n in range(1, 108 * subdivisions + 1)),
+        *(252 + n / subdivisions for n in range(1, (day - 252) * subdivisions + 1)),
     )
     histories = runpy.run_path("bench/norne/extended_flow.py")["histories"]
     steps, rows, units = histories(base, arrays, required, days=expected)
@@ -176,16 +186,16 @@ def main(subdivisions: int = 2, cached: bool = False, cells: bool = False):
         for a, b in itertools.pairwise(steps)
         if 341 < b["TIME"] <= 345
     )
-    final = original[-1]
+    previous_end = original[len(flow["REOPEN_DAYS"]) - 1]
     if (
-        abs(final["FWIT"] - 465520.59) > 0.1
-        or abs(final["FTITSEA"] - final["FWIT"] - shutdown) > 0.1
+        abs(previous_end["FWIT"] - 465520.59) > 0.1
+        or abs(previous_end["FTITSEA"] - previous_end["FWIT"] - shutdown) > 0.1
     ):
         raise ValueError("Unexpected injected water or tracer total")
     result = {
         "scope": "Single Flow convergence run. Inserted TSTEP reports after day 252 while preserving every original DATES and well control. "
         + (
-            "Retained only the day-360 restart."
+            f"Retained only the day-{day} restart."
             if cells
             else "Removed RPTRST and RPTSOL. Summary only."
         ),
@@ -202,6 +212,9 @@ def main(subdivisions: int = 2, cached: bool = False, cells: bool = False):
             for ext in (".SMSPEC", ".UNSMRY")
         },
     }
+    if winter:
+        result["water_accounting"] = flow["winter_totals"](steps)
+        result["produced_sea_sm3"] = [r["FTPTSEA"] for r in steps]
     if cells:
         from bench.norne.history_compare import FIELDS, _reference
 
@@ -214,17 +227,17 @@ def main(subdivisions: int = 2, cached: bool = False, cells: bool = False):
             != previous["with_output"]["input_sha256"][DECK]
         ):
             raise ValueError("Different Norne grid or deck")
-        active, _ = _reference(restart, seqnum, 360, {**FIELDS, "sea": "SEAF"})
+        active, _ = _reference(restart, seqnum, day, {**FIELDS, "sea": "SEAF"})
         if len(active) != 44431:
             raise ValueError("Unexpected active cell count")
         result.update(
             seqnum=seqnum,
             grid_sha256=grid_hash,
             restart_sha256_by_day={
-                "360": hashlib.sha256(restart.read_bytes()).hexdigest()
+                str(day): hashlib.sha256(restart.read_bytes()).hexdigest()
             },
         )
-    OUT.mkdir(parents=True, exist_ok=True)
-    archive = OUT / f"refined_flow{suffix}.json"
+    out.mkdir(parents=True, exist_ok=True)
+    archive = out / f"refined_flow{suffix}.json"
     archive.write_text(json.dumps(result, allow_nan=False, indent=2) + "\n")
     print(archive, stats, original[-1])

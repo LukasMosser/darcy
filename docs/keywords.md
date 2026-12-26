@@ -1,6 +1,6 @@
 # Deck support
 
-For `darcy-init` and `darcy-history`, see [METRIC corner-point initialization and history through day 360](corner-point.md).
+For `darcy-init` and `darcy-history`, see [METRIC corner-point initialization and history through day 502](corner-point.md).
 The following coverage applies to time stepping with `darcy` and `darcy-cuda`.
 
 The time-dependent solver reads an uppercase, single-region subset of the OPM Flow input format.

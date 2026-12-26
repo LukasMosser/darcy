@@ -2,7 +2,7 @@
 
 A fully implicit black-oil simulator in Rust. Darcy models oil, water and gas, including gas dissolving into oil and oil condensing from wet gas. The default build uses only the Rust standard library. Large pressure systems can use multithreaded algebraic multigrid. The optional CUDA backend runs three-phase black oil and has a specialized solver for large waterfloods.
 
-The general CPU solver runs 11 unmodified decks from [OPM/opm-tests](https://github.com/OPM/opm-tests/tree/9707edc3cc965f107bd00234b61dd8f4b180f586) covering SPE1, SPE3, SPE9 and SPE10 model 1. The CUDA solver also runs the full [SPE10 model 2 benchmark](results/spe10/README.md). The Cartesian solvers support a [documented subset of OPM Flow keywords](docs/keywords.md) in FIELD units. The METRIC corner-point solver runs [Norne ATW 2013 through day 360](results/norne/reopen/README.md) with CPU or CUDA reservoir and well equations, Newton updates and seawater tracer transport. Later history intervals, general group controls, aquifers, solvents, restart files and SPE5 remain open.
+The general CPU solver runs 11 unmodified decks from [OPM/opm-tests](https://github.com/OPM/opm-tests/tree/9707edc3cc965f107bd00234b61dd8f4b180f586) covering SPE1, SPE3, SPE9 and SPE10 model 1. The CUDA solver also runs the full [SPE10 model 2 benchmark](results/spe10/README.md). The Cartesian solvers support a [documented subset of OPM Flow keywords](docs/keywords.md) in FIELD units. The METRIC corner-point solver runs [Norne ATW 2013 through day 502](results/norne/winter/README.md) with CPU or CUDA reservoir and well equations, Newton updates and seawater tracer transport. Later history intervals, general group controls, aquifers, solvents, restart files and SPE5 remain open.
 
 See [development, CI and releases](CONTRIBUTING.md) for local checks, supported packages and release verification.
 
@@ -40,20 +40,20 @@ Input decks can open local files through `INCLUDE`. Use trusted inputs. CSV goes
 
 ## Norne corner-point simulation
 
-`darcy-history` runs 29 Norne reports through 1 November 1998 on 44,431 active cells. The schedule includes shut-ins, selective reopenings and C-1H switching from seawater to gas injection. The four-day field shutdown ends with two C-4H completions reopening. The default stops at the first date.
+`darcy-history` runs the first 40 Norne reports through 23 March 1999 on 44,431 active cells. The schedule includes the October field shutdown, the C-4H workover, the start of C-2H and simultaneous seawater injection. The default stops at the first report.
 
 ```sh
 python3 bench/norne/fetch.py
-DARCY_AMG_THREADS=1 cargo run --release --locked --bin darcy-history -- .data/norne/NORNE_ATW2013.DATA --intervals 29
+DARCY_AMG_THREADS=1 cargo run --release --locked --bin darcy-history -- .data/norne/NORNE_ATW2013.DATA --intervals 40
 # GPU with independent adaptive steps
-cargo run --release --locked --features cuda --bin darcy-history -- .data/norne/NORNE_ATW2013.DATA --intervals 29 --gpu
-# Reuse the 42 substep endpoints from Flow and export cell concentrations
-target/release/darcy-history .data/norne/NORNE_ATW2013.DATA --intervals 29 --gpu --endpoints results/norne/reopen/steps.txt --cells .data/day-360.csv
+cargo run --release --locked --features cuda --bin darcy-history -- .data/norne/NORNE_ATW2013.DATA --intervals 40 --gpu
+# Target the 58 Flow endpoints and export final cell concentrations
+target/release/darcy-history .data/norne/NORNE_ATW2013.DATA --intervals 40 --gpu --endpoints results/norne/winter/steps.txt --cells .data/day-502.csv
 ```
 
-In the [day-360 benchmark](results/norne/reopen/README.md), Darcy took **1.799 s on H100** and **32.067 s on one CPU thread** using Flow's 42 substeps. Final pressure RMSE was 0.00374 bar. Independent adaptive stepping took **4.640 s** and produced 105.76 mL of seawater, compared with 106.90 mL in a half-day Flow study and 94.98 mL at a quarter day. Use `--newton-only` for the previous controller.
+In the [day-502 benchmark](results/norne/winter/README.md), independent adaptive stepping took **11.70 s on H100**. Median simulation times were 72.43 s for CPU Flow, 71.36 s for GPU Flow and 91.02 s for JutulDarcy CUDA on their own timesteps. The Julia run exported no tracer results. Against a separate quarter-day Flow reference, cumulative SEA production differed by **−0.043%** and final pressure RMSE was **0.036 bar**. Use `--field-tracer --tracer-max-dt 0.5` for the previous controller.
 
-See the [supported controls and CUDA modes](docs/corner-point.md#norne-history) and earlier studies through [day 341](results/norne/sea/README.md), [day 252](results/norne/events/README.md), [day 143](results/norne/extended/README.md) and [day eight](results/norne/history/README.md).
+See the [supported controls and CUDA modes](docs/corner-point.md#norne-history) and earlier studies through [day 360](results/norne/reopen/README.md), [day 341](results/norne/sea/README.md), [day 252](results/norne/events/README.md), [day 143](results/norne/extended/README.md) and [day eight](results/norne/history/README.md).
 
 ### Inspect the initial state
 

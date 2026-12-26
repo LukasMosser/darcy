@@ -1,4 +1,4 @@
-"""Run the H100 Julia diagnostic on Norne through day 252, 341 (--sea) or 360 (--reopen)."""
+"""Run Norne H100 Julia through day 252, 341 (--sea), 360 (--reopen) or 502 (--winter)."""
 
 import hashlib
 import json
@@ -28,7 +28,7 @@ RESULT = Path("results/norne/events/jutul_gpu.json")
     gpu="H100!",
     cpu=(4, 4),
     memory=(16384, 16384),
-    timeout=760,
+    timeout=1040,
     max_containers=1,
     retries=0,
     scaledown_window=2,
@@ -103,23 +103,27 @@ def benchmark(files, driver, deck, scheme, seconds, last_day):
 def main(
     flat: bool = False,
     cached: bool = False,
-    seconds: int = 540,
+    seconds: int | None = None,
     sea: bool = False,
     reopen: bool = False,
+    winter: bool = False,
 ):
-    if not 1 <= seconds <= 720:
-        raise ValueError("Choose a time limit in the range 1 to 720 seconds")
-    sea = sea or reopen
+    if seconds is None:
+        seconds = 990 if winter else 540
+    if not 1 <= seconds <= 990:
+        raise ValueError("Choose a time limit in the range 1 to 990 seconds")
+    sea = sea or reopen or winter
     flat = flat or sea
     scheme = "flat" if flat else "fused"
     folder = ROOT.with_name(ROOT.name + "-flat") if flat else ROOT
     result = RESULT.with_name("jutul_gpu_flat.json") if flat else RESULT
     flow = runpy.run_path("bench/norne/events_flow.py")
-    days = flow["REOPEN_DAYS"] if reopen else flow["SEA_DAYS"] if sea else flow["DAYS"]
+    horizon = "winter" if winter else "reopen" if reopen else "sea"
+    days = flow[horizon.upper() + "_DAYS"] if sea else flow["DAYS"]
     if sea:
         folder = ROOT.with_name(f"norne-{days[-1]}-jutul-gpu-flat")
-        result = RESULT.parent.with_name("reopen" if reopen else "sea") / result.name
-    files = flow["inputs"](sea, reopen)
+        result = RESULT.parent.with_name(horizon) / result.name
+    files = flow["inputs"](sea, reopen, winter)
     deck = flow["DECK"]
     if cached:
         old = json.loads(result.read_text())
@@ -208,6 +212,12 @@ def main(
                 raise ValueError("Missing water injection or E-3H summary")
             if data["final"]["FWIT"] <= 0:
                 raise ValueError("Missing cumulative water injection")
+            if winter and not all(
+                "WWIR_C-4H" in row
+                and (row["TIME"] <= 441 or {"WBHP_C-2H", "WWIR_C-2H"} <= row.keys())
+                for row in data["reports"]
+            ):
+                raise ValueError("Missing winter injection summaries")
     if not complete:
         data["status"] = "timeout" if code in (124, 137) else "failed"
         data["reasons"] = list(

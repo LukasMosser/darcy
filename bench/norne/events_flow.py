@@ -1,4 +1,4 @@
-"""Regenerate Flow's Norne reference through day 252, 341 (--sea) or 360 (--reopen)."""
+"""Flow's Norne reference through 252, 341 (--sea), 360 (--reopen) or 502 (--winter)."""
 
 import hashlib
 import re
@@ -33,16 +33,24 @@ DAYS = (
 )
 SEA_DAYS = DAYS + (268, 297, 298, 299, 316, 326, 329, 341)
 REOPEN_DAYS = SEA_DAYS + (345, 360)
+WINTER_DAYS = REOPEN_DAYS + (390, 414, 421, 424, 439, 441, 452, 475, 480, 484, 502)
+INJECTORS = ("C-1H", "C-2H", "C-4H")
+WINTER_VECTORS = {
+    f"{key}_{well}" for well in INJECTORS for key in ("WWIR", "WGIR", "WTIRSEA")
+}
 OUT = Path(".data/norne-252-flow")
 RESULTS = Path("results/norne/events")
 
 
-def inputs(sea=False, reopen=False):
-    days = REOPEN_DAYS if reopen else SEA_DAYS if sea else DAYS
+def inputs(sea=False, reopen=False, winter=False):
+    days = (
+        WINTER_DAYS if winter else REOPEN_DAYS if reopen else SEA_DAYS if sea else DAYS
+    )
     date, requests = {
         252: (b"16 'JUL' 1998 /", 5),
         341: (b"13 'OCT' 1998 /", 7),
         360: (b"1 'NOV' 1998 /", 8),
+        502: (b"23 'MAR' 1999 /", 10),
     }[days[-1]]
     files = runpy.run_path("bench/norne/history_flow.py")["inputs"]()
     schedule = runpy.run_path("bench/norne/flow.py")["SCHEDULE"]
@@ -62,11 +70,43 @@ def inputs(sea=False, reopen=False):
     return files
 
 
+def winter_totals(steps):
+    """Compare gross SEA and net surface water on each run's actual time grid."""
+    end = steps[-1]
+    if end["TIME"] != 502:
+        raise ValueError("Expected the March 1999 report")
+    for key, target in (
+        ("WGIR_C-1H", 1545428.007),
+        ("WWIR_C-2H", 6061.889),
+        ("WGIR_C-4H", 3333218.481),
+    ):
+        bhp = end["WBHP_" + key[5:]]
+        if not (0 < bhp <= 600.01 and 0 < end[key] <= target * 1.00001):
+            raise ValueError(f"Invalid final control {key}")
+        if bhp < 599.99 and abs(end[key] - target) > target * 1e-5:
+            raise ValueError(f"Missed final rate {key} below the BHP ceiling")
+    start = 0
+    sea = water = 0.0
+    for row in steps:
+        dt = row["TIME"] - start
+        start = row["TIME"]
+        sea += row["FTIRSEA"] * dt
+        water += row["FWIR"] * dt
+    if abs(sea - end["FTITSEA"]) > 0.5 or abs(water - end["FWIT"]) > 0.5:
+        raise ValueError("Integrated tracer or water rates disagree with Flow totals")
+    return {
+        "integrated_ftirsea_sm3": sea,
+        "integrated_fwir_sm3": water,
+        "ftitsea_minus_fwit_sm3": end["FTITSEA"] - end["FWIT"],
+        "integrated_ftirsea_minus_fwir_sm3": sea - water,
+    }
+
+
 @app.function(
     image=modal.Image.from_dockerfile("bench/flow/Dockerfile"),
     cpu=(1, 1),
     memory=(4096, 4096),
-    timeout=465,
+    timeout=950,
     max_containers=1,
     retries=0,
     single_use_containers=True,
@@ -121,18 +161,24 @@ def reference(files, sea=False, strict=False):
 
 @app.local_entrypoint()
 def main(
-    cached: bool = False, sea: bool = False, strict: bool = False, reopen: bool = False
+    cached: bool = False,
+    sea: bool = False,
+    strict: bool = False,
+    reopen: bool = False,
+    winter: bool = False,
 ):
-    sea = sea or strict or reopen
-    days = REOPEN_DAYS if reopen else SEA_DAYS if sea else DAYS
+    sea = sea or strict or reopen or winter
+    days = (
+        WINTER_DAYS if winter else REOPEN_DAYS if reopen else SEA_DAYS if sea else DAYS
+    )
     suffix = "-strict" if strict else ""
     folder = OUT.with_name(f"norne-{days[-1]}-flow{suffix}")
     if not cached:
-        files = inputs(sea, reopen)
+        files = inputs(sea, reopen, winter)
         for name in ("bench/norne/history_flow.py", "bench/flow/Dockerfile"):
             files[name] = zlib.compress(Path(name).read_bytes(), 1)
         stats, blobs = reference.remote(files, sea, strict)
-        if reopen:
+        if reopen or winter:
             stats["input_sha256"] = {
                 k: hashlib.sha256(zlib.decompress(files[k])).hexdigest()
                 for k in (DECK, runpy.run_path("bench/norne/flow.py")["SCHEDULE"])
@@ -172,6 +218,9 @@ def report(folder=OUT, days=DAYS, sea=False, strict=False):
                 "WTIRSEA_C-1H",
             }
         )
+    if days == WINTER_DAYS:
+        names += ("C-2H",)
+        required.update(WINTER_VECTORS)
     required.update(
         f"{key}_{name}" for name in names for key in ("WBHP", "WOPR", "WWPR", "WGPR")
     )
@@ -203,7 +252,7 @@ def report(folder=OUT, days=DAYS, sea=False, strict=False):
                     active.append(list(rst["ICON"][offset + 1 : offset + 4]))
             wells[name] = active
         connections[day] = wells
-        if days == REOPEN_DAYS and day == 345:
+        if day == 345:
             from bench.norne.reopen_connections import shutdown_c1h
 
             crossflow = shutdown_c1h(rst, rows[seq - 1])
@@ -227,6 +276,13 @@ def report(folder=OUT, days=DAYS, sea=False, strict=False):
         output["shutdown_c1h"] = crossflow
         output["scope"] = (
             "First 29 dates through 1 November 1998. Removed eight RPTSCHED output requests. The three timed trials omit file output."
+        )
+    if days == WINTER_DAYS:
+        results = Path("results/norne/winter")
+        output["shutdown_c1h"] = crossflow
+        output["water_accounting"] = winter_totals(steps)
+        output["scope"] = (
+            "First 40 dates through 23 March 1999. Removed ten RPTSCHED output requests. The three timed trials omit file output."
         )
     if strict:
         results = results / "strict"

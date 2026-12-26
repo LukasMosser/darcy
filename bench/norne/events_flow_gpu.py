@@ -1,4 +1,4 @@
-"""GPU DILU on the same 19-, 27- (--sea) or 29-date (--reopen) input as events_flow.py."""
+"""GPU DILU on the same input as events_flow.py, including day 502 (--winter)."""
 
 import hashlib
 import json
@@ -39,12 +39,12 @@ COMMAND = [
     gpu="H100!",
     cpu=(4, 4),
     memory=(16384, 16384),
-    timeout=440,
+    timeout=800,
     max_containers=1,
     retries=0,
     single_use_containers=True,
 )
-def benchmark(files, repeats):
+def benchmark(files, repeats, limit=420):
     start = time.monotonic()
     with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
         for name, chunk in files.items():
@@ -95,7 +95,7 @@ def benchmark(files, repeats):
                 and time.monotonic()
                 - start
                 + 1.3 * max(t["wall_s"] for t in meta["trials"])
-                > 420
+                > limit
             ):
                 break
             with tempfile.TemporaryDirectory() as output:
@@ -124,6 +124,10 @@ def summarize(days, cpu, folder, archive):
     trials = meta["trials"]
     if not trials:
         raise ValueError("Missing timed runs")
+    if days[-1] == 502:
+        meta["water_accounting"] = runpy.run_path("bench/norne/events_flow.py")[
+            "winter_totals"
+        ](steps)
     meta.update(
         scope="Flow GPU DILU, one thread, native timesteps. Accuracy uses the output-enabled warm-up. Fresh timed processes omit ECL output. Differences are GPU minus CPU Flow 2024.10.",
         units=units,
@@ -161,24 +165,27 @@ def summarize(days, cpu, folder, archive):
 
 @app.local_entrypoint()
 def main(
-    repeats: int = 3, cached: bool = False, sea: bool = False, reopen: bool = False
+    repeats: int = 3,
+    cached: bool = False,
+    sea: bool = False,
+    reopen: bool = False,
+    winter: bool = False,
 ):
     if not 1 <= repeats <= 3:
         raise ValueError("Expected 1 to 3 trials")
     flow = runpy.run_path("bench/norne/events_flow.py")
-    days = flow["REOPEN_DAYS"] if reopen else flow["SEA_DAYS"] if sea else flow["DAYS"]
+    horizon = "winter" if winter else "reopen" if reopen else "sea" if sea else None
+    days = flow[horizon.upper() + "_DAYS"] if horizon else flow["DAYS"]
     folder = OUT.with_name(f"norne-{days[-1]}-flow-gpu")
-    archive = (
-        ARCHIVE.with_name("reopen" if reopen else "sea") if sea or reopen else ARCHIVE
-    )
+    archive = ARCHIVE.with_name(horizon) if horizon else ARCHIVE
     manifest = runpy.run_path("bench/norne/fetch.py")["MANIFEST"]
     ref = archive / "flow.json"
-    if not ref.exists() and (not reopen or cached):
+    if not ref.exists() and (not (reopen or winter) or cached):
         raise ValueError("Run events_flow.py with the same horizon first")
     if not cached:
-        files = flow["inputs"](sea, reopen)
+        files = flow["inputs"](sea, reopen, winter)
         files[HELPER] = zlib.compress(Path(HELPER).read_bytes())
-        meta, blobs = benchmark.remote(files, repeats)
+        meta, blobs = benchmark.remote(files, repeats, 770 if winter else 420)
         meta["manifest_sha256"] = manifest
         meta["input_sha256"] = {
             k: hashlib.sha256(zlib.decompress(files[k])).hexdigest()
@@ -190,13 +197,15 @@ def main(
         (folder / "timing.json").write_text(json.dumps(meta, indent=2) + "\n")
     if not ref.exists():
         print(
-            "Saved GPU output. Re-run with --reopen --cached after the CPU reference finishes."
+            f"Saved GPU output. Re-run with --{horizon} --cached after the CPU reference finishes."
         )
         return
     cpu = json.loads(ref.read_text())
     meta = json.loads((folder / "timing.json").read_text())
     if cpu["manifest_sha256"] != manifest or meta["manifest_sha256"] != manifest:
         raise ValueError("Unexpected reference manifest")
-    if reopen and cpu["with_output"]["input_sha256"] != meta["input_sha256"]:
+    if (reopen or winter) and cpu["with_output"]["input_sha256"] != meta[
+        "input_sha256"
+    ]:
         raise ValueError("Different CPU and GPU Flow inputs")
     summarize(days, cpu, folder, archive)

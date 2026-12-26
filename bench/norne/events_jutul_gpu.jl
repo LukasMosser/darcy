@@ -8,10 +8,11 @@ const SCHEME = Symbol(ARGS[3])
 const DAY = 86400.0
 const LAST_DAY = length(ARGS) >= 4 ? parse(Int, ARGS[4]) : 252
 const SEA = LAST_DAY >= 341
-const REPORT_COUNT = Dict(252 => 19, 341 => 27, 360 => 29)[LAST_DAY]
+const REPORT_COUNT = Dict(252 => 19, 341 => 27, 360 => 29, 502 => 40)[LAST_DAY]
 const FIRST_WELL_DAY = (
     ("B-2H", 0), ("D-1H", 0), ("C-4H", 0), ("D-2H", 41),
-    ("B-4H", 143), ("D-4H", 201), ("C-1H", 229), ("E-3H", 297)
+    ("B-4H", 143), ("D-4H", 201), ("C-1H", 229), ("E-3H", 297),
+    ("C-2H", 441)
 )
 
 function sample(sim, dates)

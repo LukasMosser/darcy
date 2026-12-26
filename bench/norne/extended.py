@@ -1,4 +1,4 @@
-"""Run Norne through day 143, 252 (--events) 341 (--sea) or 360 (--reopen) on one H100 host, including CPU controls."""
+"""Run Norne on one H100 host through day 143, 252, 341, 360 or 502, including CPU controls."""
 
 import json
 import math
@@ -26,6 +26,9 @@ FLAGS = {
     "host_tracer": ["--gpu-host-tracer"],
     "assembly": ["--gpu-assembly"],
     "adaptive": ["--gpu"],
+    "verify_adaptive": ["--verify-assembly"],
+    "field_quarter": ["--gpu", "--field-tracer", "--tracer-max-dt", "0.25"],
+    "previous": ["--gpu", "--field-tracer", "--tracer-max-dt", "0.5"],
     "newton": ["--gpu", "--newton-only"],
     "legacy": ["--gpu", "--legacy-steps"],
     "linear": ["--gpu-linear"],
@@ -42,17 +45,35 @@ TIMES = (
 )
 
 
-def trial(mode, events, export=False, *, sea=False, reopen=False):
-    last = 360 if reopen else 341 if sea else (252 if events else 143)
-    matched = mode not in ("adaptive", "legacy", "newton")
+def horizon(events, sea, reopen, winter):
+    """Return the last day and original DATES count for each study."""
+    if winter:
+        return 502, 40
+    if reopen:
+        return 360, 29
+    if sea:
+        return 341, 27
+    return (252, 19) if events else (143, 7)
+
+
+def trial(mode, events, export=False, *, sea=False, reopen=False, winter=False):
+    last, intervals = horizon(events, sea, reopen, winter)
+    matched = mode not in (
+        "adaptive",
+        "legacy",
+        "newton",
+        "previous",
+        "field_quarter",
+        "verify_adaptive",
+    )
     flags = FLAGS["assembly" if not events and mode == "gpu" else mode]
-    if sea and not reopen and mode == "adaptive":
-        flags = FLAGS["newton"]  # Keep the day-341 comparison reproducible.
+    if sea and not winter and mode == "adaptive":
+        flags = FLAGS["previous" if reopen else "newton"]
     cmd = [
         "target/release/darcy-history",
         "NORNE_ATW2013.DATA",
         "--intervals",
-        "29" if reopen else "27" if sea else ("19" if events else "7"),
+        str(intervals),
         *(["--endpoints", "steps.txt"] if matched else []),
         *flags,
     ]
@@ -116,11 +137,10 @@ def trial(mode, events, export=False, *, sea=False, reopen=False):
         or "--verify-assembly" in flags
     )
     if sea:
-        device_wells = mode in ("gpu", "verify", "adaptive", "newton", "host_tracer")
+        device_transport = "--gpu" in flags or "--verify-assembly" in flags
+        device_wells = device_transport or mode == "host_tracer"
         transported = sum(row["TIME"] > 252 for row in data["reports"])
-        if data["gpu_tracer_steps"] != (
-            transported if mode in ("gpu", "verify", "adaptive", "newton") else 0
-        ):
+        if data["gpu_tracer_steps"] != (transported if device_transport else 0):
             raise ValueError("Unexpected CUDA transport step count")
         if device_wells != (data["gpu_well_solves"] > 0):
             raise ValueError("Unexpected device well solves")
@@ -130,10 +150,15 @@ def trial(mode, events, export=False, *, sea=False, reopen=False):
             raise ValueError("Tracer balance failed")
     if data["gpu_updates"] != (data["newton"] if device_update else 0):
         raise ValueError("Unexpected Newton update count")
-    if matched and [r["TIME"] for r in data["reports"]] != list(
-        map(float, Path("steps.txt").read_text().split())
-    ):
-        raise ValueError("Substep endpoints differ from Flow")
+    if matched:
+        times = [r["TIME"] for r in data["reports"]]
+        expected = list(map(float, Path("steps.txt").read_text().split()))
+        # A rejected Newton step can add a midpoint but must not skip a target.
+        if winter and data["rejected"]:
+            targets = set(expected)
+            times = [t for t in times if t in targets]
+        if times != expected:
+            raise ValueError("Substep endpoints differ from Flow")
     return data
 
 
@@ -151,18 +176,29 @@ def refine_endpoints(steps, cap):
     gpu="H100!",
     cpu=(4, 4),
     memory=(16384, 16384),
-    timeout=520,
+    timeout=800,
     max_containers=1,
     retries=0,
     single_use_containers=True,
 )
-def run(files, steps, repeats, events, sea=False, strict=False, reopen=False):
+def run(
+    files,
+    steps,
+    repeats,
+    events,
+    sea=False,
+    strict=False,
+    reopen=False,
+    winter=False,
+    sensitivity=False,
+):
     os.chdir(tempfile.mkdtemp())
     for name, chunk in files.items():
         p = Path(name)
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(zlib.decompress(chunk))
-    Path("steps.txt").write_text(" ".join(map(str, steps)))
+    if not sensitivity:
+        Path("steps.txt").write_text(" ".join(map(str, steps)))
     os.environ.update(CUDA_ARCH="sm_90", OMP_NUM_THREADS="1", DARCY_AMG_THREADS="1")
     meta = {
         "cpu_id": {
@@ -197,6 +233,14 @@ def run(files, steps, repeats, events, sea=False, strict=False, reopen=False):
         ],
         check=True,
     )
+    if sensitivity:
+        # Keep this untimed audit separate so it cannot warm up the benchmark.
+        for mode in ("field_quarter", "verify_adaptive"):
+            data = trial(mode, True, sea=True, winter=True)
+            data["times"] = [r["TIME"] for r in data["reports"]]
+            data["reports"] = [r for r in data["reports"] if r["report"]]
+            meta[mode] = data
+        return meta, {}
     if strict:
         # One accuracy run against the tighter Flow reference, without timing trials.
         meta["gpu"] = {"validation": trial("gpu", events, True, sea=True)}
@@ -206,7 +250,9 @@ def run(files, steps, repeats, events, sea=False, strict=False, reopen=False):
                 for p in Path("states").glob("day-*.csv")
             }
         }
-    meta["verification"] = trial("verify", events, sea=sea, reopen=reopen)
+    meta["verification"] = trial(
+        "verify", events, sea=sea, reopen=reopen, winter=winter
+    )
     if not repeats:
         return meta, {}
     sp.run(
@@ -232,27 +278,26 @@ def run(files, steps, repeats, events, sea=False, strict=False, reopen=False):
         modes = ["gpu", "host_wells", "host_tracer", "adaptive", "cpu"]
     if reopen:
         modes = ["gpu", "newton", "adaptive", "cpu"]
+    if winter:
+        modes = ["gpu", "previous", "adaptive", "cpu"]
     Path("states").mkdir(exist_ok=True)
     for mode in modes:
-        validation = trial(mode, events, True, sea=sea, reopen=reopen)
+        validation = trial(mode, events, True, sea=sea, reopen=reopen, winter=winter)
         exports[mode] = {
             p.name: zlib.compress(p.read_bytes(), 1)
             for p in Path("states").glob("day-*.csv")
-            if not events
-            or mode == "gpu"
-            or p.name
-            == ("day-360.csv" if reopen else "day-341.csv" if sea else "day-252.csv")
+            if not events or mode == "gpu" or p.name == f"day-{int(steps[-1])}.csv"
         }
         meta[mode] = {"validation": validation, "trials": []}
     for i in range(repeats):
         for mode in modes:
-            sample = trial(mode, events, sea=sea, reopen=reopen)
+            sample = trial(mode, events, sea=sea, reopen=reopen, winter=winter)
             for key in ("reports", "completions", "initial"):
                 if sample.pop(key) != meta[mode]["validation"][key]:
                     raise ValueError(f"Nonrepeatable {key} in {mode}")
             meta[mode]["trials"].append(sample)
         modes = modes[1:] + modes[:1]
-    if sea:
+    if sea and not winter:
         # Keep the identical trajectory to day 252. Subdivide only the
         # water-injection and subsequent gas-injection intervals.
         meta["refinement"] = {}
@@ -301,16 +346,21 @@ def main(
     sea: bool = False,
     strict: bool = False,
     reopen: bool = False,
+    winter: bool = False,
+    sensitivity: bool = False,
 ):
-    """Zero repeats runs the assembly audit. --strict runs one 341-day GPU comparison."""
+    """Zero repeats audits replay. --winter --sensitivity audits independent steps."""
     sys.path.insert(0, str(Path.cwd()))
     from bench.norne.extended_compare import compare_reports
     from bench.norne.history_compare import compare
 
+    if sensitivity and not winter:
+        raise ValueError("Use --sensitivity with --winter")
     if not 0 <= repeats <= 5:
         raise ValueError("Use 0 through 5 repeats")
     archive = RESULTS.parent / "events" if events else RESULTS
     raw = OUT.parent / "norne-252" if events else OUT
+    reopen = reopen or winter
     if reopen and strict:
         raise ValueError("Use --strict for the day-341 comparison only")
     sea = sea or strict or reopen
@@ -321,6 +371,9 @@ def main(
     if reopen:
         archive = RESULTS.parent / "reopen"
         raw = OUT.parent / "norne-360"
+    if winter:
+        archive = RESULTS.parent / "winter"
+        raw = OUT.parent / "norne-502"
     reference_dir = raw.with_name(raw.name + "-flow")
     if strict:
         archive = archive / "strict"
@@ -332,13 +385,24 @@ def main(
     files, source, manifest = base["payload"]()
     if manifest != reference["manifest_sha256"]:
         raise ValueError("Different input manifest")
-    info, exports = run.remote(files, steps, repeats, events, sea, strict, reopen)
+    info, exports = run.remote(
+        files, steps, repeats, events, sea, strict, reopen, winter, sensitivity
+    )
     raw.mkdir(parents=True, exist_ok=True)
     info.update(
         source_sha256=source,
         manifest_sha256=manifest,
         scope="One Modal worker, 4 CPU cores, 16 GiB, one host thread. The audit and per-mode accuracy runs precede rotating-order fresh processes. Timings exclude worker creation, compilation and CSV export. The reference supplies only substep end times.",
     )
+    if sensitivity:
+        info["scope"] = (
+            "Independent H100 runs with the same 0.25-day cap. Field feedback control and per-producer CPU/CUDA verification. No timing trials or replay."
+        )
+        info.pop("endpoints")
+        (archive / "sensitivity.json").write_text(
+            json.dumps(info, indent=2, allow_nan=False) + "\n"
+        )
+        return
     if strict:
         info["scope"] = (
             "Single H100 validation with cell exports at the tighter CPU Flow run's substep endpoints. No timing trials."
