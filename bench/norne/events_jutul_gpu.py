@@ -1,4 +1,4 @@
-"""Run the H100 Julia diagnostic on Norne through day 252 or 341 (--sea)."""
+"""Run the H100 Julia diagnostic on Norne through day 252, 341 (--sea) or 360 (--reopen)."""
 
 import hashlib
 import json
@@ -101,20 +101,25 @@ def benchmark(files, driver, deck, scheme, seconds, last_day):
 
 @app.local_entrypoint()
 def main(
-    flat: bool = False, cached: bool = False, seconds: int = 540, sea: bool = False
+    flat: bool = False,
+    cached: bool = False,
+    seconds: int = 540,
+    sea: bool = False,
+    reopen: bool = False,
 ):
     if not 1 <= seconds <= 720:
         raise ValueError("Choose a time limit in the range 1 to 720 seconds")
+    sea = sea or reopen
     flat = flat or sea
     scheme = "flat" if flat else "fused"
     folder = ROOT.with_name(ROOT.name + "-flat") if flat else ROOT
     result = RESULT.with_name("jutul_gpu_flat.json") if flat else RESULT
     flow = runpy.run_path("bench/norne/events_flow.py")
+    days = flow["REOPEN_DAYS"] if reopen else flow["SEA_DAYS"] if sea else flow["DAYS"]
     if sea:
-        folder = Path(".data/norne-341-jutul-gpu-flat")
-        result = Path("results/norne/sea/jutul_gpu_flat.json")
-    days = flow["SEA_DAYS"] if sea else flow["DAYS"]
-    files = flow["inputs"](sea)
+        folder = ROOT.with_name(f"norne-{days[-1]}-jutul-gpu-flat")
+        result = RESULT.parent.with_name("reopen" if reopen else "sea") / result.name
+    files = flow["inputs"](sea, reopen)
     deck = flow["DECK"]
     if cached:
         old = json.loads(result.read_text())

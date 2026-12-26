@@ -329,11 +329,97 @@ END",
 }
 
 #[test]
-#[ignore = "run python3 bench/norne/fetch.py first"]
-fn norne_water_injection_tracer_and_gas_conversion() {
+fn field_stop_and_gas_recompletion() {
+    let path = std::env::temp_dir().join(format!("field-stop-{}.DATA", std::process::id()));
+    let deck = include_str!("corner.DATA")
+        .replace("METRIC", "METRIC\nSTART\n 6 NOV 1997 /")
+        .replace("PROPS", "PROPS\nSCALECRS\n YES /")
+        .replace("50 0 /", "50 0.001 /")
+        .replace(
+            "SCHEDULE\nEND",
+            "SCHEDULE
+WELSPECS
+ P FIELD 1 1 1* OIL /
+ I FIELD 2 1 1* GAS /
+ C FIELD 1 1 1* GAS /
+/
+COMPDAT
+ P 1 1 1 2 OPEN 1* 1.5 /
+ I 2 1 1 2 OPEN 1* 1.5 /
+ C 1 1 3 3 OPEN 1* 1.5 /
+/
+WCONHIST
+ P OPEN RESV 0.1 0.01 1 /
+/
+WCONINJE
+ I GAS OPEN RATE 1 1* 80 /
+ C GAS OPEN RATE 2 1* 80 /
+/
+DATES
+ 7 NOV 1997 /
+/
+WELOPEN
+ C SHUT 0 0 0 2* /
+/
+WCONHIST
+ P OPEN ORAT 3*0 /
+/
+WCONINJE
+ I GAS OPEN RATE 0 1* 80 /
+ C GAS OPEN RATE 0 1* 80 /
+/
+DATES
+ 8 NOV 1997 /
+/
+COMPDAT
+ C 2 1 3 3 OPEN 1* 1.2 /
+/
+WCONHIST
+ P OPEN RESV 0.2 0.02 2 /
+/
+WCONINJE
+ I GAS OPEN RATE 2 1* 80 /
+ C GAS OPEN RATE 1 1* 80 /
+/
+DATES
+ 9 NOV 1997 /
+/
+END",
+        );
+    std::fs::write(&path, deck).unwrap();
     let run = HistoryOptions {
-        intervals: 27,
-        endpoints: std::fs::read_to_string("results/norne/sea/steps.txt")
+        intervals: 3,
+        ..Default::default()
+    };
+    let result = simulate(&path, &Options::default(), &run).unwrap();
+    std::fs::remove_file(path).unwrap();
+    let reports: Vec<_> = result.steps.iter().filter(|s| s.report).collect();
+    let [before, stop, after] = reports[..] else {
+        panic!("expected three report dates");
+    };
+    assert_eq!(stop.shut_wells, ["C"]);
+    assert_eq!(stop.wells.len(), 2);
+    assert!(stop.wells.iter().all(|w| w.bhp > 0. && w.rates == [0.; 3]));
+    assert_eq!(stop.produced, before.produced);
+    assert_eq!(stop.injected, before.injected);
+    assert!(after.rates[0] > 0.);
+    assert!((after.injection[2] - 3.).abs() < 1e-8);
+    let cells: Vec<_> = result
+        .completions
+        .iter()
+        .filter(|p| p.well == "C")
+        .map(|p| p.ijk)
+        .collect();
+    assert_eq!(cells, [[2, 1, 3]]);
+    assert!(result.stats.inventory_error.iter().all(|&v| v < 1e-6));
+}
+
+#[test]
+#[ignore = "run python3 bench/norne/fetch.py first"]
+fn norne_water_injection_gas_conversion_and_field_restart() {
+    let run = HistoryOptions {
+        intervals: 29,
+        endpoints: std::fs::read_to_string("results/norne/reopen/steps.txt")
             .unwrap()
             .split_whitespace()
             .map(|s| s.parse().unwrap())
@@ -361,16 +447,58 @@ fn norne_water_injection_tracer_and_gas_conversion() {
         } else {
             assert_eq!(step.sea.injection_rate, 0.);
             assert!((step.sea.injected - 465520.59).abs() < 0.01);
-            assert!(step.sea.production_rate > 0.);
-            assert!(c.rates[2] < 0.);
+            if day > 341. && day <= 345. {
+                // Six producers and C-1H permit crossflow with zero net
+                // rates. Only the disconnected C-4H leaves the equations.
+                assert_eq!(step.shut_wells, ["C-4H"]);
+                assert_eq!(step.wells.len(), 7);
+                assert!(step.wells.iter().all(|w| w.bhp > 0. && w.rates == [0.; 3]));
+                assert_eq!(step.rates, [0.; 3]);
+                assert_eq!(step.injection, [0.; 3]);
+                assert_eq!(step.sea.production_rate, 0.);
+            } else {
+                assert!(step.sea.production_rate > 0.);
+                assert!(c.rates[2] < 0.);
+            }
+            if day > 345. {
+                let c4 = step.wells.iter().find(|w| w.name == "C-4H").unwrap();
+                assert!(step.shut_wells.is_empty());
+                assert!((c.rates[2] + 543718.785).abs() < 1e-5);
+                assert!((c4.rates[2] + 1991812.448).abs() < 1e-5);
+                assert_eq!(step.wells.iter().filter(|w| w.rates[0] > 0.).count(), 6);
+            }
         }
     }
+    let report = |day| {
+        result
+            .steps
+            .iter()
+            .find(|s| s.report && s.day == day)
+            .unwrap()
+    };
+    let before = report(341.);
+    assert!((before.pressure - 244.65692).abs() < 0.01);
+    assert!((before.sea.produced - 0.0061233854).abs() < 1e-5);
+    let paused = report(345.);
+    assert_eq!(paused.injected, before.injected);
+    assert_eq!(paused.produced, before.produced);
+    assert_eq!(paused.sea.produced, before.sea.produced);
     let last = result.steps.last().unwrap();
-    assert_eq!(last.day, 341.);
-    assert!((last.pressure - 244.65692).abs() < 0.01);
-    assert!((last.sea.produced - 0.0061233854).abs() < 1e-5);
+    assert_eq!(last.day, 360.);
+    assert!(last.sea.produced > paused.sea.produced);
+    assert!(
+        (last.injected[2] - paused.injected[2] - 15. * (543718.785 + 1991812.448)).abs() < 1e-4
+    );
     assert!(last.sea.max_concentration > 0.99);
     assert!(result.cells.iter().all(|s| s.sea >= 0. && s.sea < 1.0001));
+    assert_eq!(result.completions.len(), 48);
+    let c4: Vec<_> = result
+        .completions
+        .iter()
+        .filter(|c| c.well == "C-4H")
+        .map(|c| c.ijk)
+        .collect();
+    assert_eq!(c4, [[11, 35, 19], [12, 35, 20]]);
     let e3: Vec<_> = result
         .completions
         .iter()

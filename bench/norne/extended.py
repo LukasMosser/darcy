@@ -1,4 +1,4 @@
-"""Run Norne through day 143, 252 (--events) or 341 (--sea) on one H100 host, including CPU controls."""
+"""Run Norne through day 143, 252 (--events) 341 (--sea) or 360 (--reopen) on one H100 host, including CPU controls."""
 
 import json
 import math
@@ -26,6 +26,7 @@ FLAGS = {
     "host_tracer": ["--gpu-host-tracer"],
     "assembly": ["--gpu-assembly"],
     "adaptive": ["--gpu"],
+    "newton": ["--gpu", "--newton-only"],
     "legacy": ["--gpu", "--legacy-steps"],
     "linear": ["--gpu-linear"],
     "cpu": [],
@@ -41,15 +42,17 @@ TIMES = (
 )
 
 
-def trial(mode, events, export=False, *, sea=False):
-    last = 341 if sea else (252 if events else 143)
-    matched = mode not in ("adaptive", "legacy")
+def trial(mode, events, export=False, *, sea=False, reopen=False):
+    last = 360 if reopen else 341 if sea else (252 if events else 143)
+    matched = mode not in ("adaptive", "legacy", "newton")
     flags = FLAGS["assembly" if not events and mode == "gpu" else mode]
+    if sea and not reopen and mode == "adaptive":
+        flags = FLAGS["newton"]  # Keep the day-341 comparison reproducible.
     cmd = [
         "target/release/darcy-history",
         "NORNE_ATW2013.DATA",
         "--intervals",
-        "27" if sea else ("19" if events else "7"),
+        "29" if reopen else "27" if sea else ("19" if events else "7"),
         *(["--endpoints", "steps.txt"] if matched else []),
         *flags,
     ]
@@ -113,10 +116,10 @@ def trial(mode, events, export=False, *, sea=False):
         or "--verify-assembly" in flags
     )
     if sea:
-        device_wells = mode in ("gpu", "verify", "adaptive", "host_tracer")
+        device_wells = mode in ("gpu", "verify", "adaptive", "newton", "host_tracer")
         transported = sum(row["TIME"] > 252 for row in data["reports"])
         if data["gpu_tracer_steps"] != (
-            transported if mode in ("gpu", "verify", "adaptive") else 0
+            transported if mode in ("gpu", "verify", "adaptive", "newton") else 0
         ):
             raise ValueError("Unexpected CUDA transport step count")
         if device_wells != (data["gpu_well_solves"] > 0):
@@ -153,7 +156,7 @@ def refine_endpoints(steps, cap):
     retries=0,
     single_use_containers=True,
 )
-def run(files, steps, repeats, events, sea=False, strict=False):
+def run(files, steps, repeats, events, sea=False, strict=False, reopen=False):
     os.chdir(tempfile.mkdtemp())
     for name, chunk in files.items():
         p = Path(name)
@@ -203,7 +206,7 @@ def run(files, steps, repeats, events, sea=False, strict=False):
                 for p in Path("states").glob("day-*.csv")
             }
         }
-    meta["verification"] = trial("verify", events, sea=sea)
+    meta["verification"] = trial("verify", events, sea=sea, reopen=reopen)
     if not repeats:
         return meta, {}
     sp.run(
@@ -227,20 +230,23 @@ def run(files, steps, repeats, events, sea=False, strict=False):
     )
     if sea:
         modes = ["gpu", "host_wells", "host_tracer", "adaptive", "cpu"]
+    if reopen:
+        modes = ["gpu", "newton", "adaptive", "cpu"]
     Path("states").mkdir(exist_ok=True)
     for mode in modes:
-        validation = trial(mode, events, True, sea=sea)
+        validation = trial(mode, events, True, sea=sea, reopen=reopen)
         exports[mode] = {
             p.name: zlib.compress(p.read_bytes(), 1)
             for p in Path("states").glob("day-*.csv")
             if not events
             or mode == "gpu"
-            or p.name == ("day-341.csv" if sea else "day-252.csv")
+            or p.name
+            == ("day-360.csv" if reopen else "day-341.csv" if sea else "day-252.csv")
         }
         meta[mode] = {"validation": validation, "trials": []}
     for i in range(repeats):
         for mode in modes:
-            sample = trial(mode, events, sea=sea)
+            sample = trial(mode, events, sea=sea, reopen=reopen)
             for key in ("reports", "completions", "initial"):
                 if sample.pop(key) != meta[mode]["validation"][key]:
                     raise ValueError(f"Nonrepeatable {key} in {mode}")
@@ -250,11 +256,32 @@ def run(files, steps, repeats, events, sea=False, strict=False):
         # Keep the identical trajectory to day 252. Subdivide only the
         # water-injection and subsequent gas-injection intervals.
         meta["refinement"] = {}
-        for limit in (10, 5, 2, 1):
+        for limit in (1, 0.5, 0.25) if reopen else (10, 5, 2, 1):
             refined = refine_endpoints(steps, limit)
             Path("steps.txt").write_text(" ".join(map(str, refined)))
-            sample = trial("gpu", events, sea=True)
+            sample = trial("gpu", events, sea=True, reopen=reopen)
             meta["refinement"][str(limit)] = {
+                **(
+                    {
+                        "reports": [
+                            {
+                                k: r[k]
+                                for k in (
+                                    "TIME",
+                                    "FTPTSEA",
+                                    "FTPRSEA",
+                                    "FTPCSEA",
+                                    "FTITSEA",
+                                    "FPR",
+                                )
+                            }
+                            for r in sample["reports"]
+                            if r["report"]
+                        ]
+                    }
+                    if reopen
+                    else {}
+                ),
                 "endpoints": refined,
                 "final": sample["reports"][-1],
                 "accepted": sample["accepted"],
@@ -269,7 +296,11 @@ def run(files, steps, repeats, events, sea=False, strict=False):
 
 @app.local_entrypoint()
 def main(
-    repeats: int = 3, events: bool = False, sea: bool = False, strict: bool = False
+    repeats: int = 3,
+    events: bool = False,
+    sea: bool = False,
+    strict: bool = False,
+    reopen: bool = False,
 ):
     """Zero repeats runs the assembly audit. --strict runs one 341-day GPU comparison."""
     sys.path.insert(0, str(Path.cwd()))
@@ -280,11 +311,16 @@ def main(
         raise ValueError("Use 0 through 5 repeats")
     archive = RESULTS.parent / "events" if events else RESULTS
     raw = OUT.parent / "norne-252" if events else OUT
-    sea = sea or strict
+    if reopen and strict:
+        raise ValueError("Use --strict for the day-341 comparison only")
+    sea = sea or strict or reopen
     if sea:
         events = True
         archive = RESULTS.parent / "sea"
         raw = OUT.parent / "norne-341"
+    if reopen:
+        archive = RESULTS.parent / "reopen"
+        raw = OUT.parent / "norne-360"
     reference_dir = raw.with_name(raw.name + "-flow")
     if strict:
         archive = archive / "strict"
@@ -296,7 +332,7 @@ def main(
     files, source, manifest = base["payload"]()
     if manifest != reference["manifest_sha256"]:
         raise ValueError("Different input manifest")
-    info, exports = run.remote(files, steps, repeats, events, sea, strict)
+    info, exports = run.remote(files, steps, repeats, events, sea, strict, reopen)
     raw.mkdir(parents=True, exist_ok=True)
     info.update(
         source_sha256=source,

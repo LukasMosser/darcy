@@ -49,10 +49,9 @@ impl Packed {
         self.wells.clear();
         self.perfs.clear();
         for w in wells {
-            let mode = match w.control {
+            let mode = match w.equation() {
                 Control::Voidage => -1,
                 Control::Stopped => 0,
-                Control::WaterRate | Control::GasRate if w.target == 0. => 0,
                 Control::WaterRate => 1,
                 Control::GasRate => 2,
                 Control::Unspecified => return Err(format!("missing control for {}", w.name)),

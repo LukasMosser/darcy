@@ -13,6 +13,8 @@ pub struct SeaReport {
     pub injection_rate: f64,
     pub production_rate: f64,
     pub max_concentration: f64,
+    /// Largest absolute concentration change since the previous accepted state.
+    pub max_change: f64,
     /// Absolute cumulative imbalance divided by max(1, injected).
     pub balance_error: f64,
     /// Mixed water concentrations in the order of the active wells.
@@ -274,10 +276,12 @@ impl Tracer {
             .sum::<f64>();
         let mut inventory = 0.;
         let mut max_concentration: f64 = 0.;
+        let mut max_change: f64 = 0.;
         for (i, &c) in concentration.iter().enumerate() {
             self.mass[i] = pv[i] * props[i].mass[1].0 * c;
             inventory += self.mass[i];
             max_concentration = max_concentration.max(c);
+            max_change = max_change.max((c - self.concentration[i]).abs());
         }
         self.concentration = concentration;
         self.produced += production_rate * dt;
@@ -294,6 +298,7 @@ impl Tracer {
             injection_rate,
             production_rate,
             max_concentration,
+            max_change,
             balance_error,
             well_concentrations,
         })

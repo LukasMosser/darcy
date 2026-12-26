@@ -1,4 +1,4 @@
-"""Regenerate OPM Flow's Norne reference to day 252 or day 341 (--sea)."""
+"""Regenerate Flow's Norne reference through day 252, 341 (--sea) or 360 (--reopen)."""
 
 import hashlib
 import re
@@ -32,12 +32,18 @@ DAYS = (
     252,
 )
 SEA_DAYS = DAYS + (268, 297, 298, 299, 316, 326, 329, 341)
+REOPEN_DAYS = SEA_DAYS + (345, 360)
 OUT = Path(".data/norne-252-flow")
 RESULTS = Path("results/norne/events")
 
 
-def inputs(sea=False):
-    days = SEA_DAYS if sea else DAYS
+def inputs(sea=False, reopen=False):
+    days = REOPEN_DAYS if reopen else SEA_DAYS if sea else DAYS
+    date, requests = {
+        252: (b"16 'JUL' 1998 /", 5),
+        341: (b"13 'OCT' 1998 /", 7),
+        360: (b"1 'NOV' 1998 /", 8),
+    }[days[-1]]
     files = runpy.run_path("bench/norne/history_flow.py")["inputs"]()
     schedule = runpy.run_path("bench/norne/flow.py")["SCHEDULE"]
     data = (Path(".data/norne") / schedule).read_bytes()
@@ -46,11 +52,11 @@ def inputs(sea=False):
         raise ValueError("Unexpected Norne schedule")
     dates = list(re.finditer(rb"(?m)^DATES[ \t]*\n([^\n]+)\n/", data))
     end = dates[len(days) - 1]
-    if end[1].strip() != (b"13 'OCT' 1998 /" if sea else b"16 'JUL' 1998 /"):
+    if end[1].strip() != date:
         raise ValueError("Unexpected final date")
     data = data[: end.end()] + b"\nEND\n"
     data, count = re.subn(rb"(?m)^RPTSCHED\s+[^/]+/", b"", data)
-    if count != (7 if sea else 5):
+    if count != requests:
         raise ValueError("Unexpected RPTSCHED records")
     files[schedule] = zlib.compress(data, 1)
     return files
@@ -114,17 +120,23 @@ def reference(files, sea=False, strict=False):
 
 
 @app.local_entrypoint()
-def main(cached: bool = False, sea: bool = False, strict: bool = False):
-    sea = sea or strict
-    folder = Path(".data/norne-341-flow") if sea else OUT
-    if strict:
-        folder = Path(".data/norne-341-flow-strict")
-    days = SEA_DAYS if sea else DAYS
+def main(
+    cached: bool = False, sea: bool = False, strict: bool = False, reopen: bool = False
+):
+    sea = sea or strict or reopen
+    days = REOPEN_DAYS if reopen else SEA_DAYS if sea else DAYS
+    suffix = "-strict" if strict else ""
+    folder = OUT.with_name(f"norne-{days[-1]}-flow{suffix}")
     if not cached:
-        files = inputs(sea)
+        files = inputs(sea, reopen)
         for name in ("bench/norne/history_flow.py", "bench/flow/Dockerfile"):
             files[name] = zlib.compress(Path(name).read_bytes(), 1)
         stats, blobs = reference.remote(files, sea, strict)
+        if reopen:
+            stats["input_sha256"] = {
+                k: hashlib.sha256(zlib.decompress(files[k])).hexdigest()
+                for k in (DECK, runpy.run_path("bench/norne/flow.py")["SCHEDULE"])
+            }
         helpers = runpy.run_path("bench/norne/extended_flow.py")
         helpers["save"]("reference", stats, blobs, folder=folder, days=days)
     report(folder, days, sea, strict)
@@ -191,6 +203,10 @@ def report(folder=OUT, days=DAYS, sea=False, strict=False):
                     active.append(list(rst["ICON"][offset + 1 : offset + 4]))
             wells[name] = active
         connections[day] = wells
+        if days == REOPEN_DAYS and day == 345:
+            from bench.norne.reopen_connections import shutdown_c1h
+
+            crossflow = shutdown_c1h(rst, rows[seq - 1])
     output = {
         "manifest_sha256": fetch.MANIFEST,
         "deck": previous["deck"],
@@ -206,10 +222,16 @@ def report(folder=OUT, days=DAYS, sea=False, strict=False):
         "open_connections": connections,
     }
     results = Path("results/norne/sea") if sea else RESULTS
+    if days == REOPEN_DAYS:
+        results = Path("results/norne/reopen")
+        output["shutdown_c1h"] = crossflow
+        output["scope"] = (
+            "First 29 dates through 1 November 1998. Removed eight RPTSCHED output requests. The three timed trials omit file output."
+        )
     if strict:
         results = results / "strict"
         output["scope"] = (
-            "Flow convergence sensitivity only. Same 27 dates and inputs, tighter local and relaxed material balance criteria. No timed repeats."
+            f"Flow convergence sensitivity only. Same {len(days)} dates and inputs, tighter local and relaxed material balance criteria. No timed repeats."
         )
     results.mkdir(parents=True, exist_ok=True)
     (results / "flow.json").write_text(

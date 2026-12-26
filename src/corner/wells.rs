@@ -133,15 +133,27 @@ impl Well {
         }
     }
 
-    fn stopped(&self) -> bool {
-        self.control == Control::Stopped || (self.injector() && self.target == 0.)
+    /// A zero-target injector keeps its identity in the reported schedule
+    /// but shares the zero-net-flow equation with stopped producers.
+    fn equation(&self) -> Control {
+        if self.injector() && self.target == 0. {
+            Control::Stopped
+        } else {
+            self.control
+        }
     }
 
-    /// Carry the accepted column into a new rate target. Never seed an
-    /// injector from a stopped producer's crossflow or a changed well path.
+    fn stopped(&self) -> bool {
+        self.equation() == Control::Stopped
+    }
+
+    /// Carry the column across compatible rate changes only. A gas or
+    /// water injector can stop and restart without changing control type.
+    /// The stopped well's internal crossflow is not the injection stream.
     pub fn inherit(&mut self, old: &Self) {
         if self.name != old.name
             || self.control != old.control
+            || self.stopped() != old.stopped()
             || self.datum != old.datum
             || !self.cells().eq(old.cells())
         {

@@ -137,6 +137,41 @@ fn system() -> System {
 }
 
 #[test]
+fn injector_restarts_with_a_fresh_column_after_zero_target() {
+    for phase in [Control::GasRate, Control::WaterRate] {
+        let mut start = well(phase);
+        start.target = 10.;
+        start.bhp = 70.;
+        start.perf[1].head = 1.;
+        start.perf[1].q[1] = -5.;
+
+        let mut paused = well(phase);
+        paused.inherit(&start);
+        assert!(paused.injector() && paused.stopped());
+        assert_eq!(paused.bhp, 0.);
+        assert_eq!(paused.perf[1].head, 0.);
+
+        // A stopped well can exchange water internally even though
+        // the net surface flow is zero. Never treat that flow as feed.
+        paused.bhp = 65.;
+        paused.perf[0].q[1] = 3.;
+        paused.perf[1].q[1] = -3.;
+        let mut resumed = well(phase);
+        resumed.target = 20.;
+        resumed.inherit(&paused);
+        assert!(!resumed.stopped());
+        assert_eq!(resumed.bhp, 0.);
+        assert!(resumed.perf.iter().all(|p| p.q == [0.; 3]));
+
+        // Between two positive rate targets the column is compatible.
+        resumed.inherit(&start);
+        assert_eq!(resumed.bhp, 70.);
+        assert_eq!(resumed.perf[1].q[1], -5.);
+        assert_eq!(resumed.target, 20.);
+    }
+}
+
+#[test]
 fn crossflow_conservation_and_voidage_jacobian() {
     let r = column();
     let tables = Tables::read(&r.input).unwrap();
@@ -310,7 +345,25 @@ fn norne_workovers() {
     assert_eq!(schedule[26].days, 341.);
     assert!(c1(25).control == Control::GasRate);
     assert_eq!(c1(25).sea_concentration(), 0.);
-    assert!(c1(27).stopped() && c1(27).injector());
+    let pause = &schedule[27];
+    assert_eq!(pause.days, 345.);
+    assert_eq!(pause.shut_wells, ["C-4H"]);
+    assert_eq!(pause.wells.len(), 7);
+    assert!(pause.wells.iter().all(Well::stopped));
+    assert!(c1(27).injector());
+    let resumed = &schedule[28];
+    assert_eq!(resumed.days, 360.);
+    assert!(resumed.shut_wells.is_empty());
+    assert!(resumed.wells.iter().all(|w| !w.stopped()));
+    assert_eq!(c1(28).target, 543718.785);
+    let c4 = resumed.wells.iter().find(|w| w.name == "C-4H").unwrap();
+    assert!(c4.control == Control::GasRate);
+    assert_eq!(c4.target, 1991812.448);
+    assert_eq!(c4.datum, gas.datum);
+    assert_eq!(
+        c4.perf.iter().map(|p| p.wi).collect::<Vec<_>>(),
+        [15.596, 106.389]
+    );
     assert_eq!(schedule[33].days, 439.);
     assert_eq!(c1(33).sea_concentration(), 1.);
 }

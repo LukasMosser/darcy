@@ -49,6 +49,10 @@ pub struct HistoryOptions {
     pub endpoints: Vec<f64>,
     /// For comparisons, restart at the deck's initial dt after every date.
     pub legacy_steps: bool,
+    /// Reproduce Newton-only timestep selection without transport feedback.
+    pub newton_only: bool,
+    /// Upper bound in days while tracking a mobile SEA plume.
+    pub tracer_max_dt: f64,
 }
 
 impl Default for HistoryOptions {
@@ -59,6 +63,8 @@ impl Default for HistoryOptions {
             snapshots: false,
             endpoints: vec![],
             legacy_steps: false,
+            newton_only: false,
+            tracer_max_dt: 0.5,
         }
     }
 }
@@ -290,6 +296,51 @@ fn next_dt(proposal: f64, dt: f64, iterations: usize, cut: bool, growth: f64) ->
     }
 }
 
+/// An independent bound for the next coupled step, based on accepted
+/// tracer changes. A tiny producer concentration can change by orders
+/// of magnitude while the injector cell is already nearly saturated.
+/// Limit both the motion of the front and growth of this leading tail.
+#[derive(Default)]
+struct Breakthrough {
+    dt: Option<f64>,
+    concentration: f64,
+}
+
+impl Breakthrough {
+    fn bound(&self, cap: f64, injecting: bool) -> f64 {
+        match self.dt {
+            Some(dt) => dt.min(cap),
+            None if injecting => cap.min(0.5),
+            None => f64::INFINITY,
+        }
+    }
+
+    fn accept(&mut self, dt: f64, sea: &SeaReport, water: f64, cap: f64) {
+        if sea.injected == 0. {
+            return;
+        }
+        // Changes below 1 ppt carry little information. While shut in,
+        // preserve the last flowing concentration instead of treating a
+        // missing sample as a sudden fall to zero.
+        let mut change = sea.max_change / 0.04;
+        if water > 1e-10 {
+            let c = sea.production_rate / water;
+            let growth = ((c + 1e-12) / (self.concentration + 1e-12)).ln().abs();
+            change = change.max(growth / 0.12);
+            self.concentration = c;
+        }
+        // Dampen the feedback and bound growth. A clipped final step
+        // should not erase the proposal when both indicators are small.
+        let factor = (1. / change.max(1e-12)).sqrt().clamp(0.5, 1.5);
+        let next = if factor > 1. {
+            (dt * factor).max(self.dt.unwrap_or_default())
+        } else {
+            dt * factor
+        };
+        self.dt = Some(next.max(0.125).min(cap));
+    }
+}
+
 impl Model {
     fn average(&self) -> [f64; 3] {
         let mut sum = V::default();
@@ -512,6 +563,12 @@ impl Model {
         let initial = self.inventory();
         let mut ends = run.endpoints.iter().copied().peekable();
         let mut proposal = None;
+        let mut plume = Breakthrough::default();
+        // A long sequence of sub-day solves can accumulate material-balance
+        // error even when every individual step passes the deck tolerance.
+        // Keep the user's tolerance if it is already tighter.
+        let mut transport_options = opt.clone();
+        transport_options.balance = opt.balance.min(1e-9);
         for mut interval in schedule {
             // Transfer only accepted completion state. Use the freshly parsed
             // control and target even if a well keeps the same name.
@@ -521,16 +578,29 @@ impl Model {
                 }
             }
             self.wells = interval.wells;
+            let injecting = self
+                .wells
+                .iter()
+                .any(|w| w.target > 0. && w.sea_concentration() > 0.);
             let max_dt = opt.max_dt.min(interval.max_dt);
             let mut planned = proposal.unwrap_or(interval.initial_dt).min(max_dt);
             let mut dt = interval.initial_dt;
             while day < interval.days {
                 let stop = ends.peek().copied().unwrap_or(interval.days);
+                let tracking = run.endpoints.is_empty()
+                    && !run.legacy_steps
+                    && !run.newton_only
+                    && (injecting || plume.dt.is_some());
                 dt = if run.endpoints.is_empty() {
                     if run.legacy_steps {
                         dt.min(max_dt).min(stop - day)
                     } else {
-                        choose_dt(planned, max_dt, stop - day)
+                        let cap = if tracking {
+                            max_dt.min(plume.bound(run.tracer_max_dt, injecting))
+                        } else {
+                            max_dt
+                        };
+                        choose_dt(planned, cap, stop - day)
                     }
                 } else {
                     (stop - day).min(opt.max_dt)
@@ -558,7 +628,8 @@ impl Model {
                 let wells = self.wells.clone();
                 let mut start_newton = self.stats.newton;
                 let mut cut = false;
-                while !self.step(dt, &old, opt)? {
+                let tolerances = if tracking { &transport_options } else { opt };
+                while !self.step(dt, &old, tolerances)? {
                     cut = true;
                     start_newton = self.stats.newton;
                     self.stats.rejected += 1;
@@ -600,6 +671,9 @@ impl Model {
                         self.stats.inventory_error[k].max(error.0[k].abs() / initial.0[k].max(1.));
                 }
                 let report = day == interval.days;
+                if tracking {
+                    plume.accept(dt, &sea, rates.0[1], run.tracer_max_dt);
+                }
                 if opt.verbose {
                     eprintln!("accepted day {day:.8} dt {dt:.8} report {report}");
                 }
@@ -692,8 +766,13 @@ pub fn simulate(
     if schedule.iter().any(|entry| entry.vappars != first.vappars) {
         return Err("changing VAPPARS between intervals is unsupported".into());
     }
-    if run.legacy_steps && !run.endpoints.is_empty() {
-        return Err("legacy steps and prescribed endpoints are mutually exclusive".into());
+    if !run.tracer_max_dt.is_finite() || run.tracer_max_dt <= 0. {
+        return Err("tracer timestep cap must be positive and finite".into());
+    }
+    if (run.legacy_steps && run.newton_only)
+        || ((run.legacy_steps || run.newton_only) && !run.endpoints.is_empty())
+    {
+        return Err("choose only one of legacy steps, Newton-only or prescribed endpoints".into());
     }
     if !run.endpoints.is_empty()
         && (run.endpoints.iter().any(|d| !d.is_finite() || *d <= 0.)
@@ -848,6 +927,32 @@ pub fn simulate(
 mod tests {
     use super::*;
     use crate::fluid::{c, D};
+
+    #[test]
+    fn breakthrough_tracks_the_front_and_dilute_tail() {
+        let mut controller = Breakthrough::default();
+        let mut sea = SeaReport::default();
+        assert!(controller.bound(1., false).is_infinite());
+        assert_eq!(controller.bound(1., true), 0.5);
+        controller.accept(1., &sea, 1., 1.);
+        assert!(controller.dt.is_none());
+
+        sea.injected = 1.;
+        sea.max_change = 0.2;
+        controller.accept(0.5, &sea, 1., 1.);
+        assert_eq!(controller.bound(1., false), 0.25);
+        sea.max_change = 0.;
+        sea.production_rate = 1e-8;
+        controller.accept(0.25, &sea, 10., 1.);
+        assert_eq!(controller.bound(1., false), 0.125);
+        sea.production_rate = 0.;
+        controller.accept(0.125, &sea, 0., 1.);
+        assert_eq!(controller.concentration, 1e-9);
+        assert_eq!(controller.bound(1., false), 0.1875);
+        assert_eq!(controller.bound(0.05, true), 0.05);
+        controller.accept(0.01, &sea, 0., 1.);
+        assert_eq!(controller.bound(1., false), 0.1875);
+    }
 
     #[test]
     fn adaptive_steps_handle_boundaries_iterations_and_retries() {

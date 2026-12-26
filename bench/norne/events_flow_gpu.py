@@ -1,4 +1,4 @@
-"""GPU DILU on the same 19- or 27-date (--sea) input as events_flow.py, one bounded H100 job."""
+"""GPU DILU on the same 19-, 27- (--sea) or 29-date (--reopen) input as events_flow.py."""
 
 import hashlib
 import json
@@ -160,20 +160,26 @@ def summarize(days, cpu, folder, archive):
 
 
 @app.local_entrypoint()
-def main(repeats: int = 3, cached: bool = False, sea: bool = False):
+def main(
+    repeats: int = 3, cached: bool = False, sea: bool = False, reopen: bool = False
+):
     if not 1 <= repeats <= 3:
         raise ValueError("Expected 1 to 3 trials")
     flow = runpy.run_path("bench/norne/events_flow.py")
-    folder = OUT.with_name("norne-341-flow-gpu") if sea else OUT
-    archive = ARCHIVE.with_name("sea") if sea else ARCHIVE
-    cpu = json.loads((archive / "flow.json").read_text())
-    if cpu["manifest_sha256"] != runpy.run_path("bench/norne/fetch.py")["MANIFEST"]:
-        raise ValueError("Unexpected reference manifest")
+    days = flow["REOPEN_DAYS"] if reopen else flow["SEA_DAYS"] if sea else flow["DAYS"]
+    folder = OUT.with_name(f"norne-{days[-1]}-flow-gpu")
+    archive = (
+        ARCHIVE.with_name("reopen" if reopen else "sea") if sea or reopen else ARCHIVE
+    )
+    manifest = runpy.run_path("bench/norne/fetch.py")["MANIFEST"]
+    ref = archive / "flow.json"
+    if not ref.exists() and (not reopen or cached):
+        raise ValueError("Run events_flow.py with the same horizon first")
     if not cached:
-        files = flow["inputs"](sea)
+        files = flow["inputs"](sea, reopen)
         files[HELPER] = zlib.compress(Path(HELPER).read_bytes())
         meta, blobs = benchmark.remote(files, repeats)
-        meta["manifest_sha256"] = cpu["manifest_sha256"]
+        meta["manifest_sha256"] = manifest
         meta["input_sha256"] = {
             k: hashlib.sha256(zlib.decompress(files[k])).hexdigest()
             for k in (DECK, runpy.run_path("bench/norne/flow.py")["SCHEDULE"])
@@ -182,4 +188,15 @@ def main(repeats: int = 3, cached: bool = False, sea: bool = False):
         for ext, blob in blobs.items():
             (folder / DECK).with_suffix(ext).write_bytes(zlib.decompress(blob))
         (folder / "timing.json").write_text(json.dumps(meta, indent=2) + "\n")
-    summarize(flow["SEA_DAYS"] if sea else flow["DAYS"], cpu, folder, archive)
+    if not ref.exists():
+        print(
+            "Saved GPU output. Re-run with --reopen --cached after the CPU reference finishes."
+        )
+        return
+    cpu = json.loads(ref.read_text())
+    meta = json.loads((folder / "timing.json").read_text())
+    if cpu["manifest_sha256"] != manifest or meta["manifest_sha256"] != manifest:
+        raise ValueError("Unexpected reference manifest")
+    if reopen and cpu["with_output"]["input_sha256"] != meta["input_sha256"]:
+        raise ValueError("Different CPU and GPU Flow inputs")
+    summarize(days, cpu, folder, archive)

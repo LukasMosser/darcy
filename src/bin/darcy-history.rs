@@ -11,7 +11,7 @@ use std::{
 
 const USAGE: &str = concat!(
     "darcy-history DECK.DATA [--intervals N] [--gpu | --gpu-host-wells | --gpu-host-tracer | --gpu-assembly | --gpu-linear | --verify-assembly] ",
-    "[--max-dt DAYS] [--endpoints FILE | --legacy-steps] [--cells FILE] [--snapshots DIR] [--verbose] ",
+    "[--max-dt DAYS] [--endpoints FILE | --legacy-steps | --newton-only | --tracer-max-dt DAYS] [--cells FILE] [--snapshots DIR] [--verbose] ",
     "[--cnv FLOAT] [--balance FLOAT] [--linear-tolerance FLOAT]"
 );
 
@@ -104,6 +104,7 @@ fn summary(result: &Solution) -> Result<(), String> {
             step.report, step.injection[2], step.injected[2]
         );
         let sea = &step.sea;
+        print!(r#","sea_max_change":{}"#, sea.max_change);
         print!(
             r#","FWIR":{},"FWIT":{},"FTIRSEA":{},"FTITSEA":{},"FTPRSEA":{},"FTPTSEA":{},"FTPCSEA":{},"sea_in_place":{},"sea_max":{},"sea_balance_error":{}"#,
             step.injection[1],
@@ -167,6 +168,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let mut run = HistoryOptions::default();
     let mut snapshots = None;
+    let mut tracer_cap = None;
     let mut cells = None;
     let mut opt = Options::default();
     while let Some(arg) = args.next() {
@@ -197,6 +199,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .collect::<Result<_, _>>()?
             }
             "--legacy-steps" => run.legacy_steps = true,
+            "--newton-only" => run.newton_only = true,
+            "--tracer-max-dt" => tracer_cap = Some(args.next().ok_or(USAGE)?.parse()?),
             "--verbose" => opt.verbose = true,
             "--cells" => cells = Some(args.next().ok_or(USAGE)?),
             "--max-dt" => opt.max_dt = args.next().ok_or(USAGE)?.parse()?,
@@ -205,6 +209,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--linear-tolerance" => opt.linear_tolerance = args.next().ok_or(USAGE)?.parse()?,
             _ => return Err(USAGE.into()),
         }
+    }
+    if let Some(cap) = tracer_cap {
+        if run.newton_only || run.legacy_steps || !run.endpoints.is_empty() {
+            return Err("--tracer-max-dt requires adaptive tracer stepping".into());
+        }
+        run.tracer_max_dt = cap;
     }
     let result = simulate(deck, &opt, &run)?;
     if let Some(dir) = snapshots {

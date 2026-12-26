@@ -7,8 +7,8 @@ const STAGE = Ref("initialize")
 const SCHEME = Symbol(ARGS[3])
 const DAY = 86400.0
 const LAST_DAY = length(ARGS) >= 4 ? parse(Int, ARGS[4]) : 252
-const SEA = LAST_DAY == 341
-@assert LAST_DAY in (252, 341)
+const SEA = LAST_DAY >= 341
+const REPORT_COUNT = Dict(252 => 19, 341 => 27, 360 => 29)[LAST_DAY]
 const FIRST_WELL_DAY = (
     ("B-2H", 0), ("D-1H", 0), ("C-4H", 0), ("D-2H", 41),
     ("B-4H", 143), ("D-4H", 201), ("C-1H", 229), ("E-3H", 297)
@@ -95,7 +95,7 @@ function trial(deck)
     )
     println(JSON.json(timing))
     flush(stdout)
-    @assert length(case.dt) == (SEA ? 27 : 19)
+    @assert length(case.dt) == REPORT_COUNT
     @assert abs(last(sim.time) - LAST_DAY * DAY) < 0.01
     reports = sample(sim, cumsum(case.dt))
     field = sim.summary["VALUES"]["FIELD"]
