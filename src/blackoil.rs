@@ -4,7 +4,7 @@ use crate::{
     deck::{Deck, DeckWell},
     fluid::Fluid,
     gpu_fluid::{pack, State},
-    model::Grid,
+    model::{gas_startup, newton_dt, Grid},
     well::connection_index,
     Options, Report, Stats,
 };
@@ -458,15 +458,15 @@ pub fn simulate_with(
         let mut retry = false;
         while end - day > 1e-9 {
             let left = end - day;
-            let trial = if dt + 1e-9 < left && dt * 1.25 > left {
+            let requested = if dt + 1e-9 < left && dt * 1.25 > left {
                 left * 0.5
             } else {
                 left.min(dt)
             };
-            if day + trial <= day {
+            if day + requested <= day {
                 return Err("timestep too small".into());
             }
-            let increase = d.drsdt * trial;
+            let startup = gas_startup(d, &stats);
             if resv && !retry && initial.is_some() {
                 gpu.controls(d, controls, pressure)?;
             }
@@ -475,6 +475,8 @@ pub fn simulate_with(
             let mut damping = 1_f64;
             let mut success = false;
             for iter in 0..=t.max_newton {
+                let trial = newton_dt(requested, iter, startup);
+                let increase = d.drsdt * trial;
                 unsafe {
                     check(bo_residual(gpu.0, trial, increase, &mut out))?;
                 }
@@ -506,7 +508,11 @@ pub fn simulate_with(
                 if out.bad != 0 || !mb.is_finite() || !out.cnv.is_finite() {
                     break;
                 }
-                if iter >= t.min_newton && mb <= opt.balance && out.cnv <= opt.cnv {
+                if trial == requested
+                    && iter >= t.min_newton
+                    && mb <= opt.balance
+                    && out.cnv <= opt.cnv
+                {
                     unsafe {
                         check(bo_report(gpu.0, wells.as_mut_ptr(), samples.as_mut_ptr()))?;
                     }
@@ -559,7 +565,7 @@ pub fn simulate_with(
             if !success {
                 retry = true;
                 stats.rejected += 1;
-                dt = trial * 0.35;
+                dt = requested * 0.35;
                 if dt < t.min_dt.min(max_dt) {
                     return Err(format!(
                         "failed to converge on day {day} (report {})",

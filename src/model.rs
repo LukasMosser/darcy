@@ -209,6 +209,8 @@ pub(crate) fn normalize(
     (cnv, mb)
 }
 
+/// Switch primary variables and return the excess solution ratio when
+/// undersaturated oil would release free gas in this Newton iterate.
 pub(crate) fn update_cell(
     s: &mut State,
     x: V,
@@ -216,7 +218,7 @@ pub(crate) fn update_cell(
     live: bool,
     wet: bool,
     saturation_limits: impl FnOnce(State) -> (f64, f64),
-) {
+) -> f64 {
     let [dp, dw, dx] = x.0;
     let size = dw.abs().max(if s.phase == Hydrocarbon::Both {
         dx.abs().max((dw + dx).abs())
@@ -241,8 +243,10 @@ pub(crate) fn update_cell(
         }
         Hydrocarbon::Both => s.x = s.x.clamp(0., 1. - s.sw),
         Hydrocarbon::Oil if s.x > max_rs + 1e-10 => {
+            let excess = s.x - max_rs;
             s.phase = Hydrocarbon::Both;
             s.x = 0.;
+            return excess;
         }
         Hydrocarbon::Oil => s.x = s.x.clamp(0., max_rs),
         Hydrocarbon::Gas if s.x > max_rv + 1e-10 => {
@@ -250,6 +254,41 @@ pub(crate) fn update_cell(
             s.x = 1. - s.sw;
         }
         Hydrocarbon::Gas => s.x = s.x.clamp(0., max_rv),
+    }
+    0.
+}
+
+// Estimate Sg/So from the trial surface gas/oil ratio using the frozen
+// inverse formation volume factors. Only a Newton guess, never an accepted
+// transfer. Respect the same 0.2 bound on gas and oil saturation changes.
+fn released_gas(excess: f64, b_o: f64, b_g: f64, old_sw: f64, sw: f64) -> f64 {
+    let ratio = excess * b_o / b_g;
+    let cap = (0.2 - (sw - old_sw).max(0.)).max(0.);
+    ((1. - sw) * ratio / (1. + ratio)).min(cap)
+}
+
+/// Start live oil with a dry gas injector by gradually removing extra
+/// accumulation from the first two Newton systems. The mass reference
+/// stays fixed and only the full residual can accept a timestep.
+pub(crate) fn gas_startup(d: &Deck, stats: &Stats) -> bool {
+    stats.accepted == 0
+        && stats.rejected == 0
+        && d.drsdt.is_infinite()
+        && !d.pvto.is_empty()
+        && d.pvtg.is_empty()
+        && d.tuning.unwrap_or_default().max_newton >= 4
+        && d.controls
+            .get(&0)
+            .unwrap_or(&d.wells)
+            .iter()
+            .any(|w| w.injector && w.phase == "GAS" && w.rate > 0.)
+}
+
+pub(crate) fn newton_dt(step: f64, iteration: usize, startup: bool) -> f64 {
+    match (startup, iteration) {
+        (true, 0) => step / 16.,
+        (true, 1) => step / 4.,
+        _ => step,
     }
 }
 
@@ -491,26 +530,41 @@ impl<'a> Model<'a> {
     }
 
     fn update(&mut self, damping: f64, dt: f64) {
-        for ((s, x), &limit) in self.state.iter_mut().zip(&self.sys.x).zip(&self.limit) {
-            update_cell(s, *x, damping, self.fluid.live(), self.fluid.wet(), |s| {
+        let wet = self.fluid.wet();
+        for (((s, x), &limit), v) in self
+            .state
+            .iter_mut()
+            .zip(&self.sys.x)
+            .zip(&self.limit)
+            .zip(&self.props)
+        {
+            let old_sw = s.sw;
+            let excess = update_cell(s, *x, damping, self.fluid.live(), wet, |s| {
                 (
                     self.fluid.sat_rs(c(s.p)).0.min(limit + dt * self.d.drsdt),
                     self.fluid.sat_rv(c(s.p)).0,
                 )
             });
+            // DRSDT caps dissolution kinetically, so an overshoot of
+            // that limit is not an equilibrium flash at the bubble point.
+            if excess > 0. && !wet && self.d.drsdt.is_infinite() {
+                s.x = released_gas(excess, v.b[0].0, v.b[2].0, old_sw, s.sw);
+            }
         }
     }
 
-    fn step(&mut self, dt: f64, opt: &Options) -> Option<usize> {
+    fn step(&mut self, requested: f64, opt: &Options) -> Option<usize> {
+        let startup = gas_startup(self.d, &self.stats);
         let t = self.d.tuning.unwrap_or_default();
         let mut last = f64::INFINITY;
         let mut damping: f64 = 1.;
         for it in 0..=t.max_newton {
+            let dt = newton_dt(requested, it, startup);
             let (cnv, mb) = self.assemble(dt);
             if opt.verbose {
                 eprintln!(" dt {dt:.6} Newton {it} cnv {cnv:.3e} mb {mb:.3e}");
             }
-            if it >= t.min_newton && cnv <= opt.cnv && mb <= opt.balance {
+            if dt == requested && it >= t.min_newton && cnv <= opt.cnv && mb <= opt.balance {
                 // Check every tank before committing any of their histories.
                 let updates = self
                     .aquifers
@@ -718,6 +772,47 @@ pub fn simulate(d: &Deck, opt: &Options, mut emit: impl FnMut(Report)) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn solution_ratio_overshoot_seeds_bounded_mobile_gas() {
+        let mut s = State {
+            p: 2800.,
+            sw: 0.2,
+            x: 0.8,
+            phase: Hydrocarbon::Oil,
+        };
+        let excess = update_cell(&mut s, V([0., 0., -0.3]), 1., true, false, |_| (1., 0.));
+        assert_eq!(s.phase, Hydrocarbon::Both);
+        let sg = released_gas(excess, 0.6, 1.2, 0.2, s.sw);
+        // The proposed surface GOR is the saturated Rs plus free gas per oil.
+        assert!((1. + sg * 1.2 / ((1. - s.sw - sg) * 0.6) - 1.1).abs() < 1e-12);
+        assert_eq!(released_gas(10., 1., 1., 0.2, 0.2), 0.2);
+        assert!((released_gas(10., 1., 1., 0.2, 0.35) - 0.05).abs() < 1e-12);
+        assert_eq!(released_gas(10., 1., 1., 1., 1.), 0.);
+    }
+
+    #[test]
+    fn continuation_only_on_first_unrestricted_dry_gas_trial() {
+        let mut d = crate::deck::read_deck("tests/small.DATA").unwrap();
+        let mut stats = Stats::default();
+        assert!(gas_startup(&d, &stats));
+        assert_eq!(
+            (0..4).map(|it| newton_dt(2., it, true)).collect::<Vec<_>>(),
+            vec![0.125, 0.5, 2., 2.]
+        );
+        assert_eq!(newton_dt(2., 0, false), 2.);
+        stats.rejected = 1;
+        assert!(!gas_startup(&d, &stats));
+        stats.rejected = 0;
+        stats.accepted = 1;
+        assert!(!gas_startup(&d, &stats));
+        stats.accepted = 0;
+        d.drsdt = 0.;
+        assert!(!gas_startup(&d, &stats));
+        d.drsdt = f64::INFINITY;
+        d.wells[1].rate = 0.;
+        assert!(!gas_startup(&d, &stats));
+    }
 
     #[test]
     fn stepped_columns_connect_overlapping_layers_only() {
