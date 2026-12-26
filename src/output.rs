@@ -52,8 +52,25 @@ fn write_fields(out: &mut impl Write, values: [f64; 12]) -> io::Result<()> {
 }
 
 pub fn diagnostics(stats: &Stats, reports: usize, seconds: f64, wall: f64) {
+    #[cfg(feature = "cuda")]
+    let extra = stats
+        .gpu_cpr
+        .map(|g| {
+            let kind = if g.band > 0 {
+                "reduction"
+            } else {
+                "aggregation"
+            };
+            format!(
+                r#","gpu_cpr":{{"method":"{kind}","band":{},"levels":{},"cycles":{}}}"#,
+                g.band, g.levels, g.cycles
+            )
+        })
+        .unwrap_or_default();
+    #[cfg(not(feature = "cuda"))]
+    let extra = "";
     eprintln!(
-        r#"{{"active_cells":{},"report_steps":{},"accepted_steps":{},"rejected_steps":{},"newton_iterations":{},"linear_iterations":{},"max_cnv":{},"max_balance":{},"inventory_error":{:?},"solver_s":{},"wall_s":{}}}"#,
+        r#"{{"active_cells":{},"report_steps":{},"accepted_steps":{},"rejected_steps":{},"newton_iterations":{},"linear_iterations":{},"max_cnv":{},"max_balance":{},"inventory_error":{:?},"solver_s":{},"wall_s":{}{extra}}}"#,
         stats.active,
         reports,
         stats.accepted,

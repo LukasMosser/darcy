@@ -10,6 +10,23 @@ use crate::{
 };
 use std::ffi::{c_void, CStr};
 
+/// Preconditioner for the three-phase Newton system.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Preconditioner {
+    Auto,
+    Dilu,
+    CprAmg,
+    CprAggregation,
+}
+
+/// Pressure solve diagnostics. A zero block width denotes graph aggregation.
+#[derive(Clone, Copy, Debug)]
+pub struct CprStats {
+    pub band: usize,
+    pub levels: usize,
+    pub cycles: usize,
+}
+
 type Triple = [f64; 3];
 type Ptr = *mut c_void;
 
@@ -46,6 +63,7 @@ struct Summary {
     pressure: f64,
     linear: i32,
     bad: i32,
+    cycles: i32,
 }
 #[repr(C)]
 struct Mesh {
@@ -71,8 +89,23 @@ struct Mesh {
     probe: *const i32,
     table: *const f64,
 }
+#[repr(C)]
+struct HostLevel {
+    n: i32,
+    nnz: i32,
+    row: *const i32,
+    col: *const i32,
+    parent: *const i32,
+    edge: *const i32,
+}
 extern "C" {
-    fn bo_create(mesh: *const Mesh, handle: *mut Ptr) -> i32;
+    fn bo_create(
+        mesh: *const Mesh,
+        band: i32,
+        graph: *const HostLevel,
+        count: i32,
+        handle: *mut Ptr,
+    ) -> i32;
     fn bo_destroy(handle: Ptr);
     fn bo_error() -> *const std::ffi::c_char;
     fn bo_controls(handle: Ptr, controls: *const Control, wi: *const f64) -> i32;
@@ -130,7 +163,13 @@ fn coloring(graph: &[Vec<usize>]) -> (Vec<i32>, Vec<i32>, Vec<i32>) {
     (color, order, offsets)
 }
 impl Device {
-    fn new(grid: &mut Grid, d: &Deck, blocks: &[usize]) -> Result<Self, String> {
+    fn new(
+        grid: &mut Grid,
+        d: &Deck,
+        blocks: &[usize],
+        pc: Preconditioner,
+        verbose: bool,
+    ) -> Result<(Self, Option<CprStats>), String> {
         let n = idx(grid.pv.len())?;
         let mut row = vec![0];
         let mut col = vec![];
@@ -176,7 +215,77 @@ impl Device {
             }
             probe.push(idx(grid.local[g - 1])?);
         }
+        let width = grid
+            .graph
+            .iter()
+            .enumerate()
+            .flat_map(|(i, es)| es.iter().map(move |j| i.abs_diff(*j)))
+            .max()
+            .unwrap_or(1)
+            .max(1);
+        let cpr = matches!(pc, Preconditioner::CprAmg | Preconditioner::CprAggregation)
+            || (pc == Preconditioner::Auto && n > 512 && width <= 32);
+        let band = if cpr && width <= 32 && pc != Preconditioner::CprAggregation {
+            idx(width)?
+        } else {
+            0
+        };
+        let symbolic = if cpr && band == 0 {
+            crate::gpu_aggregation::hierarchy(&row, &col, &trans)?
+        } else {
+            vec![]
+        };
+        let levels = symbolic
+            .iter()
+            .map(|g| {
+                Ok(HostLevel {
+                    n: idx(g.row.len() - 1)?,
+                    nnz: idx(g.col.len())?,
+                    row: g.row.as_ptr(),
+                    col: g.col.as_ptr(),
+                    parent: g.parent.as_ptr(),
+                    edge: g.edge.as_ptr(),
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        if cpr {
+            // Keep the full well clique in the pressure stage and SpMV.
+            // Color the physical graph only. In DILU we omit intra-color
+            // well couplings to avoid serializing all layers of a long well.
+            for (i, es) in grid.graph.iter_mut().enumerate() {
+                let start = row[i] as usize;
+                let mut e = start;
+                es.retain(|_| {
+                    let keep = trans[e] > 0.;
+                    e += 1;
+                    keep
+                });
+            }
+        }
         let (color, order, offsets) = coloring(&grid.graph);
+        let count = if band > 0 {
+            ((n - 1) / band + 1).ilog2() as usize + 1
+        } else {
+            levels.len()
+        };
+        let info = cpr.then_some(CprStats {
+            band: band as usize,
+            levels: count,
+            cycles: 0,
+        });
+        if verbose {
+            let kind = if band > 0 {
+                "cpr-amg-reduction"
+            } else if cpr {
+                "cpr-amg-aggregation"
+            } else {
+                "dilu"
+            };
+            eprintln!(
+                "CUDA preconditioner {kind} band {band} levels {count} colors {}",
+                offsets.len() - 1
+            );
+        }
         let table = pack(d);
         let state: Vec<State> = grid.state.iter().copied().map(Into::into).collect();
         let mesh = Mesh {
@@ -206,9 +315,15 @@ impl Device {
         // All slices are copied before this call returns. The handle remains
         // on the creating thread and its destructor releases every allocation.
         unsafe {
-            check(bo_create(&mesh, &mut ptr))?;
+            check(bo_create(
+                &mesh,
+                band,
+                levels.as_ptr(),
+                idx(levels.len())?,
+                &mut ptr,
+            ))?;
         }
-        Ok(Self(ptr))
+        Ok((Self(ptr), info))
     }
 
     fn controls(&self, d: &Deck, wells: &[DeckWell], pressure: f64) -> Result<(), String> {
@@ -267,7 +382,17 @@ fn max_abs(a: Triple) -> f64 {
 }
 
 /// Run all schedule intervals. There is no fallback to CPU assembly or solves.
-pub fn simulate(d: &Deck, opt: &Options, mut emit: impl FnMut(Report)) -> Result<Stats, String> {
+pub fn simulate(d: &Deck, opt: &Options, emit: impl FnMut(Report)) -> Result<Stats, String> {
+    simulate_with(d, opt, Preconditioner::Auto, emit)
+}
+
+/// Select the device preconditioner explicitly.
+pub fn simulate_with(
+    d: &Deck,
+    opt: &Options,
+    pc: Preconditioner,
+    mut emit: impl FnMut(Report),
+) -> Result<Stats, String> {
     if !(opt.cnv > 0.
         && opt.cnv.is_finite()
         && opt.balance > 0.
@@ -284,7 +409,8 @@ pub fn simulate(d: &Deck, opt: &Options, mut emit: impl FnMut(Report)) -> Result
         ..Stats::default()
     };
     let volume: f64 = grid.pv.iter().sum();
-    let gpu = Device::new(&mut grid, d, &opt.blocks)?;
+    let (gpu, info) = Device::new(&mut grid, d, &opt.blocks, pc, opt.verbose)?;
+    stats.gpu_cpr = info;
     drop(grid);
     let mut wells = vec![Well::default(); d.wells.len()];
     let mut samples = vec![[0.; 5]; opt.blocks.len()];
@@ -345,6 +471,15 @@ pub fn simulate(d: &Deck, opt: &Options, mut emit: impl FnMut(Report)) -> Result
                     }
                 }
                 stats.linear += out.linear as usize;
+                if let Some(info) = stats.gpu_cpr.as_mut() {
+                    info.cycles += out.cycles as usize;
+                }
+                if out.bad == 4 {
+                    return Err(format!("invalid CPR pressure pivot at day {day}"));
+                }
+                if out.bad == 2 {
+                    return Err("well coupling missing from Jacobian".into());
+                }
                 let mb = max_abs(std::array::from_fn(|i| out.sum[i] * out.scale[i])) * trial
                     / (volume * volume);
                 if opt.verbose {

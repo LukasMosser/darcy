@@ -14,5 +14,7 @@ pub mod accelerated;
 #[cfg(feature = "cuda")]
 pub mod blackoil;
 #[cfg(any(test, feature = "cuda"))]
+mod gpu_aggregation;
+#[cfg(any(test, feature = "cuda"))]
 mod gpu_fluid;
 pub mod output;

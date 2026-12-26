@@ -31,7 +31,7 @@ struct Sample {
 struct Summary {
     V sum, scale, inventory;
     double cnv, weighted, weight, pressure;
-    int linear, bad;
+    int linear, bad, cycles;
 };
 struct Mesh {
     int n, nnz, colors, wells, perfs, samples, table_len;
@@ -43,7 +43,7 @@ struct Mesh {
     const double *table;
 };
 static_assert(sizeof(Perf) == 16 && sizeof(Control) == 32 && sizeof(Well) == 32 &&
-              sizeof(Summary) == 112);
+              sizeof(Summary) == 120);
 struct Mat {
     V r[3];
     __device__ V &operator[](int k) { return r[k]; }
@@ -75,7 +75,28 @@ struct Completion {
     double head;
     V q, dbhp;
 };
+struct HostLevel {
+    int n, nnz;
+    const int *row, *col, *parent, *edge;
+};
+struct Groups {
+    int *ptr, *idx;
+};
+struct AggLevel {
+    int n, nnz;
+    int *row, *col, *parent;
+    Groups children, entries;
+    double *a, *weight, *x, *tmp, *rhs;
+};
+struct Multigrid {
+    int levels;
+    AggLevel *graph;
+    int b, nb;
+    double *op, *rhs, *x;
+    V *res;
+};
 struct System {
+    Multigrid mg;
     Fluid fluid;
     int n, nw, nprobe;
     double *pv, *trans, *gravity;
@@ -412,6 +433,11 @@ template <class Group> __device__ double2 reduce(Group g, double2 *sums, double 
     for (int pos = a.offsets[c] + blockDim.x * blockIdx.x + threadIdx.x; pos < a.offsets[c + 1];   \
          pos += blockDim.x * gridDim.x)
 
+__device__ inline double pressure(Mat m) { return m[0].x + m[1].x + m[2].x; }
+
+#include "aggregation.cuh"
+#include "reduction.cuh"
+
 // Invert the block DILU pivot D_i = A_ii - sum_j A_ij D_j^-1 A_ji.
 template <class Group> __device__ void factor(Group g, System a) {
     for (int c = 0; c < a.colors; c++) {
@@ -460,6 +486,31 @@ template <class Group> __device__ void apply(Group g, System a, const V *src, V 
         g.sync();
     }
 }
+// CPR pressure first, followed by a full-system block DILU sweep on
+// the residual after subtracting the pressure-column contribution.
+template <class Group> __device__ void precondition(Group g, System a, const V *src, V *dst) {
+    if (!a.mg.res) {
+        apply(g, a, src, dst);
+        return;
+    }
+    if (a.mg.levels)
+        aggregate_cycle(g, a, src);
+    else
+        reduce_cycle(g, a, src);
+    EACH(i, a.n) {
+        V r = src[i];
+        for (int e = a.row[i]; e < a.row[i + 1]; e++) {
+            Mat m = a.a[e];
+            double d = a.mg.x[a.col[e]];
+            r -= V{m[0].x, m[1].x, m[2].x} * d;
+        }
+        a.mg.res[i] = r;
+    }
+    g.sync();
+    apply(g, a, a.mg.res, dst);
+    EACH(i, a.n) dst[i].x += a.mg.x[i];
+    g.sync();
+}
 __device__ inline V multiply(System a, const V *x, int i) {
     V v{};
     for (int k = a.row[i]; k < a.row[i + 1]; k++)
@@ -468,6 +519,8 @@ __device__ inline V multiply(System a, const V *x, int i) {
 }
 
 template <class Group> __device__ void solve(Group g, System a, int limit, double tol) {
+    if (a.out->bad)
+        return;
     double d = 0.;
     EACH(i, a.n) {
         V b = a.rhs[i];
@@ -482,10 +535,11 @@ template <class Group> __device__ void solve(Group g, System a, int limit, doubl
         return;
     factor(g, a);
     double norm = rho;
-    int it = 0;
+    int it = 0, cycles = 0;
     for (; it < limit;) {
         it++;
-        apply(g, a, a.p, a.y);
+        ++cycles;
+        precondition(g, a, a.p, a.y);
         d = 0.;
         EACH(i, a.n) {
             V v = multiply(a, a.y, i);
@@ -503,7 +557,8 @@ template <class Group> __device__ void solve(Group g, System a, int limit, doubl
         norm = reduce(g, a.sums, d).x;
         if (!isfinite(norm) || norm <= target)
             break;
-        apply(g, a, a.r, a.z);
+        ++cycles;
+        precondition(g, a, a.r, a.z);
         double num = 0., den = 0.;
         EACH(i, a.n) {
             V t = multiply(a, a.z, i);
@@ -533,6 +588,7 @@ template <class Group> __device__ void solve(Group g, System a, int limit, doubl
     }
     if (g.thread_rank() == 0) {
         a.out->linear = it;
+        a.out->cycles = cycles;
         if (!isfinite(norm) || norm > target)
             a.out->bad = 3;
     }
@@ -600,6 +656,7 @@ template <class F> int guard(F f) {
 }
 struct Solver {
     System a{};
+    std::vector<AggLevel> levels;
     int perfs = 0, ctas = 1, cache = 0, nnz = 0;
     std::vector<void *> allocated;
     template <class T> T *alloc(int n, const T *src = nullptr) {
@@ -612,6 +669,54 @@ struct Solver {
             check(cudaMemcpy(ptr, src, n * sizeof(T), cudaMemcpyHostToDevice));
         return ptr;
     }
+    // Invert a fine-to-coarse map into CSR lists for parallel gathers.
+    Groups group(const int *map, int n, int m) {
+        std::vector<int> ptr(m + 1), order(n);
+        for (int i = 0; i < n; i++) {
+            if (map[i] < 0 || map[i] >= m)
+                throw std::runtime_error("invalid aggregation map");
+            ptr[map[i] + 1]++;
+        }
+        for (int i = 1; i <= m; i++)
+            ptr[i] += ptr[i - 1];
+        auto next = ptr;
+        for (int i = 0; i < n; i++)
+            order[next[map[i]]++] = i;
+        return {alloc(m + 1, ptr.data()), alloc(n, order.data())};
+    }
+    void aggregate(const HostLevel *h, int count) {
+        auto &p = a.mg;
+        if (h[0].n != a.n || h[count - 1].n > 64)
+            throw std::runtime_error("invalid hierarchy");
+        for (int j = 0; j < count; j++) {
+            const auto &src = h[j];
+            AggLevel l{};
+            l.n = src.n;
+            l.nnz = src.nnz;
+            l.row = j ? alloc(l.n + 1, src.row) : a.row;
+            l.col = j ? alloc(l.nnz, src.col) : a.col;
+            l.a = alloc<double>(l.nnz);
+            l.rhs = alloc<double>(l.n);
+            l.x = alloc<double>(l.n);
+            if (j + 1 < count) {
+                l.parent = alloc(l.n, src.parent);
+                l.tmp = alloc<double>(l.n);
+                l.weight = alloc<double>(l.n);
+            }
+            if (j) {
+                const auto &f = h[j - 1];
+                l.children = group(f.parent, f.n, l.n);
+                l.entries = group(f.edge, f.nnz, l.nnz);
+            }
+            levels.push_back(l);
+        }
+        p.levels = count;
+        p.graph = alloc(count, levels.data());
+        p.x = levels.front().x;
+        p.rhs = levels.front().rhs;
+        p.op = alloc<double>(levels.back().n * levels.back().n);
+        p.res = alloc<V>(a.n);
+    }
     ~Solver() {
         for (void *p : allocated)
             cudaFree(p);
@@ -619,7 +724,7 @@ struct Solver {
 };
 extern "C" const char *bo_error() { return error.c_str(); }
 extern "C" void bo_destroy(Solver *s) { delete s; }
-extern "C" int bo_create(const Mesh *m, Solver **ptr) {
+extern "C" int bo_create(const Mesh *m, int band, const HostLevel *graph, int count, Solver **ptr) {
     return guard([&] {
         auto s = std::make_unique<Solver>();
         System &a = s->a;
@@ -630,7 +735,21 @@ extern "C" int bo_create(const Mesh *m, Solver **ptr) {
         a.colors = m->colors;
         s->perfs = m->perfs;
         s->nnz = nnz;
-        if (n <= 512) {
+        if (band) {
+            auto &p = a.mg;
+            if (band < 1 || band > 32)
+                throw std::runtime_error("invalid pressure bandwidth");
+            p.b = band;
+            p.nb = (n - 1) / band + 1;
+            size_t rows = 2ull * p.nb * p.b;
+            if (rows * 3 * band > 2147483647)
+                throw std::runtime_error("pressure hierarchy exceeds i32");
+            p.op = s->alloc<double>(rows * 3 * band);
+            p.rhs = s->alloc<double>(rows);
+            p.x = s->alloc<double>(rows);
+            p.res = s->alloc<V>(n);
+        }
+        if (n <= 512 && !band && !count) {
             int device, bytes;
             check(cudaGetDevice(&device));
             check(cudaDeviceGetAttribute(&bytes, cudaDevAttrMaxSharedMemoryPerBlockOptin, device));
@@ -653,6 +772,8 @@ extern "C" int bo_create(const Mesh *m, Solver **ptr) {
         }
         a.row = s->alloc(n + 1, m->row);
         a.col = s->alloc(nnz, m->col);
+        if (count)
+            s->aggregate(graph, count);
         a.diag = s->alloc(n, m->diag);
         a.rev = s->alloc(nnz, m->rev);
         a.order = s->alloc(n, m->order);
@@ -729,6 +850,27 @@ extern "C" int bo_residual(Solver *s, double dt, double increase, Summary *out) 
 extern "C" int bo_correct(Solver *s, int limit, double tol, double damping, double increase) {
     return guard([&] {
         auto a = s->a;
+        if (a.mg.levels) {
+            auto &levels = s->levels;
+            extract_sparse<<<blocks(s->nnz), width>>>(a, levels.front());
+            for (int j = 0; j < a.mg.levels - 1; ++j) {
+                auto &f = levels[j], &c = levels[j + 1];
+                weights<<<blocks(f.n), width>>>(f, a.out);
+                galerkin<<<blocks(c.nnz), width>>>(f, c);
+            }
+            coarse_inverse<<<1, 256>>>(levels.back(), a.mg.op, a.out);
+        } else if (a.mg.b) {
+            int b = a.mg.b;
+            auto level = a.mg.op;
+            check(cudaMemsetAsync(level, 0, a.mg.nb * 3 * b * b * sizeof(double)));
+            pressure_band<<<blocks(a.mg.nb * b), width>>>(a);
+            for (int n = a.mg.nb; n; n >>= 1) {
+                invert_f<<<(n + 1) / 2, b * b>>>(level, b, a.out);
+                if (n > 1)
+                    schur<<<n / 2, b * b>>>(level, n, b);
+                level += 3 * b * b * n;
+            }
+        }
         if (s->cache) {
             cached_system<<<1, blocks(a.n) * width, s->cache>>>(a, s->nnz, limit, tol);
         } else if (s->ctas > 1) {

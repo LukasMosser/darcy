@@ -36,6 +36,8 @@ pub struct Stats {
     pub max_cnv: f64,
     pub max_balance: f64,
     pub inventory_error: [f64; 3],
+    #[cfg(feature = "cuda")]
+    pub gpu_cpr: Option<crate::blackoil::CprStats>,
 }
 
 pub type BlockSample = (usize, f64, f64, f64, f64, f64);

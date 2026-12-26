@@ -123,3 +123,75 @@ fn automatic_gas_dispatch() {
         2
     );
 }
+
+#[test]
+fn multilevel_pressure_corrections_agree_with_cpu() {
+    use blackoil::Preconditioner::{CprAggregation, CprAmg};
+    // Include the maximum reduction tile width, an odd padded last block,
+    // a pressure graph wider than one warp, and variable coefficients.
+    for (nx, ny, pc, band) in [
+        (7, 1, CprAmg, 1),
+        (19, 7, CprAmg, 7),
+        (35, 32, CprAmg, 32),
+        (37, 33, CprAmg, 0),
+        (17, 13, CprAggregation, 0),
+    ] {
+        let mut d = read_deck("tests/small.DATA").unwrap();
+        let n = nx * ny;
+        d.nx = nx;
+        d.ny = ny;
+        for a in [
+            &mut d.dx,
+            &mut d.dy,
+            &mut d.dz,
+            &mut d.tops,
+            &mut d.poro,
+            &mut d.permx,
+            &mut d.permy,
+            &mut d.permz,
+            &mut d.actnum,
+            &mut d.pressure,
+            &mut d.rs,
+            &mut d.swat,
+            &mut d.sgas,
+        ] {
+            a.resize(n, a[0]);
+        }
+        for (i, x) in d.permx.iter_mut().enumerate() {
+            *x *= 1. + (i % 5) as f64;
+        }
+        if ny > 1 {
+            d.actnum[n / 2] = 0.;
+        }
+        d.wells[0].cells = vec![n - 1];
+        d.controls.clear();
+        d.tstep = vec![0.5, 0.5, 0.5];
+        let opt = Options {
+            blocks: vec![1, n],
+            cnv: 1e-7,
+            balance: 1e-10,
+            ..Default::default()
+        };
+        let mut cpu = vec![];
+        let mut gpu = vec![];
+        simulate(&d, &opt, |r| cpu.push(r)).unwrap();
+        let stats = blackoil::simulate_with(&d, &opt, pc, |r| gpu.push(r)).unwrap();
+        let info = stats.gpu_cpr.unwrap();
+        assert_eq!(info.band, band);
+        assert!(
+            info.levels > 1
+                && info.cycles >= stats.linear
+                && info.cycles <= 2 * stats.linear
+                && stats.linear > 0
+        );
+        assert_eq!(gpu.len(), 3);
+        for (a, b) in gpu.iter().zip(cpu) {
+            assert!((a.pressure - b.pressure).abs() < 0.005);
+            for (x, y) in a.blocks.iter().zip(b.blocks) {
+                assert!((x.1 - y.1).abs() < 0.01);
+                assert!((x.3 - y.3).abs() < 1e-5);
+                assert!((x.4 - y.4).abs() < 1e-5);
+            }
+        }
+    }
+}

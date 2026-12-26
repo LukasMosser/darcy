@@ -6,7 +6,7 @@ pub fn run(cuda: bool) -> Result<(), String> {
     let start = Instant::now();
     let mut args = std::env::args().skip(1);
     let name = if cuda {
-        "darcy-cuda CASE.DATA [END_DAY] [--blackoil]"
+        "darcy-cuda CASE.DATA [END_DAY] [--blackoil] [--preconditioner auto|dilu|cpr-amg|cpr-aggregation]"
     } else {
         "darcy CASE.DATA"
     };
@@ -28,6 +28,8 @@ pub fn run(cuda: bool) -> Result<(), String> {
     #[cfg(feature = "cuda")]
     let mut water = cuda;
     #[cfg(feature = "cuda")]
+    let mut pc = darcy::blackoil::Preconditioner::Auto;
+    #[cfg(feature = "cuda")]
     let mut general = false;
     while let Some(arg) = args.next() {
         #[cfg(feature = "cuda")]
@@ -41,6 +43,18 @@ pub fn run(cuda: bool) -> Result<(), String> {
         match arg.as_str() {
             #[cfg(feature = "cuda")]
             "--blackoil" if cuda => water = false,
+            #[cfg(feature = "cuda")]
+            "--preconditioner" if cuda => {
+                use darcy::blackoil::Preconditioner::*;
+                pc = match value()?.as_str() {
+                    "auto" => Auto,
+                    "dilu" => Dilu,
+                    "cpr-amg" => CprAmg,
+                    "cpr-aggregation" => CprAggregation,
+                    _ => return Err("expected auto, dilu, cpr-amg or cpr-aggregation".into()),
+                };
+                water = false;
+            }
             _ if cuda && until.is_none() && !arg.starts_with("--") => {
                 let day = arg.parse::<f64>().map_err(|_| "invalid end day")?;
                 if !day.is_finite() || day <= 0. {
@@ -106,7 +120,7 @@ pub fn run(cuda: bool) -> Result<(), String> {
         };
         let stats = match cuda {
             #[cfg(feature = "cuda")]
-            true => darcy::blackoil::simulate(&d, &opt, collect)?,
+            true => darcy::blackoil::simulate_with(&d, &opt, pc, collect)?,
             _ => simulate(&d, &opt, collect)?,
         };
         let seconds = timer.elapsed().as_secs_f64();
