@@ -1,0 +1,10 @@
+[package]
+name = "darcy"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Fully implicit Cartesian black-oil reservoir simulator"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
