@@ -263,7 +263,9 @@ int main() {
         ));
         fs::create_dir(&dir).unwrap();
         let source = dir.join("probe.cpp");
-        let bin = dir.join("probe");
+        // On Windows the compiler and process loader infer .exe but
+        // remove_file requires the actual name of the generated file.
+        let bin = dir.join(format!("probe{}", std::env::consts::EXE_SUFFIX));
         let data = dir.join("input");
         fs::write(&source, probe).unwrap();
         let build = Command::new(compiler)

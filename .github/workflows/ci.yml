@@ -68,9 +68,10 @@ jobs:
           done
       - name: Check published results without downloads or paid jobs
         run: |
-          for report in history extended events sea; do
+          for report in history extended events sea reopen; do
             python3 "bench/norne/check_$report.py"
           done
+          python3 bench/norne/compare_refined.py
 
   cuda:
     name: CUDA 12.8.1 compile and link

@@ -1,13 +1,16 @@
 # Contributing to Darcy
 
-## From request to reviewed change
+## Direct development
 
-[Open an issue](https://github.com/LukasMosser/darcy/issues/new/choose) for a bug, capability or benchmark. Include the smallest shareable input, the expected outcome, and how to verify it. For sensitive reports use [SECURITY.md](SECURITY.md).
+Work directly on a topic branch, add a small reproducer and run the relevant checks below. Push the branch to run CI. When ready for integration, open a PR against the default branch with the expected outcome, test results and outstanding risks. Resolve review conversations before merging. No issue or external agent is required. For sensitive reports use [SECURITY.md](SECURITY.md).
+
+## Optional intake
+
+[Issue forms](https://github.com/LukasMosser/darcy/issues/new/choose) are available for incoming reports. Automation only triages existing issues.
 
 1. The [triage workflow](.github/workflows/triage.yml) reads the live issue, applies a recognized area from the form and places it in [needs triage](https://github.com/LukasMosser/darcy/issues?q=is%3Aopen+label%3A%22needs+triage%22). It preserves existing area labels. Issue text cannot select the agent or trigger paid compute.
 2. A maintainer checks reproducibility and scope. Use `needs evidence` for gaps. Remove that label and add `ready for agent` once the issue has acceptance criteria, a bounded change and a test plan.
 3. Assign a human, Copilot or the OpenAI coding agent from the issue's Assignees menu. Review the issue contents first. GitHub access and usage limits still apply. Assignment moves the item to `in progress`. Unassigning returns it to triage. Closing removes the queue label.
-4. Open a PR against the default branch and link the issue with `Closes #123`. Keep the solver scope, evidence and known limitations visible. A maintainer reviews the diff and checks before merging. Resolve all review conversations.
 
 ### Agent tools
 
@@ -33,7 +36,7 @@ for suite in tests bench/flow bench/blackoil bench/model1 bench/spe10 bench/norn
 done
 ```
 
-[CI](.github/workflows/ci.yml) tests Rust on Linux, macOS and Windows. Linux also verifies the benchmark archives and compiles and links CUDA 12.8.1 for SM90. The `CI gate` job checks every dependency. Use a real GPU for execution checks and record the hardware. Modal workers are separate, manually authorized jobs. A default-branch CI failure opens one tracking issue per unresolved incident.
+[CI](.github/workflows/ci.yml) tests Rust on Linux, macOS and Windows. Linux also verifies the benchmark archives and compiles and links CUDA 12.8.1 for SM90. The `CI gate` job checks every dependency. Use a real GPU for execution checks and record the hardware. Modal workers are separate, manually authorized jobs.
 
 ## Maintainer setup
 

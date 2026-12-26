@@ -5,6 +5,8 @@ on:
     paths: ['.github/workflows/release.yml', '.github/scripts/package.py']
   push:
     tags: ['v*']
+    branches: ['**']
+    paths: ['.github/workflows/release.yml', '.github/scripts/package.py']
   workflow_dispatch:
     inputs:
       publish:
@@ -51,7 +53,7 @@ jobs:
           tag="v$version"
           commit=$(git rev-parse HEAD)
           publish=false
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
             REQUESTED="$GITHUB_REF_NAME"
             # Without tag rulesets, a tag push can only rehearse a release.
             publish="$PROTECTED"
@@ -71,16 +73,17 @@ jobs:
 
   checks:
     needs: validate
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
     uses: ./.github/workflows/ci.yml
 
   package:
     name: Package ${{ matrix.target }}
     needs: [validate, checks]
-    # Pull requests already run CI independently. Packaging can rehearse in parallel.
+    # Branches and PRs run CI independently. Rehearsals can package in parallel.
     if: >-
       !cancelled() && needs.validate.result == 'success' &&
-      (needs.checks.result == 'success' || github.event_name == 'pull_request')
+      (needs.checks.result == 'success' ||
+       (needs.checks.result == 'skipped' && needs.validate.outputs.publish == 'false'))
     strategy:
       fail-fast: false
       matrix:

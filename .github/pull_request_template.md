@@ -1,7 +1,5 @@
 ## Outcome
 
-Closes #
-
 Describe the behavior change and any remaining limitations.
 
 ## Verification
