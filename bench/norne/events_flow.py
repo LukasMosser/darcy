@@ -1,4 +1,4 @@
-"""Regenerate OPM Flow's Norne reference through the last pre-tracer date."""
+"""Regenerate OPM Flow's Norne reference to day 252 or day 341 (--sea)."""
 
 import hashlib
 import re
@@ -31,11 +31,13 @@ DAYS = (
     237,
     252,
 )
+SEA_DAYS = DAYS + (268, 297, 298, 299, 316, 326, 329, 341)
 OUT = Path(".data/norne-252-flow")
 RESULTS = Path("results/norne/events")
 
 
-def inputs():
+def inputs(sea=False):
+    days = SEA_DAYS if sea else DAYS
     files = runpy.run_path("bench/norne/history_flow.py")["inputs"]()
     schedule = runpy.run_path("bench/norne/flow.py")["SCHEDULE"]
     data = (Path(".data/norne") / schedule).read_bytes()
@@ -43,12 +45,12 @@ def inputs():
     if hashlib.sha256(data).hexdigest() != expected:
         raise ValueError("Unexpected Norne schedule")
     dates = list(re.finditer(rb"(?m)^DATES[ \t]*\n([^\n]+)\n/", data))
-    end = dates[len(DAYS) - 1]
-    if end[1].strip() != b"16 'JUL' 1998 /":
-        raise ValueError("Expected report 19 on 16 July 1998")
+    end = dates[len(days) - 1]
+    if end[1].strip() != (b"13 'OCT' 1998 /" if sea else b"16 'JUL' 1998 /"):
+        raise ValueError("Unexpected final date")
     data = data[: end.end()] + b"\nEND\n"
     data, count = re.subn(rb"(?m)^RPTSCHED\s+[^/]+/", b"", data)
-    if count != 5:
+    if count != (7 if sea else 5):
         raise ValueError("Unexpected RPTSCHED records")
     files[schedule] = zlib.compress(data, 1)
     return files
@@ -58,12 +60,12 @@ def inputs():
     image=modal.Image.from_dockerfile("bench/flow/Dockerfile"),
     cpu=(1, 1),
     memory=(4096, 4096),
-    timeout=210,
+    timeout=465,
     max_containers=1,
     retries=0,
     single_use_containers=True,
 )
-def reference(files):
+def reference(files, sea=False, strict=False):
     import subprocess
     import tempfile
 
@@ -74,32 +76,61 @@ def reference(files):
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(zlib.decompress(chunk))
         source = runpy.run_path(str(folder / "bench/norne/history_flow.py"))
-        trial, log = source["trial"](folder, [])
+        options = (
+            [
+                "--tolerance-cnv=0.0001",
+                "--tolerance-cnv-relaxed=0.0001",
+                "--tolerance-mb-relaxed=1e-7",
+            ]
+            if strict
+            else []
+        )
+        trial, log = source["trial"](folder, options)
         trial["package"] = subprocess.check_output(
             ["dpkg-query", "-W", "-f=${Version}", "libopm-simulators-bin"], text=True
         ).strip()
-        trial["command"] = source["FLOW"]
+        trial["command"] = [*source["FLOW"], *options]
         output = {
             ext: zlib.compress((folder / DECK).with_suffix(ext).read_bytes(), 1)
             for ext in (".UNRST", ".SMSPEC", ".UNSMRY", ".EGRID", ".PRT")
         }
         output[".log"] = zlib.compress(log.encode(), 1)
+        if sea and not strict:
+            trial["cpu"] = {
+                k.strip(): v.strip()
+                for line in Path("/proc/cpuinfo")
+                .read_text()
+                .split("\n\n")[0]
+                .splitlines()
+                if ":" in line
+                for k, v in [line.split(":", 1)]
+                if k.strip() in ("vendor_id", "cpu family", "model")
+            }
+            trial["timed_options"] = source["SILENT"]
+            trial["trials"] = [
+                source["trial"](folder, source["SILENT"])[0] for _ in range(3)
+            ]
         return trial, output
 
 
 @app.local_entrypoint()
-def main(cached: bool = False):
+def main(cached: bool = False, sea: bool = False, strict: bool = False):
+    sea = sea or strict
+    folder = Path(".data/norne-341-flow") if sea else OUT
+    if strict:
+        folder = Path(".data/norne-341-flow-strict")
+    days = SEA_DAYS if sea else DAYS
     if not cached:
-        files = inputs()
+        files = inputs(sea)
         for name in ("bench/norne/history_flow.py", "bench/flow/Dockerfile"):
             files[name] = zlib.compress(Path(name).read_bytes(), 1)
-        stats, blobs = reference.remote(files)
+        stats, blobs = reference.remote(files, sea, strict)
         helpers = runpy.run_path("bench/norne/extended_flow.py")
-        helpers["save"]("reference", stats, blobs, folder=OUT, days=DAYS)
-    report()
+        helpers["save"]("reference", stats, blobs, folder=folder, days=days)
+    report(folder, days, sea, strict)
 
 
-def report():
+def report(folder=OUT, days=DAYS, sea=False, strict=False):
     import json
     import sys
 
@@ -107,17 +138,32 @@ def report():
     from bench.flow.run import arrays
     from bench.norne import fetch
 
-    base = OUT / DECK
+    base = folder / DECK
     helpers = runpy.run_path("bench/norne/extended_flow.py")
     source = runpy.run_path("bench/norne/history_flow.py")
     digest = source["digest"]
-    meta = json.loads((OUT / "reference.json").read_text())
+    meta = json.loads((folder / "reference.json").read_text())
     names = ("B-2H", "D-1H", "D-2H", "B-4H", "D-4H", "C-4H", "C-1H")
     required = set(source["FIELD_VECTORS"]) | {"FGIR", "WGIR_C-4H"}
+    if sea:
+        names += ("E-3H",)
+        required.update(
+            {
+                "FWIR",
+                "WWIR_C-1H",
+                "WGIR_C-1H",
+                "FTIRSEA",
+                "FTITSEA",
+                "FTPRSEA",
+                "FTPTSEA",
+                "FTPCSEA",
+                "WTIRSEA_C-1H",
+            }
+        )
     required.update(
         f"{key}_{name}" for name in names for key in ("WBHP", "WOPR", "WWPR", "WGPR")
     )
-    steps, rows, units = helpers["histories"](base, arrays, required, days=DAYS)
+    steps, rows, units = helpers["histories"](base, arrays, required, days=days)
     if len(steps) != meta["steps"]:
         raise ValueError("Wrong substep count")
     previous = json.loads(Path("results/norne/extended/flow.json").read_text())
@@ -126,8 +172,8 @@ def report():
         raise ValueError("Grid differs from the 143-day reference")
     connections = {}
     hashes = {}
-    for seq, day in enumerate(DAYS, 1):
-        path = OUT / f"day-{day}" / base.with_suffix(".UNRST").name
+    for seq, day in enumerate(days, 1):
+        path = folder / f"day-{day}" / base.with_suffix(".UNRST").name
         rst = dict(arrays(path))
         header = rst["INTEHEAD"]
         if (rst["SEQNUM"], rst["DOUBHEAD"][0], header[11]) != ((seq,), day, 44431):
@@ -148,7 +194,9 @@ def report():
     output = {
         "manifest_sha256": fetch.MANIFEST,
         "deck": previous["deck"],
-        "scope": "First 19 dates, through 16 July 1998. Same solution output requests as the 143-day study. Removed five RPTSCHED output requests to save each restart.",
+        "scope": "First 27 dates through 13 October 1998. Removed seven RPTSCHED output requests. The three timed trials omit file output."
+        if sea
+        else "First 19 dates, through 16 July 1998. Same solution output requests as the 143-day study. Removed five RPTSCHED output requests to save each restart.",
         "with_output": meta,
         "units": units,
         "substeps": steps,
@@ -157,10 +205,16 @@ def report():
         "restart_sha256_by_day": hashes,
         "open_connections": connections,
     }
-    RESULTS.mkdir(parents=True, exist_ok=True)
-    (RESULTS / "flow.json").write_text(
+    results = Path("results/norne/sea") if sea else RESULTS
+    if strict:
+        results = results / "strict"
+        output["scope"] = (
+            "Flow convergence sensitivity only. Same 27 dates and inputs, tighter local and relaxed material balance criteria. No timed repeats."
+        )
+    results.mkdir(parents=True, exist_ok=True)
+    (results / "flow.json").write_text(
         json.dumps(output, indent=2, allow_nan=False) + "\n"
     )
-    times = " ".join(f"{r['TIME']:g}" for r in steps)
-    (RESULTS / "steps.txt").write_text(times + "\n")
+    times = " ".join(f"{r['TIME']:.17g}" for r in steps)
+    (results / "steps.txt").write_text(times + "\n")
     print(meta, times)

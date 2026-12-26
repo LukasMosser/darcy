@@ -1,4 +1,4 @@
-"""Run a bounded H100 Julia diagnostic on the common Norne inputs."""
+"""Run the H100 Julia diagnostic on Norne through day 252 or 341 (--sea)."""
 
 import hashlib
 import json
@@ -34,7 +34,7 @@ RESULT = Path("results/norne/events/jutul_gpu.json")
     scaledown_window=2,
     single_use_containers=True,
 )
-def benchmark(files, driver, deck, scheme, seconds):
+def benchmark(files, driver, deck, scheme, seconds, last_day):
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         for name, chunk in files.items():
@@ -73,6 +73,7 @@ def benchmark(files, driver, deck, scheme, seconds):
             deck,
             "output.json",
             scheme,
+            str(last_day),
         ]
         lines = []
         start = time.monotonic()
@@ -99,14 +100,21 @@ def benchmark(files, driver, deck, scheme, seconds):
 
 
 @app.local_entrypoint()
-def main(flat: bool = False, cached: bool = False, seconds: int = 540):
+def main(
+    flat: bool = False, cached: bool = False, seconds: int = 540, sea: bool = False
+):
     if not 1 <= seconds <= 720:
         raise ValueError("Choose a time limit in the range 1 to 720 seconds")
+    flat = flat or sea
     scheme = "flat" if flat else "fused"
     folder = ROOT.with_name(ROOT.name + "-flat") if flat else ROOT
     result = RESULT.with_name("jutul_gpu_flat.json") if flat else RESULT
     flow = runpy.run_path("bench/norne/events_flow.py")
-    files = flow["inputs"]()
+    if sea:
+        folder = Path(".data/norne-341-jutul-gpu-flat")
+        result = Path("results/norne/sea/jutul_gpu_flat.json")
+    days = flow["SEA_DAYS"] if sea else flow["DAYS"]
+    files = flow["inputs"](sea)
     deck = flow["DECK"]
     if cached:
         old = json.loads(result.read_text())
@@ -121,6 +129,7 @@ def main(flat: bool = False, cached: bool = False, seconds: int = 540):
             deck,
             scheme,
             seconds,
+            days[-1],
         )
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "diagnostic.log").write_text(log)
@@ -171,10 +180,29 @@ def main(flat: bool = False, cached: bool = False, seconds: int = 540):
         or "CuArray" not in data["proof"]["linear_residual_type"]
         or data["secondary_scheme"] != scheme
         or (complete and len(data["trials"]) != 3)
-        or [r["TIME"] for r in data["reports"]] != list(flow["DAYS"])
+        or [r["TIME"] for r in data["reports"]] != list(days)
         or data["final"] != data["reports"][-1]
     ):
         raise ValueError("Missing GPU execution proof or incomplete reports")
+    if sea:
+        # A successful water injection run alone is not evidence of tracer transport.
+        warnings = [line for line in data["messages"] if "WTRACER" in line.upper()]
+        data["tracer_warnings"] = warnings
+        data["scope"] += (
+            " Only black-oil and water injection outputs are compared. No tracer fields are exported."
+        )
+        print("WTRACER diagnostics", warnings)
+        if complete or data.get("trials"):
+            if not all(
+                "FWIR" in row
+                and "FWIT" in row
+                and (row["TIME"] <= 252 or "WWIR_C-1H" in row)
+                and (row["TIME"] <= 297 or "WOPR_E-3H" in row)
+                for row in data["reports"]
+            ):
+                raise ValueError("Missing water injection or E-3H summary")
+            if data["final"]["FWIT"] <= 0:
+                raise ValueError("Missing cumulative water injection")
     if not complete:
         data["status"] = "timeout" if code in (124, 137) else "failed"
         data["reasons"] = list(

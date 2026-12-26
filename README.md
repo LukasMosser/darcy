@@ -2,7 +2,7 @@
 
 A fully implicit black-oil simulator in Rust. Darcy models oil, water and gas, including gas dissolving into oil and oil condensing from wet gas. The default build uses only the Rust standard library. Large pressure systems can use multithreaded algebraic multigrid. The optional CUDA backend runs three-phase black oil and has a specialized solver for large waterfloods.
 
-The general CPU solver runs 11 unmodified decks from [OPM/opm-tests](https://github.com/OPM/opm-tests/tree/9707edc3cc965f107bd00234b61dd8f4b180f586) covering SPE1, SPE3, SPE9 and SPE10 model 1. The CUDA solver also runs the full [SPE10 model 2 benchmark](results/spe10/README.md). The Cartesian solvers support a [documented subset of OPM Flow keywords](docs/keywords.md) in FIELD units. The METRIC corner-point solver runs [Norne ATW 2013 through day 252](results/norne/events/README.md) with CPU or CUDA reservoir assembly, linear solves and Newton updates. Later history intervals, general group controls, aquifers, solvents, restart files and SPE5 remain open.
+The general CPU solver runs 11 unmodified decks from [OPM/opm-tests](https://github.com/OPM/opm-tests/tree/9707edc3cc965f107bd00234b61dd8f4b180f586) covering SPE1, SPE3, SPE9 and SPE10 model 1. The CUDA solver also runs the full [SPE10 model 2 benchmark](results/spe10/README.md). The Cartesian solvers support a [documented subset of OPM Flow keywords](docs/keywords.md) in FIELD units. The METRIC corner-point solver runs [Norne ATW 2013 through day 341](results/norne/sea/README.md) with CPU or CUDA reservoir and well equations, Newton updates and seawater tracer transport. Later history intervals, general group controls, aquifers, solvents, restart files and SPE5 remain open.
 
 ## Run a case
 
@@ -38,20 +38,20 @@ Input decks can open local files through `INCLUDE`. Use trusted inputs. CSV goes
 
 ## Norne corner-point simulation
 
-`darcy-history` runs the first 19 Norne reports through 16 July 1998 on 44,431 active cells. B-4H and D-4H shut in and later resume production with a subset of their original connections. The default stops at the first date. Use `--intervals 19` to include both reopenings.
+`darcy-history` runs 27 Norne reports through 13 October 1998 on 44,431 active cells. The schedule includes shut-ins, selective reopenings and C-1H switching from seawater to gas injection. The default stops at the first date.
 
 ```sh
 python3 bench/norne/fetch.py
-DARCY_AMG_THREADS=1 cargo run --release --locked --bin darcy-history -- .data/norne/NORNE_ATW2013.DATA --intervals 19
+DARCY_AMG_THREADS=1 cargo run --release --locked --bin darcy-history -- .data/norne/NORNE_ATW2013.DATA --intervals 27
 # GPU with independent adaptive steps
-cargo run --release --locked --features cuda --bin darcy-history -- .data/norne/NORNE_ATW2013.DATA --intervals 19 --gpu
-# Match the 28 substep endpoints from the Flow reference
-target/release/darcy-history .data/norne/NORNE_ATW2013.DATA --intervals 19 --gpu --endpoints results/norne/events/steps.txt
+cargo run --release --locked --features cuda --bin darcy-history -- .data/norne/NORNE_ATW2013.DATA --intervals 27 --gpu
+# Reuse the 39 substep endpoints from Flow and export cell concentrations
+target/release/darcy-history .data/norne/NORNE_ATW2013.DATA --intervals 27 --gpu --endpoints results/norne/sea/steps.txt --cells .data/day-341.csv
 ```
 
-On one H100, CUDA Newton updates reduced median process time from **1.74 s to 1.46 s** at matched steps. Final pressure RMSE against Flow was **0.000834 bar**. With independent timesteps, Darcy took **1.61 s** over 37 steps with **0.0609 bar** RMSE. On a separate one-core worker with matched steps, Darcy took **19.19 s** and Flow took **35.30 s**.
+In the [day-341 benchmark](results/norne/sea/README.md), Darcy took **1.685 s on H100** and **26.352 s on one CPU thread** on the same worker. With OPM Flow's 39 substeps, final cell pressure RMSE was 0.00221 bar. The report covers the day-329 pressure discrepancy, early tracer arrival under timestep refinement and separate GPU runs of Flow and JutulDarcy.
 
-See the [timings, well histories and accuracy checks](results/norne/events/README.md), [supported controls and CUDA modes](docs/corner-point.md#norne-history), and the earlier [day-143](results/norne/extended/README.md) and [day-eight](results/norne/history/README.md) studies.
+See the [supported controls and CUDA modes](docs/corner-point.md#norne-history) and earlier studies through [day 252](results/norne/events/README.md), [day 143](results/norne/extended/README.md) and [day eight](results/norne/history/README.md).
 
 ### Inspect the initial state
 

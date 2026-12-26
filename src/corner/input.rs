@@ -27,6 +27,67 @@ impl Input {
             .map(Vec::as_slice)
             .ok_or_else(|| format!("missing {name}"))
     }
+    /// Validate the passive tracer subset before history simulation. Norne
+    /// declares seven water tracers. Uninjected species remain exactly zero
+    /// if the initial depth profiles are zero, so only SEA needs storage.
+    pub(super) fn water_tracers(&self) -> Result<bool> {
+        let mut names = std::collections::HashSet::new();
+        if let Some(records) = self.keywords.get("TRACER") {
+            for row in records.iter().filter(|row| !row.is_empty()) {
+                if row[0] == "*"
+                    || !matches!(row.get(1).map(String::as_str), Some("WAT" | "WATER"))
+                    || row.iter().skip(2).any(|s| s != "*")
+                    || !names.insert(row[0].as_str())
+                {
+                    return Err(format!(
+                        "expected a unique passive water TRACER, got {row:?}"
+                    ));
+                }
+            }
+        }
+        if let Some(records) = self.keywords.get("TRACERS") {
+            let [row] = records.as_slice() else {
+                return Err("expected a single TRACERS record".into());
+            };
+            let capacity = match row.get(1).map(String::as_str) {
+                None | Some("*") => 0,
+                Some(s) => index(s)?,
+            };
+            if names.len() > capacity {
+                return Err("water TRACER count exceeds TRACERS capacity".into());
+            }
+            if row.get(4).is_some_and(|s| s != "*" && s != "NODIFF")
+                || row.iter().skip(5).any(|s| s != "*")
+            {
+                return Err("unsupported TRACERS transport options".into());
+            }
+        }
+        for (key, records) in &self.keywords {
+            let Some(name) = key.strip_prefix("TVDPF") else {
+                continue;
+            };
+            if !names.contains(name)
+                || records.len() != 1
+                || records[0].is_empty()
+                || records[0].len() % 2 != 0
+            {
+                return Err(format!(
+                    "expected one depth profile for declared tracer {key}"
+                ));
+            }
+            let mut previous = f64::NEG_INFINITY;
+            for pair in records[0].chunks_exact(2) {
+                let depth = num(&pair[0])?;
+                if depth <= previous || num(&pair[1])? != 0. {
+                    return Err(format!(
+                        "expected increasing depths and zero initial concentration in {key}"
+                    ));
+                }
+                previous = depth;
+            }
+        }
+        Ok(names.contains("SEA"))
+    }
     /// Load a trusted deck, expanding INCLUDE relative to its parent directory.
     /// Only the static sections through SOLUTION are consumed.
     pub fn read(path: impl AsRef<Path>) -> Result<Self> {

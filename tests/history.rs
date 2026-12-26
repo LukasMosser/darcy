@@ -247,3 +247,135 @@ fn norne_shut_reopen_and_step_selection() {
         assert!((actual / reference - 1.).abs() < 0.015);
     }
 }
+
+#[test]
+fn seawater_injection_obeys_limits_and_shut_in() {
+    use darcy::corner::history::Backend;
+    let path = std::env::temp_dir().join(format!("sea-{}.DATA", std::process::id()));
+    let text = include_str!("corner.DATA")
+        .replace("METRIC", "METRIC\nSTART\n 6 NOV 1997 /")
+        .replace("PROPS", "PROPS\nSCALECRS\n YES /\nTRACER\n SEA WAT /\n/")
+        .replace("50 0 /", "50 0.001 /")
+        .replace(
+            "SCHEDULE\nEND",
+            "SCHEDULE
+WELSPECS
+ 'I' 'FIELD' 1 1 1* 'WATER' /
+/
+COMPDAT
+ 'I' 1 1 2 3 OPEN 1* 1.5 /
+/
+WCONINJE
+ 'I' WATER OPEN RATE 0.1 1* 80 /
+/
+WTRACER
+ 'I' SEA 0.25 1* /
+/
+DATES
+ 7 NOV 1997 /
+/
+WCONINJE
+ 'I' WATER OPEN RATE 10 1* 51 /
+/
+DATES
+ 8 NOV 1997 /
+/
+WELOPEN
+ 'I' SHUT /
+/
+DATES
+ 9 NOV 1997 /
+/
+END",
+        );
+    std::fs::write(&path, &text).unwrap();
+    let run = |backend| {
+        simulate(
+            &path,
+            &Options::default(),
+            &HistoryOptions {
+                backend,
+                intervals: 3,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+    };
+    let cpu = run(Backend::Cpu);
+    let rows: Vec<_> = cpu.steps.iter().filter(|s| s.report).collect();
+    assert_eq!(rows.len(), 3);
+    assert!((rows[0].injection[1] - 0.1).abs() < 1e-8);
+    assert!((rows[1].wells[0].bhp - 51.).abs() < 1e-6);
+    assert!(rows[1].injection[1] > 0. && rows[1].injection[1] < 10.);
+    assert_eq!(rows[2].injection[1], 0.);
+    assert_eq!(rows[2].sea.injected, rows[1].sea.injected);
+    for s in &cpu.steps {
+        assert!((s.sea.injected - 0.25 * s.injected[1]).abs() < 1e-9);
+        assert!(s.sea.balance_error < 1e-10);
+        assert!(s.sea.max_concentration > 0. && s.sea.max_concentration <= 0.25);
+    }
+    #[cfg(feature = "cuda")]
+    {
+        let gpu = run(Backend::GpuVerify);
+        assert!(gpu.gpu_well_solves > 0);
+        assert_eq!(gpu.gpu_tracer_steps, gpu.stats.accepted);
+        assert!(gpu.max_tracer_difference < 1e-9);
+        assert_eq!(gpu.gpu_damping_updates, gpu.stats.newton);
+        for (a, b) in cpu.cells.iter().zip(&gpu.cells) {
+            assert!((a.sea - b.sea).abs() < 1e-5);
+        }
+    }
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+#[ignore = "run python3 bench/norne/fetch.py first"]
+fn norne_water_injection_tracer_and_gas_conversion() {
+    let run = HistoryOptions {
+        intervals: 27,
+        endpoints: std::fs::read_to_string("results/norne/sea/steps.txt")
+            .unwrap()
+            .split_whitespace()
+            .map(|s| s.parse().unwrap())
+            .collect(),
+        ..HistoryOptions::default()
+    };
+    let result = simulate(".data/norne/NORNE_ATW2013.DATA", &Options::default(), &run).unwrap();
+    assert_eq!(result.stats.rejected, 0);
+    assert_eq!(result.stats.accepted, run.endpoints.len());
+    assert!(result.stats.inventory_error.iter().all(|&v| v < 1e-6));
+    for (step, &day) in result.steps.iter().zip(&run.endpoints) {
+        assert_eq!(step.day, day);
+        assert!(step.sea.balance_error < 1e-10);
+        if day <= 252. {
+            assert_eq!(step.sea.injected, 0.);
+            continue;
+        }
+        let c = step.wells.iter().find(|w| w.name == "C-1H").unwrap();
+        assert!(c.injector);
+        assert_eq!(c.water_injector, day <= 326.);
+        if day <= 326. {
+            assert!(step.sea.injection_rate > 0.);
+            assert!((step.sea.injection_rate - step.injection[1]).abs() < 1e-7);
+            assert_eq!(c.sea_concentration, 1.);
+        } else {
+            assert_eq!(step.sea.injection_rate, 0.);
+            assert!((step.sea.injected - 465520.59).abs() < 0.01);
+            assert!(step.sea.production_rate > 0.);
+            assert!(c.rates[2] < 0.);
+        }
+    }
+    let last = result.steps.last().unwrap();
+    assert_eq!(last.day, 341.);
+    assert!((last.pressure - 244.65692).abs() < 0.01);
+    assert!((last.sea.produced - 0.0061233854).abs() < 1e-5);
+    assert!(last.sea.max_concentration > 0.99);
+    assert!(result.cells.iter().all(|s| s.sea >= 0. && s.sea < 1.0001));
+    let e3: Vec<_> = result
+        .completions
+        .iter()
+        .filter(|c| c.well == "E-3H")
+        .map(|c| c.ijk[2])
+        .collect();
+    assert_eq!(e3, [5, 7, 8, 9, 10, 11, 13]);
+}

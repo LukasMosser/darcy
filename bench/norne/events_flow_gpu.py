@@ -1,4 +1,4 @@
-"""GPU DILU on the same 19-date input as events_flow.py, one bounded H100 job."""
+"""GPU DILU on the same 19- or 27-date (--sea) input as events_flow.py, one bounded H100 job."""
 
 import hashlib
 import json
@@ -107,16 +107,14 @@ def benchmark(files, repeats):
         return meta, blobs
 
 
-def summarize(flow, cpu):
+def summarize(days, cpu, folder, archive):
     sys.path.insert(0, str(Path.cwd()))
     from bench.flow.run import arrays
 
-    base = OUT / DECK
-    meta = json.loads((OUT / "timing.json").read_text())
+    base = folder / DECK
+    meta = json.loads((folder / "timing.json").read_text())
     histories = runpy.run_path("bench/norne/extended_flow.py")["histories"]
-    steps, rows, units = histories(
-        base, arrays, set(cpu["reports"][-1]), days=flow["DAYS"]
-    )
+    steps, rows, units = histories(base, arrays, set(cpu["reports"][-1]), days=days)
     if len(steps) != meta["with_output"]["steps"]:
         raise ValueError("Unexpected Flow GPU substep count")
     if units != cpu["units"]:
@@ -156,21 +154,23 @@ def summarize(flow, cpu):
             if key.startswith("WBHP_")
         },
     )
-    path = ARCHIVE / "flow_gpu.json"
+    path = archive / "flow_gpu.json"
     path.write_text(json.dumps(meta, indent=2, allow_nan=False) + "\n")
     print(path, meta["medians"], meta["max_wbhp_error_bar"])
 
 
 @app.local_entrypoint()
-def main(repeats: int = 3, cached: bool = False):
+def main(repeats: int = 3, cached: bool = False, sea: bool = False):
     if not 1 <= repeats <= 3:
         raise ValueError("Expected 1 to 3 trials")
     flow = runpy.run_path("bench/norne/events_flow.py")
-    cpu = json.loads((ARCHIVE / "flow.json").read_text())
+    folder = OUT.with_name("norne-341-flow-gpu") if sea else OUT
+    archive = ARCHIVE.with_name("sea") if sea else ARCHIVE
+    cpu = json.loads((archive / "flow.json").read_text())
     if cpu["manifest_sha256"] != runpy.run_path("bench/norne/fetch.py")["MANIFEST"]:
         raise ValueError("Unexpected reference manifest")
     if not cached:
-        files = flow["inputs"]()
+        files = flow["inputs"](sea)
         files[HELPER] = zlib.compress(Path(HELPER).read_bytes())
         meta, blobs = benchmark.remote(files, repeats)
         meta["manifest_sha256"] = cpu["manifest_sha256"]
@@ -178,8 +178,8 @@ def main(repeats: int = 3, cached: bool = False):
             k: hashlib.sha256(zlib.decompress(files[k])).hexdigest()
             for k in (DECK, runpy.run_path("bench/norne/flow.py")["SCHEDULE"])
         }
-        OUT.mkdir(parents=True, exist_ok=True)
+        folder.mkdir(parents=True, exist_ok=True)
         for ext, blob in blobs.items():
-            (OUT / DECK).with_suffix(ext).write_bytes(zlib.decompress(blob))
-        (OUT / "timing.json").write_text(json.dumps(meta, indent=2) + "\n")
-    summarize(flow, cpu)
+            (folder / DECK).with_suffix(ext).write_bytes(zlib.decompress(blob))
+        (folder / "timing.json").write_text(json.dumps(meta, indent=2) + "\n")
+    summarize(flow["SEA_DAYS"] if sea else flow["DAYS"], cpu, folder, archive)

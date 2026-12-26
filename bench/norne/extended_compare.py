@@ -35,7 +35,7 @@ def balance(run, days=DAYS):
             raise ValueError("Incorrect Darcy timeline")
         previous = row["TIME"]
         for i, p in enumerate("OWG"):
-            injection = row["FGIT"] if p == "G" else 0.0
+            injection = row.get(f"F{p}IT", 0.0)
             residual = row[f"F{p}IP"] + row[f"F{p}PT"] - injection - initial[i]
             maxima[i] = max(maxima[i], abs(residual) / initial[i])
     for error, stored in zip(maxima, run["inventory_error"], strict=True):
@@ -65,9 +65,16 @@ def compare_reports(run, flow, days=DAYS) -> dict:
     def diff(key):
         return [a[key] - b[key] for a, b in zip(actual, reference, strict=True)]
 
-    final = {k: diff(k)[-1] for k in ("FPR", "FOPT", "FGPT", "FWPT", "FGIT")}
+    water = "FWIR" in reference[-1]
+    totals = ("FPR", "FOPT", "FGPT", "FWPT", "FGIT")
+    if water:
+        totals += ("FWIT", "FTITSEA", "FTPTSEA")
+    final = {k: diff(k)[-1] for k in totals}
     rates = {}
-    for key in ("FOPR", "FWPR", "FGPR", "FGIR"):
+    vectors = ("FOPR", "FWPR", "FGPR", "FGIR")
+    if water:
+        vectors += ("FWIR",)
+    for key in vectors:
         peak = max(abs(r[key]) for r in reference)
         if peak <= 0:
             raise ValueError(f"Expected positive Flow peak for {key}")

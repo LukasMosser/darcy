@@ -7,7 +7,8 @@ mod geometry;
 pub mod history;
 mod input;
 pub(crate) mod properties;
-mod wells;
+mod tracer;
+pub(crate) mod wells;
 
 pub use geometry::{Cell, Grid};
 pub use input::Input;

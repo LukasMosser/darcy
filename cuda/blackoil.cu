@@ -668,9 +668,19 @@ struct WellTerm {
 struct MetricValues {
     V mass;
     double rs, rv;
+    V water;
 };
 
+struct MetricWell;
+struct MetricPerf;
+struct MetricDamping;
 struct Solver {
+    MetricWell *metric_wells = nullptr;
+    MetricPerf *metric_perfs = nullptr;
+    MetricDamping *metric_damping = nullptr;
+    double *metric_tracer = nullptr;
+    int *metric_tracer_idx = nullptr;
+    int metric_nw = 0, metric_np = 0, max_nw = 0, max_np = 0;
     double *threshold = nullptr, *metric_history = nullptr;
     WellTerm *terms = nullptr;
     int term_capacity = 0;

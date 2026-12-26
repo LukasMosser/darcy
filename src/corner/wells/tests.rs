@@ -163,6 +163,11 @@ fn crossflow_conservation_and_voidage_jacobian() {
         (Control::GasRate, 10., 100.),
         (Control::GasRate, 1000., 100.),
         (Control::GasRate, 1e4, 55.),
+        (Control::WaterRate, 0., 100.),
+        (Control::GasRate, 0., 100.),
+        (Control::WaterRate, 1., 100.),
+        (Control::WaterRate, 10., 100.),
+        (Control::WaterRate, 1e4, 55.),
     ] {
         let mut w = well(mode);
         w.target = rate;
@@ -170,22 +175,24 @@ fn crossflow_conservation_and_voidage_jacobian() {
         w.prepare(&props, f, 50., 20., 0.001);
         let mut sys = system();
         w.assemble(&props, f, &mut sys).unwrap();
-        if mode == Control::Stopped {
+        if w.stopped() {
             assert!(sys.rhs[0].0[0] > 0.);
             assert!((sys.rhs[0] + sys.rhs[1]).norm() < 1e-10);
+            assert_eq!(w.q, [0.; 3]);
         } else if w.injector() {
-            assert!(w.q[0].abs() < 1e-9 && w.q[1].abs() < 1e-9);
-            assert!(w.q[2] < 0.);
+            let k = if w.water_injector() { 1 } else { 2 };
+            assert!(w.q[0].abs() < 1e-9 && w.q[3 - k].abs() < 1e-9);
+            assert!(w.q[k] < 0.);
             assert!(w.bhp <= limit);
             if rate == 1e4 {
                 assert!(w.bhp_limited);
                 assert_eq!(w.bhp, 55.);
-                assert!(-w.q[2] < rate);
+                assert!(-w.q[k] < rate);
             } else {
                 assert!(!w.bhp_limited);
-                assert!((w.q[2] + rate).abs() < 1e-8);
+                assert!((w.q[k] + rate).abs() < 1e-8);
             }
-            if rate == 10. {
+            if (rate == 10. && k == 2) || rate == 1. {
                 assert!(w.perf[0].q[0] > 0. && w.perf[1].q[0] < 0.);
             }
         } else {
@@ -224,6 +231,15 @@ fn crossflow_conservation_and_voidage_jacobian() {
     w.observed[1] = 1e7;
     w.prepare(&props, f, 50., 20., 0.001);
     assert!(w.assemble(&props, f, &mut system()).is_err());
+
+    // A low pressure ceiling cannot turn the water injector into a producer
+    // even when neither connection supplies water to the well.
+    let mut injector = well(Control::WaterRate);
+    injector.target = 10.;
+    injector.limit = 40.;
+    let dry = eval(states.map(|s| State { sw: 0., ..s }));
+    injector.prepare(&dry, f, 50., 20., 0.001);
+    assert!(injector.assemble(&dry, f, &mut system()).is_err());
 }
 
 #[test]
@@ -231,7 +247,8 @@ fn crossflow_conservation_and_voidage_jacobian() {
 fn norne_workovers() {
     let path = ".data/norne/NORNE_ATW2013.DATA";
     let r = Reservoir::read(path).unwrap();
-    let steps = read_schedule(path, &r, 19).unwrap();
+    let schedule = read_schedule(path, &r, 34).unwrap();
+    let steps = &schedule[..19];
     assert_eq!(steps[18].days, 252.);
     for (well, shut, reopen, factors) in [
         ("B-4H", 7, 10, &[181.797, 200.684, 60.756][..]),
@@ -260,6 +277,101 @@ fn norne_workovers() {
     let gas = steps[16].wells.iter().find(|w| w.name == "C-4H").unwrap();
     assert_eq!(gas.limit, 6895.);
     assert_eq!(gas.target, 3733812.);
+
+    let c1 = |idx: usize| {
+        schedule[idx]
+            .wells
+            .iter()
+            .find(|w| w.name == "C-1H")
+            .unwrap()
+    };
+    let injector = c1(19);
+    assert_eq!(schedule[19].days, 268.);
+    assert!(injector.water_injector());
+    assert_eq!(injector.target, 4916.931);
+    assert_eq!(injector.limit, 600.);
+    assert_eq!(
+        injector.perf.iter().map(|p| p.wi).collect::<Vec<_>>(),
+        [45.862, 21.971, 198.117, 361.866]
+    );
+    assert_eq!(c1(20).target, 6957.5);
+    assert_eq!(schedule[24].days, 326.);
+    let reopened = schedule[24]
+        .wells
+        .iter()
+        .find(|w| w.name == "E-3H")
+        .unwrap();
+    assert_eq!(reopened.perf.len(), 7);
+    assert_eq!(reopened.perf[0].wi, 3.904);
+    assert!(reopened.perf.windows(2).all(|p| p[0].depth < p[1].depth));
+    for idx in 19..=24 {
+        assert_eq!(c1(idx).sea_concentration(), 1.);
+    }
+    assert_eq!(schedule[26].days, 341.);
+    assert!(c1(25).control == Control::GasRate);
+    assert_eq!(c1(25).sea_concentration(), 0.);
+    assert!(c1(27).stopped() && c1(27).injector());
+    assert_eq!(schedule[33].days, 439.);
+    assert_eq!(c1(33).sea_concentration(), 1.);
+}
+
+#[test]
+fn water_tracer_controls_and_profile_validation() {
+    let mut r = column();
+    let path = std::env::temp_dir().join(format!("darcy-wtracer-{}.DATA", std::process::id()));
+    let deck = "
+SCHEDULE
+WELSPECS
+ I FIELD 1 1 1* WATER /
+/
+COMPDAT
+ I 1 1 1 2 OPEN 1* 2 /
+/
+WCONINJE
+ I WATER 1* RATE 8 /
+/
+WTRACER
+ I SEA 0.25 1* /
+/
+DATES
+ 1 MAR 2000 /
+/
+WTRACER
+ I SEA 0 /
+/
+DATES
+ 2 MAR 2000 /
+/
+END";
+    std::fs::write(&path, deck).unwrap();
+    assert!(read_schedule(&path, &r, 2).is_err());
+    r.input
+        .keywords
+        .insert("TRACER".into(), vec![vec!["SEA".into(), "WAT".into()]]);
+    let steps = read_schedule(&path, &r, 2).unwrap();
+    assert_eq!(steps[0].wells[0].limit, 6895.);
+    assert_eq!(steps[0].wells[0].sea_concentration(), 0.25);
+    assert_eq!(steps[1].wells[0].sea_concentration(), 0.);
+    for profile in ["10 .01 100 0", "10 0 1 0", "10 0 100"] {
+        r.input.keywords.insert(
+            "TVDPFSEA".into(),
+            vec![profile.split_whitespace().map(str::to_owned).collect()],
+        );
+        assert!(read_schedule(&path, &r, 2).is_err());
+    }
+    r.input.keywords.remove("TVDPFSEA");
+    for (text, value) in [
+        ("WATER 1* RATE 8", "WATER 1* RATE -8"),
+        ("WATER 1* RATE 8", "WATER 1* RATE 8 1* 0"),
+        ("WATER 1* RATE 8", "WATER 1* BHP 8"),
+        ("SEA 0.25 1*", "HTO 0.25"),
+        ("SEA 0.25 1*", "SEA -1"),
+        ("SEA 0.25 1*", "SEA 0.25 1"),
+    ] {
+        std::fs::write(&path, deck.replace(text, value)).unwrap();
+        assert!(read_schedule(&path, &r, 2).is_err(), "{value}");
+    }
+    std::fs::remove_file(path).unwrap();
 }
 
 #[test]
@@ -332,9 +444,11 @@ DATES
 /
 END";
     std::fs::write(&path, deck).unwrap();
-    let steps = read_schedule(&path, &r, 7).unwrap();
-    // A water injector requires supported controls before it can flow.
-    assert!(read_schedule(&path, &r, 8).is_err());
+    let steps = read_schedule(&path, &r, 8).unwrap();
+    let injector = &steps[7].wells[0];
+    assert!(injector.water_injector());
+    assert_eq!(injector.target, 0.001);
+    assert_eq!(injector.limit, 600.);
     std::fs::remove_file(path).unwrap();
     for index in [1, 4, 6] {
         assert!(steps[index].wells.is_empty());

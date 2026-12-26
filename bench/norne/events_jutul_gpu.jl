@@ -6,9 +6,12 @@ BLAS.set_num_threads(1)
 const STAGE = Ref("initialize")
 const SCHEME = Symbol(ARGS[3])
 const DAY = 86400.0
+const LAST_DAY = length(ARGS) >= 4 ? parse(Int, ARGS[4]) : 252
+const SEA = LAST_DAY == 341
+@assert LAST_DAY in (252, 341)
 const FIRST_WELL_DAY = (
     ("B-2H", 0), ("D-1H", 0), ("C-4H", 0), ("D-2H", 41),
-    ("B-4H", 143), ("D-4H", 201), ("C-1H", 229)
+    ("B-4H", 143), ("D-4H", 201), ("C-1H", 229), ("E-3H", 297)
 )
 
 function sample(sim, dates)
@@ -26,6 +29,10 @@ function sample(sim, dates)
         end
         for key in ("FOPR", "FWPR", "FGPR", "FGIR")
             row[key] = field[key][i] * DAY
+        end
+        if SEA
+            row["FWIR"] = field["FWIR"][i] * DAY
+            row["FWIT"] = field["FWIT"][i]
         end
         for (name, intro) in FIRST_WELL_DAY
             # Some versions omit wells disabled throughout the whole schedule.
@@ -88,8 +95,8 @@ function trial(deck)
     )
     println(JSON.json(timing))
     flush(stdout)
-    @assert length(case.dt) == 19
-    @assert abs(last(sim.time) - 252 * DAY) < 0.01
+    @assert length(case.dt) == (SEA ? 27 : 19)
+    @assert abs(last(sim.time) - LAST_DAY * DAY) < 0.01
     reports = sample(sim, cumsum(case.dt))
     field = sim.summary["VALUES"]["FIELD"]
     return timing, (

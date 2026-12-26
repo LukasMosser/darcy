@@ -1,9 +1,9 @@
 # Industry benchmark readiness
 
-**Norne ATW 2013 now runs through 16 July 1998.** See the
+**Norne ATW 2013 now runs through 13 October 1998.** See the
 [day-zero comparison](../results/norne/README.md) for grid and fluid
-inventories and the [19-date study](../results/norne/events/README.md)
-for production, gas injection, cell errors and timings. The three
+inventories and the [27-date study](../results/norne/sea/README.md)
+for production, gas and water injection, tracer transport and timings. The three
 other cases below isolate different modeling requirements and remain untested.
 
 From the repository root, run `python3 bench/model1/scan.py`. The
@@ -59,15 +59,17 @@ uv run --no-project --with modal==1.6.4 modal run bench/model1/norne.py
    use separate solution-ratio tables. The [validation](../results/norne/comparison.json)
    includes the active mask, every connection, one initial state per cell
    and inventories by equilibrium region.
-2. **Nineteen reports complete.** The [METRIC history path](corner-point.md#norne-history)
-   advances to day 252. It supports explicit directional connection factors,
-   reservoir-volume history control, crossflow, gas injection with a pressure
-   limit, regional pressure thresholds, endpoint scaling and hysteresis.
+2. **Twenty-seven reports complete.** The [METRIC history path](corner-point.md#norne-history)
+   advances to day 341. It supports explicit directional connection factors,
+   reservoir-volume history control, crossflow, gas and water rate targets
+   with a pressure limit, regional pressure thresholds, endpoint scaling and
+   hysteresis. Water fluxes transport the passive SEA tracer.
    The benchmark checks selective reopenings on B-4H and D-4H, independent
-   steps and a comparison with the same 28 substeps as Flow.
+   steps, the change from water to gas injection on C-1H and a comparison
+   with the same 39 substeps as Flow.
    The [day-eight study](../results/norne/history/README.md) also checks daily steps.
-3. **Later history.** The next interval opens C-1H for water injection and
-   introduces `WTRACER`. Further changes include
+3. **Later history.** The next interval closes the C-4H completions and
+   sets zero targets. Further changes include additional tracer species and
    [group injection control](https://github.com/OPM/opm-tests/blob/9707edc3cc965f107bd00234b61dd8f4b180f586/norne/INCLUDE/BC0407_HIST01122006.SCH#L8691-L8698).
    The history has 58 `COMPDAT`, 47 `WELOPEN` and 247 `DATES` blocks through
    [1 December 2006](https://github.com/OPM/opm-tests/blob/9707edc3cc965f107bd00234b61dd8f4b180f586/norne/INCLUDE/BC0407_HIST01122006.SCH#L9538-L9569).

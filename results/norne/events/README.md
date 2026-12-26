@@ -38,10 +38,10 @@ JSON, `open_connections` records connection flags independently of well
 status. For example, B-4H was shut at day 144 even though individual
 connections had yet to be closed.
 
-The next interval starts C-1H water injection with a seawater tracer.
-Active water injection and tracer transport remain unsupported on this
-METRIC path. The [scope and equations](../../../docs/corner-point.md#norne-history)
-describe other limits.
+The [day-341 study](../sea/README.md) continues through C-1H water
+injection, seawater transport and conversion to gas injection.
+The [scope and equations](../../../docs/corner-point.md#norne-history)
+describe the current implementation.
 
 ## Timings at matched substeps
 
@@ -187,6 +187,10 @@ differ from the JutulDarcy CPU run, so these times cannot isolate the
 effect of GPU acceleration.
 
 ## Reproduction
+
+The measurements on this page use [revision 4849a74](https://github.com/LukasMosser/darcy/tree/4849a74c5c17770ecb30833fbdeeaeb53de09b8c).
+On current builds, use `--gpu-host-wells` in place of `--gpu` to retain
+the host well equations and damping used in these measurements.
 
 The first two commands use the published JSON files offline. The Rust
 integration tests need the 58 pinned files. The default history run stops

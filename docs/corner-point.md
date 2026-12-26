@@ -116,13 +116,13 @@ and [material law manager](https://github.com/OPM/opm-common/blob/release%2F2024
 
 The [history solver](../src/corner/history.rs) initializes directly from
 the original deck. The default stops after the first `DATES` record on
-14 November 1997. Use `--intervals 19` to advance through 16 July 1998.
-See the [shut-in and reopening study](../results/norne/events/README.md).
+14 November 1997. Use `--intervals 27` to advance through 13 October 1998.
+See the [water and tracer study](../results/norne/sea/README.md).
 
 ```sh
 python3 bench/norne/fetch.py
 cargo build --release --locked --bin darcy-history
-DARCY_AMG_THREADS=1 target/release/darcy-history .data/norne/NORNE_ATW2013.DATA --intervals 19 --snapshots .data/states
+DARCY_AMG_THREADS=1 target/release/darcy-history .data/norne/NORNE_ATW2013.DATA --intervals 27 --snapshots .data/states
 ```
 
 Call `darcy::corner::history::simulate(path, &options, &history_options)`
@@ -132,9 +132,10 @@ date. The CLI prints JSON for every accepted substep with a `report` flag
 on schedule dates. It includes final completions, counters and elapsed
 seconds. Use `--cells FILE` for the last state and `--snapshots DIR` for
 `day-<days>.csv` at each report. CSV rows contain zero-based global cell
-IDs, absolute oil pressure in bar, Sw, Sg, Rs and Rv. Completion coordinates
+IDs, absolute oil pressure in bar, Sw, Sg, Rs, Rv and the SEA
+concentration. Completion coordinates
 are one-based. Completion rates use signed standard m³/day with production
-positive. Injection vectors FGIR and FGIT count injected gas as positive.
+positive. Injection rates and totals FGIR, FGIT, FWIR and FWIT are positive.
 Component arrays use oil, water, gas order.
 
 ### Equations and controls
@@ -175,7 +176,7 @@ Component arrays use oil, water, gas order.
   to lower-pressure cells, conserving each component. A bracketed Newton
   solve eliminates bottom-hole pressure. Differentiating the well constraint
   couples all completed cells in the reservoir matrix.
-- `WCONINJE GAS RATE` specifies a surface gas target and a positive
+- `WCONINJE` in `RATE` mode specifies a gas or water target and a positive
   bottom-hole pressure ceiling. When the ceiling binds, the solver holds
   pressure fixed and solves for injection rate. C-4H converts to gas
   injection after day 8. B-2H changes from zero ORAT to RESV after day 25.
@@ -183,7 +184,10 @@ Component arrays use oil, water, gas order.
 - `WCONPROD SHUT` removes a well from the equations while preserving its
   connections. A shut well has zero reported rates, a zero BHP placeholder
   and a `SHUT_<name>` flag. A zero-target `ORAT` well can sustain
-  internal crossflow. A shut `WCONINJE WATER` is accepted for C-1H.
+  internal crossflow. C-1H opens for water injection after day 252 and
+  converts to gas after day 326. Each conversion starts a new well column.
+  Vertical workovers use ascending depth for the hydrostatic calculation.
+  Connection numbers retain the original completion order.
 - `WELOPEN` with default selectors changes whole-well status. Explicit
   coordinates and completion number ranges edit individual connections.
   Three explicit zeros select every connection. A repeated `COMPDAT`
@@ -191,6 +195,43 @@ Component arrays use oil, water, gas order.
   On Norne, `WCONHIST` resumes production on B-4H after day 168 with
   three open connections and on D-4H after day 220 with seven.
   `WRFTPLT` requests are parsed without generating RFT files.
+
+### Passive water tracer
+
+The parser checks `TRACERS`, `TRACER` and zero-valued `TVDPF*` depth
+profiles. `WTRACER` sets the surface concentration for a water injector.
+The value persists across target changes and applies only to the water
+stream. Norne declares seven water tracers. Only SEA is injected through
+day 341. The other species stay at zero. Nonzero initial profiles, active
+species other than SEA, diffusion, decay and adsorption are outside this
+implementation.
+
+On convergence, solve a separate backward Euler transport equation for
+the tracer concentration in each cell and the mixed water concentration in
+each well. Let `V` be the standard water volume, `c` the concentration,
+`q` positive directed water rates, and `s` tracer injected per day.
+
+```text
+(V_new[i] + dt Σ_j q[i,j]) c_new[i]
+    = V_old[i] c_old[i] + dt (s[i] + Σ_j q[j,i] c_new[j])
+```
+
+Water rates use the same gravity, barrier and upwind conventions as
+the reservoir. Wells have zero storage. Surface water production contributes
+an outgoing rate on the left. Injection uses the realized water rate
+after any pressure limit. Mixed tracer can leave a well through several
+connections, including during internal crossflow. A rejected black-oil step
+never advances the tracer. The [Rust solve](../src/corner/tracer.rs)
+uses Gauss-Seidel and the [CUDA solve](../cuda/metric_tracer.cuh) uses
+Jacobi. Both iterate on nonnegative residual amounts and check the remaining
+mass against the right-hand side. The relative limits are 1e−15 in Rust
+and 1e−14 in CUDA.
+
+The JSON includes tracer injection and production rates (`FTIRSEA`,
+`FTPRSEA`), totals (`FTITSEA`, `FTPTSEA`), production concentration
+(`FTPCSEA`), `sea_in_place`, `sea_max` and `sea_balance_error`. For Norne
+the injected concentration is one, so tracer amount represents standard m³
+of seawater. Early arrival at producers is sensitive to timestep size.
 
 ### Timestep selection
 
@@ -216,7 +257,7 @@ balance and relative linear tolerances are 1e-4, 1e-7 and 0.01.
 controller that restarted at the initial step on every date.
 
 For the controlled comparison use
-`--endpoints results/norne/events/steps.txt`. These 28 end days come
+`--endpoints results/norne/sea/steps.txt`. These 39 end days come
 from the Flow reference. The ordered list must include every requested
 date and end at the last one. It replaces the deck's step sizes, including
 the cap, while `--max-dt` and convergence failures can still split a step.
@@ -230,30 +271,31 @@ via `DARCY_AMG_THREADS`. The paired CPU runs used one thread. Build with
 `--features cuda` to enable the following modes. A GPU request fails
 explicitly when CUDA is unavailable.
 
-| Flag | Reservoir assembly | Linear solve | Newton correction and phase switching |
-|---|---|---|---|
-| `--gpu-linear` | Rust | CUDA | Rust |
-| `--gpu-assembly` | CUDA | CUDA | Rust |
-| `--gpu` | CUDA | CUDA | CUDA |
-| `--verify-assembly` | Both | CUDA | Both |
+| Flag | Reservoir assembly | Linear solve | Primary updates | Well solves and damping | SEA |
+|---|---|---|---|---|---|
+| `--gpu-linear` | Rust | CUDA | Rust | Rust | Rust |
+| `--gpu-assembly` | CUDA | CUDA | Rust | Rust | Rust |
+| `--gpu-host-wells` | CUDA | CUDA | CUDA | Rust | Rust |
+| `--gpu-host-tracer` | CUDA | CUDA | CUDA | CUDA | Rust |
+| `--gpu` | CUDA | CUDA | CUDA | CUDA | CUDA |
+| `--verify-assembly` | Both | CUDA | Both | Both | Both |
 
-Rust uploads regional fluid tables, geometry and the union of scheduled
-well slots once. Each step uploads saturation history and previous
-component masses. CUDA evaluates regional properties, accumulation,
-thresholded fluxes, the block Jacobian, residual and volume normalization.
+Rust prepares the schedule, geometry, field-average conversion conditions,
+accepted column heads and saturation history. It supplies controls once per
+step attempt. Each CUDA well block solves a scalar pressure or rate equation,
+then differentiates the constraint with respect to each completed cell.
+The resulting couplings enter the same block matrix as the reservoir fluxes.
 BiCGSTAB uses pressure AMG and block DILU.
 
-With `--gpu`, the current primary variables and linear correction remain
-on the device between Newton iterations. Rust selects damping and solves
-well constraints from the returned completion states. CUDA applies
-the damped update, bounds saturations and switches between Sg, Rs and
-Rv. On acceptance the full state, masses and solution ratios return for
-history updates and reporting. A rejected step forces a fresh upload.
-Verification checks the normalized system, every updated primary value
-and the exact phase flag against Rust at the same iterate. JSON includes
-the device update count, update time and maximum scaled differences.
+In `--gpu` mode, the reservoir state, local well solutions, damping history
+and linear correction stay on the device between Newton iterations. Rust
+checks convergence, controls timesteps, updates accepted history and produces
+reports. A retry reloads the accepted state and resets damping and wells.
+Verification independently checks the normalized matrix and residual,
+BHP limits, heads, completion rates, damping, primaries, phase flags and
+tracer concentrations. The JSON exposes execution counts and maximum
+scaled errors. The normal timing runs omit the independent CPU evaluation.
 
-The next event after day 252 opens C-1H for active water injection with
-`WTRACER`. Both remain unsupported. VFP tables, network settings and group
-definitions are consumed without activating THP, network or group equations.
-The remaining schedule and restart output remain open.
+The 27-date benchmark ends before the field shutdown. Later history remains
+unvalidated. VFP tables, network settings and group definitions are consumed
+without activating THP, network or group equations. Restart output remains open.

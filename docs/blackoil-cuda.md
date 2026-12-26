@@ -20,11 +20,14 @@ The FIELD path below runs assembly and linear algebra on the device. The
 [METRIC history path](corner-point.md#norne-history) uses the same CUDA
 pressure setup and BiCGSTAB kernels. With `darcy-history --gpu`, its
 [regional fluid laws](../cuda/metric.cuh) and [reservoir assembly](../cuda/metric_system.cuh)
-run on the device along with Newton updates and phase switching.
-Rust controls damping and solves local well constraints using a sparse
-list of completion states. Use `--gpu-linear` for CPU assembly,
-`--gpu-assembly` for host updates or `--verify-assembly` to compare
-the normalized system and every updated state with Rust at each iterate.
+run on the device along with [well constraints](../cuda/metric_wells.cuh),
+damping, primary updates, phase switching and [seawater transport](../cuda/metric_tracer.cuh).
+Use `--gpu-host-wells` for CPU well equations, damping and tracer transport.
+Use `--gpu-host-tracer` to move just tracer transport to Rust. The
+`--verify-assembly` option checks the normalized system, well solves,
+damping, phase flags, primaries and concentrations against Rust.
+
+The following details describe the FIELD path.
 
 - [Rust](../src/blackoil.rs) reads the schedule, initializes the reservoir using the same [grid builder](../src/model.rs) as the CPU solver, and orders the active cells. It packs two-point transmissibilities, signed depth differences, well connections, probe indices and fluid tables once for each simulation.
 - [Device fluid functions](../cuda/fluid.cuh) evaluate pressure-dependent phase properties, component accumulation, capillary pressure, relative permeability and three forward derivatives in double precision. The third primary variable is solution gas ratio in undersaturated oil, gas saturation when both hydrocarbons are present, or vaporized oil ratio in undersaturated gas. Switching, dissolution limits, condensation and the update bounds follow the [CPU equations](numerics.md).

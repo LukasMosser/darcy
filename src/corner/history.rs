@@ -1,8 +1,10 @@
 //! History controls on a METRIC, live-oil/wet-gas grid. The Jacobian
 //! graph includes the union of scheduled well connections. A trial
 //! substep cannot change accepted mass, hysteresis history or well heads.
+pub use super::tracer::SeaReport;
 use super::{
     properties::{primary, Properties},
+    tracer::Tracer,
     wells, Input, Reservoir,
 };
 use crate::{
@@ -26,7 +28,11 @@ pub enum Backend {
     GpuLinear,
     /// GPU assembly and solve, host primary variable updates.
     GpuAssembly,
-    /// GPU assembly, solve, damped updates and phase switching.
+    /// Reference configuration with host well constraints and damping.
+    GpuHostWells,
+    /// CUDA black oil with host passive tracer transport.
+    GpuHostTracer,
+    /// GPU reservoir and well equations, damping, corrections and phase switching.
     Gpu,
     /// Also check every GPU residual and matrix block against Rust.
     GpuVerify,
@@ -59,6 +65,7 @@ impl Default for HistoryOptions {
 
 /// All phase vectors use oil, water, gas order in standard m³ or m³/day.
 pub struct Step {
+    pub sea: SeaReport,
     pub day: f64,
     pub report: bool,
     pub pressure: f64,
@@ -74,9 +81,12 @@ pub struct WellReport {
     pub name: String,
     pub bhp: f64,
     pub injector: bool,
+    pub water_injector: bool,
+    pub sea_concentration: f64,
     pub rates: [f64; 3],
 }
 pub struct Sample {
+    pub sea: f64,
     pub global: usize,
     pub pressure: f64,
     pub sw: f64,
@@ -101,6 +111,12 @@ pub struct Solution {
     pub assemblies: usize,
     pub gpu_assemblies: usize,
     pub gpu_updates: usize,
+    pub gpu_well_solves: usize,
+    pub gpu_tracer_steps: usize,
+    pub max_tracer_difference: f64,
+    pub gpu_damping_updates: usize,
+    pub max_well_difference: f64,
+    pub transport: Duration,
     pub max_update_difference: f64,
     pub max_matrix_difference: f64,
     pub max_residual_difference: f64,
@@ -187,6 +203,8 @@ fn system(
 }
 
 struct Model {
+    tracer: Tracer,
+    transport: Duration,
     sys: System,
     faces: Vec<Face>,
     laws: Properties,
@@ -302,25 +320,24 @@ impl Model {
     fn assemble(&mut self, dt: f64, old: &[V]) -> Result<(f64, f64), String> {
         #[cfg(feature = "cuda")]
         if let Some(metric) = self.device.as_ref().and_then(|d| d.metric.as_ref()) {
-            metric.clear(&mut self.sys);
-            let reference = metric.verifying().then(|| self.wells.clone());
-            self.completion_props();
-            self.add_wells()?;
+            let audit = metric.verifying();
+            if !metric.device_wells {
+                metric.clear(&mut self.sys);
+                self.completion_props();
+                self.add_wells()?;
+            }
             let norms =
                 self.device
                     .as_mut()
                     .unwrap()
                     .assemble(&self.sys, &self.state, dt, self.volume)?;
-            if let Some(mut wells) = reference {
-                // Audit at identical primary variables, including an independent
-                // well solve from the same pre-iteration heads and controls.
-                std::mem::swap(&mut self.wells, &mut wells);
+            if audit {
+                // The independent host well solve starts at the same accepted
+                // heads. Continue from the device result after each check.
                 self.host_system(dt, old)?;
-                self.wells = wells;
-                self.device
-                    .as_mut()
-                    .unwrap()
-                    .verify(&self.sys, dt, &self.pv)?;
+                let device = self.device.as_mut().unwrap();
+                device.read_wells(&mut self.wells, true)?;
+                device.verify(&self.sys, dt, &self.pv)?;
             }
             return Ok(norms);
         }
@@ -366,6 +383,18 @@ impl Model {
         Ok(self.sys.solve(tol, LIMIT).is_some())
     }
     fn step(&mut self, dt: f64, old: &[V], opt: &Options) -> Result<bool, String> {
+        #[cfg(feature = "cuda")]
+        let host_damping = if let Some(device) = &mut self.device {
+            device.start_attempt(&self.wells)?;
+            device
+                .metric
+                .as_ref()
+                .is_none_or(|m| !m.device_wells || m.verifying())
+        } else {
+            true
+        };
+        #[cfg(not(feature = "cuda"))]
+        let host_damping = true;
         let mut last = f64::INFINITY;
         let mut previous = f64::INFINITY;
         let mut damping: f64 = 1.;
@@ -382,6 +411,9 @@ impl Model {
                 #[cfg(feature = "cuda")]
                 if let Some(device) = &mut self.device {
                     device.accepted(&mut self.props, &mut self.state)?;
+                    if !device.metric.as_ref().is_some_and(|m| m.verifying()) {
+                        device.read_wells(&mut self.wells, false)?;
+                    }
                 }
                 self.stats.max_cnv = self.stats.max_cnv.max(cnv);
                 self.stats.max_balance = self.stats.max_balance.max(mb);
@@ -391,13 +423,15 @@ impl Model {
             if !cnv.is_finite() || it == MAX_NEWTON {
                 break;
             }
-            if it > 2 && cnv > last * 1.1 {
-                damping = (damping * 0.75).max(0.4);
-            } else if cnv < last * 0.35 && cnv < previous * 0.35 {
-                damping = 1.;
+            if host_damping {
+                if it > 2 && cnv > last * 1.1 {
+                    damping = (damping * 0.75).max(0.4);
+                } else if cnv < last * 0.35 && cnv < previous * 0.35 {
+                    damping = 1.;
+                }
+                previous = last;
+                last = cnv;
             }
-            previous = last;
-            last = cnv;
             self.stats.newton += 1;
             let start = Instant::now();
             let ok = self.solve(opt.linear_tolerance)?;
@@ -436,6 +470,7 @@ impl Model {
             .enumerate()
             .map(|(i, s)| Sample {
                 global: r.grid.cells[i].global,
+                sea: self.tracer.concentration[i],
                 pressure: s.p,
                 sw: s.sw,
                 sg: s.sg(),
@@ -443,6 +478,24 @@ impl Model {
                 rv: self.props[i].rv.0,
             })
             .collect()
+    }
+
+    fn transport_sea(&mut self, dt: f64, backend: Backend) -> Result<SeaReport, String> {
+        #[cfg(feature = "cuda")]
+        if matches!(backend, Backend::Gpu | Backend::GpuVerify) {
+            return self.tracer.advance_device(
+                dt,
+                &self.pv,
+                &self.props,
+                &self.faces,
+                &self.wells,
+                self.device.as_ref().unwrap(),
+            );
+        }
+        #[cfg(not(feature = "cuda"))]
+        let _ = backend;
+        self.tracer
+            .advance(dt, &self.pv, &self.props, &self.faces, &self.wells)
     }
 
     fn advance(
@@ -521,6 +574,11 @@ impl Model {
                     day = stop;
                     ends.next();
                 }
+                // Advance passive transport only after convergence, using
+                // the accepted water fluxes before advancing hysteresis.
+                let start = Instant::now();
+                let sea = self.transport_sea(dt, run.backend)?;
+                self.transport += start.elapsed();
                 for (i, &s) in self.state.iter().enumerate() {
                     self.laws.accept(i, s);
                 }
@@ -549,6 +607,7 @@ impl Model {
                     emit(self, day);
                 }
                 reports.push(Step {
+                    sea,
                     day,
                     report,
                     pressure: self.average()[0],
@@ -565,6 +624,8 @@ impl Model {
                             name: w.name.clone(),
                             bhp: w.bhp,
                             injector: w.injector(),
+                            water_injector: w.water_injector(),
+                            sea_concentration: w.sea_concentration(),
                             rates: w.q,
                         })
                         .collect(),
@@ -661,21 +722,15 @@ pub fn simulate(
     let device = if gpu {
         let mut d = crate::blackoil::linear::Solver::new(&sys, &faces)?;
         if run.backend != Backend::GpuLinear {
-            let mut slots = vec![];
-            for w in schedule.iter().flat_map(|interval| &interval.wells) {
-                for i in w.cells() {
-                    slots.extend(w.cells().map(|j| (i, j)));
-                }
-            }
-            slots.sort_unstable();
-            slots.dedup();
-            d.init_metric(&sys, &faces, &laws, &pv, &slots, run.backend)?;
+            d.init_metric(&sys, &faces, &laws, &pv, &schedule, run.backend)?;
         }
         Some(d)
     } else {
         None
     };
     let mut model = Model {
+        tracer: Tracer::new(init.len()),
+        transport: Duration::ZERO,
         sys,
         faces,
         laws,
@@ -747,7 +802,27 @@ pub fn simulate(
         gpu_updates,
         max_update_difference,
     ) = (0, 0., 0., 0, 0.);
+    #[cfg(feature = "cuda")]
+    let (gpu_well_solves, gpu_damping_updates, max_well_difference) = model
+        .device
+        .as_ref()
+        .and_then(|d| d.metric.as_ref())
+        .map_or((0, 0, 0.), |m| {
+            (
+                m.well_solves,
+                if m.device_wells { m.updates } else { 0 },
+                m.max_well,
+            )
+        });
+    #[cfg(not(feature = "cuda"))]
+    let (gpu_well_solves, gpu_damping_updates, max_well_difference) = (0, 0, 0.);
     Ok(Solution {
+        gpu_well_solves,
+        gpu_damping_updates,
+        max_well_difference,
+        transport: model.transport,
+        gpu_tracer_steps: model.tracer.gpu_steps,
+        max_tracer_difference: model.tracer.max_difference,
         snapshots,
         assembly: model.assembly,
         update: model.update,

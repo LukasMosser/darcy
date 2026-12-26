@@ -95,29 +95,39 @@ impl Interval {
         }
         if key == "WCONINJE" {
             w.shut = shut(field(r, 2, "OPEN"))?;
-            if w.shut && field(r, 1, "") == "WATER" {
-                // The C-1H pressure survey defines a shut water injector.
-                // Never accidentally reopen it with its old producer mode.
-                w.control = Control::Unspecified;
-                return Ok(());
-            }
-            if field(r, 1, "") != "GAS"
-                || field(r, 3, "") != "RATE"
+            w.control = match field(r, 1, "") {
+                "GAS" => Control::GasRate,
+                "WATER" | "WAT" => Control::WaterRate,
+                phase => return Err(format!("unsupported WCONINJE phase {phase} for {name}")),
+            };
+            if field(r, 3, "") != "RATE"
                 || !field(r, 5, "").is_empty()
                 || r.iter().skip(7).any(|s| !s.is_empty())
             {
-                return Err(format!(
-                    "expected WCONINJE GAS RATE and BHP limit for {name}"
-                ));
+                return Err(format!("expected WCONINJE RATE and BHP limit for {name}"));
             }
-            w.target = num(field(r, 4, "0"))?;
+            w.target = num(field(r, 4, ""))?;
             w.limit = num(field(r, 6, "6895"))?;
-            if w.target <= 0. || w.limit <= 0. {
+            if w.target < 0. || w.limit <= 0. {
                 return Err(format!(
-                    "expected positive gas rate and BHP limit for {name}"
+                    "expected nonnegative injection rate and positive BHP limit for {name}"
                 ));
             }
-            w.control = Control::GasRate;
+            return Ok(());
+        }
+        if key == "WTRACER" {
+            if !self.sea_declared
+                || field(r, 1, "") != "SEA"
+                || r.iter().skip(3).any(|s| !s.is_empty())
+            {
+                return Err(format!(
+                    "expected a declared SEA water tracer and explicit WTRACER concentration for {name}"
+                ));
+            }
+            w.sea = num(field(r, 2, ""))?;
+            if w.sea < 0. {
+                return Err(format!("negative WTRACER concentration for {name}"));
+            }
             return Ok(());
         }
         if key == "WCONHIST" {
@@ -235,7 +245,7 @@ impl Interval {
                     }
                 }
                 "WELSPECS" | "COMPDAT" | "WCONHIST" | "WCONINJE" | "WELOPEN" | "WCONPROD"
-                | "GRUPTREE" | "WRFTPLT" => loop {
+                | "GRUPTREE" | "WRFTPLT" | "WTRACER" => loop {
                     let r = src.record()?;
                     if r.is_empty() {
                         break;
@@ -272,7 +282,7 @@ impl Interval {
                             return Err("DATES must increase strictly after START".into());
                         }
                         self.days = day;
-                        schedule.push(self.snapshot()?);
+                        schedule.push(self.snapshot(grid)?);
                     }
                 }
                 "END" => break,
@@ -287,7 +297,7 @@ impl Interval {
         Ok(())
     }
 
-    fn snapshot(&mut self) -> Result<Self, String> {
+    fn snapshot(&mut self, grid: &Grid) -> Result<Self, String> {
         if self.drsdt.is_some() {
             return Err("active DRSDT not supported in metric history".into());
         }
@@ -306,10 +316,18 @@ impl Interval {
             }
         }
         let mut result = self.clone();
+        let plane = grid.dims[0] * grid.dims[1];
         result.wells.retain_mut(|w| {
             if w.shut {
                 result.shut_wells.push(w.name.clone());
                 return false;
+            }
+            // On a vertical track, later workovers can add a shallower
+            // interval (E-3H). Traverse these completions from top to bottom
+            // for hydrostatics while preserving parser completion numbers.
+            let column = |p: &Perf| grid.cells[p.cell].global % plane;
+            if w.perf.iter().all(|p| column(p) == column(&w.perf[0])) {
+                w.perf.sort_by(|a, b| a.depth.total_cmp(&b.depth));
             }
             w.perf.retain(|p| !p.shut);
             true
@@ -335,6 +353,7 @@ pub fn read_schedule(
         .ok_or("missing START")?;
     let mut interval = Interval {
         start: calendar_day(&start.iter().map(String::as_str).collect::<Vec<_>>())?,
+        sea_declared: reservoir.input.water_tracers()?,
         initial_dt: 1.,
         max_dt: 365.,
         growth: 3.,

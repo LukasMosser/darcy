@@ -1,9 +1,11 @@
-//! History producers and gas injectors with explicit METRIC well indices. Surface component
+//! History producers and gas or water injectors with explicit METRIC well indices. Surface component
 //! rates are oil, water, gas (m³/day), positive from cell to well.
 use super::properties::undersaturated_oil;
 use crate::fluid::{c, Fluid, Props, D};
 use crate::linear::{System, V};
 
+#[cfg(feature = "cuda")]
+pub(crate) mod device;
 mod schedule;
 #[cfg(test)]
 mod tests;
@@ -24,6 +26,7 @@ pub struct Interval {
     pub shut_wells: Vec<String>,
     start: f64,
     drsdt: Option<f64>,
+    sea_declared: bool,
 }
 
 #[derive(Default, Clone, Copy, PartialEq)]
@@ -33,6 +36,7 @@ enum Control {
     Voidage,
     Stopped,
     GasRate,
+    WaterRate,
 }
 
 #[derive(Default, Clone)]
@@ -47,6 +51,7 @@ pub struct Well {
     shut: bool,
     control: Control,
     observed: [f64; 3],
+    sea: f64,
     perf: Vec<Perf>,
     field: [f64; 3],
 }
@@ -111,10 +116,28 @@ fn local_density(v: &Props) -> f64 {
 
 impl Well {
     pub fn injector(&self) -> bool {
-        self.control == Control::GasRate
+        matches!(self.control, Control::GasRate | Control::WaterRate)
     }
 
-    /// Carry the accepted column into a new rate target. Never seed a gas
+    pub fn water_injector(&self) -> bool {
+        self.control == Control::WaterRate
+    }
+
+    /// The concentration applies to the external water stream. A change
+    /// to gas injection suspends it until the well returns to water.
+    pub fn sea_concentration(&self) -> f64 {
+        if self.water_injector() {
+            self.sea
+        } else {
+            0.
+        }
+    }
+
+    fn stopped(&self) -> bool {
+        self.control == Control::Stopped || (self.injector() && self.target == 0.)
+    }
+
+    /// Carry the accepted column into a new rate target. Never seed an
     /// injector from a stopped producer's crossflow or a changed well path.
     pub fn inherit(&mut self, old: &Self) {
         if self.name != old.name
@@ -162,10 +185,16 @@ impl Well {
                 (self.perf[j - 1].depth, self.perf[j - 1].head)
             };
             flow = flow + V(perf.q);
-            let rho = if self.injector() && flow.norm() < 1e-12 {
+            let rho = if self.stopped() {
+                local_density(&props[perf.cell])
+            } else if self.injector() && flow.norm() < 1e-12 {
                 let p = props[perf.cell].pressure[0];
-                f.rho[2] * f.gas_pvt(p, c(0.))[0].0
-            } else if self.control == Control::Stopped || flow.norm() < 1e-12 {
+                if self.water_injector() {
+                    f.rho[1] * f.water_pvt(p)[0].0
+                } else {
+                    f.rho[2] * f.gas_pvt(p, c(0.))[0].0
+                }
+            } else if flow.norm() < 1e-12 {
                 local_density(&props[perf.cell])
             } else {
                 let p = c(self.bhp + (h + perf.head) * 0.5);
@@ -195,17 +224,19 @@ impl Well {
         active: Option<usize>,
         q: &mut [[D; 3]],
     ) -> D {
-        // Injection adds a surface gas stream to any reservoir inflows.
+        // Injection adds a surface water or gas stream to any reservoir inflows.
         // At the pressure ceiling the local unknown changes from BHP to
-        // signed gas rate. The residual decreases with x in either mode.
-        let (b, gas) = if self.bhp_limited {
+        // signed injection rate. The residual decreases with x in either mode.
+        let component = if self.water_injector() { 1 } else { 2 };
+        let (b, stream) = if self.bhp_limited {
             (c(self.limit), -x)
         } else if self.injector() {
             (x, c(self.target))
         } else {
             (x, c(0.))
         };
-        let mut mix = [c(0.), c(0.), gas];
+        let mut mix = [c(0.); 3];
+        mix[component] = stream;
         for (p, row) in self.perf.iter().zip(q.iter_mut()) {
             let v = &props[p.cell];
             let local = |x: D| if active == Some(p.cell) { x } else { c(x.0) };
@@ -235,10 +266,10 @@ impl Well {
                 fraction = fraction + back;
             }
         }
-        if self.injector() {
-            return mix[2] * fraction;
+        if self.injector() && !self.stopped() {
+            return mix[component] * fraction;
         }
-        let rate = if self.control == Control::Stopped {
+        let rate = if self.stopped() {
             mix[0] + mix[1] + mix[2]
         } else {
             voidage(f, self.field, mix)
@@ -261,7 +292,7 @@ impl Well {
             hi = hi.max(pressure);
         }
         self.bhp_limited = false;
-        if self.injector() {
+        if self.injector() && !self.stopped() {
             hi = self.limit;
             if self.rates(props, f, c(hi), None, q).0 > 0. {
                 self.bhp_limited = true;
@@ -309,8 +340,20 @@ impl Well {
                 self.q[k] += p.q[k];
             }
         }
-        if self.control == Control::Stopped {
+        if self.stopped() {
             self.q = [0.; 3];
+        } else if self.bhp_limited {
+            // When the limiting BHP cannot sustain injection, the signed
+            // stream may approach zero without balancing crossflow. Reject
+            // that spurious root rather than producing from an injector.
+            let component = if self.water_injector() { 1 } else { 2 };
+            for k in 0..3 {
+                let expected = if k == component { x } else { 0. };
+                let scale = self.perf.iter().map(|p| p.q[k].abs()).sum::<f64>();
+                if (self.q[k] - expected).abs() > 1e-7 * scale.max(1.) {
+                    return Err(format!("{} cannot inject at BHP limit", self.name));
+                }
+            }
         }
         Ok((x, slope))
     }
@@ -318,7 +361,7 @@ impl Well {
     /// Eliminate BHP locally and differentiate the constraint implicitly.
     pub fn assemble(&mut self, props: &[Props], f: &Fluid, sys: &mut System) -> Result<(), String> {
         let mut q = vec![[c(0.); 3]; self.perf.len()];
-        if self.bhp == 0. && (self.control == Control::Voidage || self.injector()) {
+        if self.bhp == 0. && !self.stopped() {
             // At startup there is no accepted column. Predict the flows
             // from local densities and flash that column once at the
             // resulting flowing pressures before coupling.

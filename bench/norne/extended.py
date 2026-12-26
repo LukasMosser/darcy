@@ -1,6 +1,7 @@
-"""Run Norne through day 143 or 252 (--events) on one H100 host, including CPU controls."""
+"""Run Norne through day 143, 252 (--events) or 341 (--sea) on one H100 host, including CPU controls."""
 
 import json
+import math
 import os
 import runpy
 import statistics
@@ -21,6 +22,8 @@ RESULTS = Path("results/norne/extended")
 FLAGS = {
     "verify": ["--verify-assembly"],
     "gpu": ["--gpu"],
+    "host_wells": ["--gpu-host-wells"],
+    "host_tracer": ["--gpu-host-tracer"],
     "assembly": ["--gpu-assembly"],
     "adaptive": ["--gpu"],
     "legacy": ["--gpu", "--legacy-steps"],
@@ -38,20 +41,21 @@ TIMES = (
 )
 
 
-def trial(mode, events, export=False):
+def trial(mode, events, export=False, *, sea=False):
+    last = 341 if sea else (252 if events else 143)
     matched = mode not in ("adaptive", "legacy")
     flags = FLAGS["assembly" if not events and mode == "gpu" else mode]
     cmd = [
         "target/release/darcy-history",
         "NORNE_ATW2013.DATA",
         "--intervals",
-        "19" if events else "7",
+        "27" if sea else ("19" if events else "7"),
         *(["--endpoints", "steps.txt"] if matched else []),
         *flags,
     ]
     if export:
         if events and mode != "gpu":
-            cmd.extend(["--cells", "states/day-252.csv"])
+            cmd.extend(["--cells", f"states/day-{last}.csv"])
         else:
             cmd.extend(["--snapshots", "states"])
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as log:
@@ -81,6 +85,11 @@ def trial(mode, events, export=False):
                 "rejected",
                 "accepted",
                 "gpu_updates",
+                "gpu_well_solves",
+                "max_well_difference",
+                "gpu_tracer_steps",
+                "max_tracer_difference",
+                "transport_s",
                 "update_s",
                 "max_update_difference",
                 "gpu_assemblies",
@@ -90,9 +99,7 @@ def trial(mode, events, export=False):
         },
         flush=True,
     )
-    if data["active"] != 44431 or data["reports"][-1]["TIME"] != (
-        252 if events else 143
-    ):
+    if data["active"] != 44431 or data["reports"][-1]["TIME"] != last:
         raise ValueError("Incomplete simulation")
     if (mode != "cpu") != (data["cycles"] > 0 and data["levels"] > 1):
         raise ValueError("Unexpected CPR-AMG counters")
@@ -100,7 +107,24 @@ def trial(mode, events, export=False):
         data["assemblies"] if mode not in ("cpu", "linear") else 0
     ):
         raise ValueError("Missing GPU assemblies")
-    device_update = "--gpu" in flags or "--verify-assembly" in flags
+    device_update = (
+        mode in ("host_wells", "host_tracer")
+        or "--gpu" in flags
+        or "--verify-assembly" in flags
+    )
+    if sea:
+        device_wells = mode in ("gpu", "verify", "adaptive", "host_tracer")
+        transported = sum(row["TIME"] > 252 for row in data["reports"])
+        if data["gpu_tracer_steps"] != (
+            transported if mode in ("gpu", "verify", "adaptive") else 0
+        ):
+            raise ValueError("Unexpected CUDA transport step count")
+        if device_wells != (data["gpu_well_solves"] > 0):
+            raise ValueError("Unexpected device well solves")
+        if data["gpu_damping_updates"] != (data["gpu_updates"] if device_wells else 0):
+            raise ValueError("Unexpected device damping")
+        if max(r["sea_balance_error"] for r in data["reports"]) > 1e-9:
+            raise ValueError("Tracer balance failed")
     if data["gpu_updates"] != (data["newton"] if device_update else 0):
         raise ValueError("Unexpected Newton update count")
     if matched and [r["TIME"] for r in data["reports"]] != list(
@@ -110,17 +134,26 @@ def trial(mode, events, export=False):
     return data
 
 
+def refine_endpoints(steps, cap):
+    result = []
+    for left, right in zip([0, *steps], steps):
+        n = 1 if left < 252 else math.ceil((right - left) / cap)
+        result.extend(left + (right - left) * i / n for i in range(1, n))
+        result.append(right)
+    return result
+
+
 @app.function(
     image=image,
     gpu="H100!",
     cpu=(4, 4),
     memory=(16384, 16384),
-    timeout=480,
+    timeout=520,
     max_containers=1,
     retries=0,
     single_use_containers=True,
 )
-def run(files, steps, repeats, events):
+def run(files, steps, repeats, events, sea=False, strict=False):
     os.chdir(tempfile.mkdtemp())
     for name, chunk in files.items():
         p = Path(name)
@@ -161,7 +194,16 @@ def run(files, steps, repeats, events):
         ],
         check=True,
     )
-    meta["verification"] = trial("verify", events)
+    if strict:
+        # One accuracy run against the tighter Flow reference, without timing trials.
+        meta["gpu"] = {"validation": trial("gpu", events, True, sea=True)}
+        return meta, {
+            "gpu": {
+                p.name: zlib.compress(p.read_bytes(), 1)
+                for p in Path("states").glob("day-*.csv")
+            }
+        }
+    meta["verification"] = trial("verify", events, sea=sea)
     if not repeats:
         return meta, {}
     sp.run(
@@ -183,29 +225,53 @@ def run(files, steps, repeats, events):
         if events
         else ["gpu", "linear", "cpu"]
     )
+    if sea:
+        modes = ["gpu", "host_wells", "host_tracer", "adaptive", "cpu"]
     Path("states").mkdir(exist_ok=True)
     for mode in modes:
-        validation = trial(mode, events, True)
+        validation = trial(mode, events, True, sea=sea)
         exports[mode] = {
             p.name: zlib.compress(p.read_bytes(), 1)
             for p in Path("states").glob("day-*.csv")
-            if not events or mode == "gpu" or p.name == "day-252.csv"
+            if not events
+            or mode == "gpu"
+            or p.name == ("day-341.csv" if sea else "day-252.csv")
         }
         meta[mode] = {"validation": validation, "trials": []}
     for i in range(repeats):
         for mode in modes:
-            sample = trial(mode, events)
+            sample = trial(mode, events, sea=sea)
             for key in ("reports", "completions", "initial"):
                 if sample.pop(key) != meta[mode]["validation"][key]:
                     raise ValueError(f"Nonrepeatable {key} in {mode}")
             meta[mode]["trials"].append(sample)
         modes = modes[1:] + modes[:1]
+    if sea:
+        # Keep the identical trajectory to day 252. Subdivide only the
+        # water-injection and subsequent gas-injection intervals.
+        meta["refinement"] = {}
+        for limit in (10, 5, 2, 1):
+            refined = refine_endpoints(steps, limit)
+            Path("steps.txt").write_text(" ".join(map(str, refined)))
+            sample = trial("gpu", events, sea=True)
+            meta["refinement"][str(limit)] = {
+                "endpoints": refined,
+                "final": sample["reports"][-1],
+                "accepted": sample["accepted"],
+                "rejected": sample["rejected"],
+                "gpu_tracer_steps": sample["gpu_tracer_steps"],
+                "max_balance_error": max(
+                    row["sea_balance_error"] for row in sample["reports"]
+                ),
+            }
     return meta, exports
 
 
 @app.local_entrypoint()
-def main(repeats: int = 3, events: bool = False):
-    """Zero repeats runs only the full per-Newton assembly audit."""
+def main(
+    repeats: int = 3, events: bool = False, sea: bool = False, strict: bool = False
+):
+    """Zero repeats runs the assembly audit. --strict runs one 341-day GPU comparison."""
     sys.path.insert(0, str(Path.cwd()))
     from bench.norne.extended_compare import compare_reports
     from bench.norne.history_compare import compare
@@ -214,21 +280,35 @@ def main(repeats: int = 3, events: bool = False):
         raise ValueError("Use 0 through 5 repeats")
     archive = RESULTS.parent / "events" if events else RESULTS
     raw = OUT.parent / "norne-252" if events else OUT
+    sea = sea or strict
+    if sea:
+        events = True
+        archive = RESULTS.parent / "sea"
+        raw = OUT.parent / "norne-341"
+    reference_dir = raw.with_name(raw.name + "-flow")
+    if strict:
+        archive = archive / "strict"
+        raw = raw.with_name("norne-341-strict")
+        reference_dir = reference_dir.with_name("norne-341-flow-strict")
     reference = json.loads((archive / "flow.json").read_text())
     days = [int(r["TIME"]) for r in reference["reports"]]
     steps = [r["TIME"] for r in reference["substeps"]]
     files, source, manifest = base["payload"]()
     if manifest != reference["manifest_sha256"]:
         raise ValueError("Different input manifest")
-    info, exports = run.remote(files, steps, repeats, events)
+    info, exports = run.remote(files, steps, repeats, events, sea, strict)
     raw.mkdir(parents=True, exist_ok=True)
     info.update(
         source_sha256=source,
         manifest_sha256=manifest,
         scope="One Modal worker, 4 CPU cores, 16 GiB, one host thread. The audit and per-mode accuracy runs precede rotating-order fresh processes. Timings exclude worker creation, compilation and CSV export. The reference supplies only substep end times.",
     )
+    if strict:
+        info["scope"] = (
+            "Single H100 validation with cell exports at the tighter CPU Flow run's substep endpoints. No timing trials."
+        )
     (raw / "timing.json").write_text(json.dumps(info, allow_nan=False))
-    if repeats:
+    if repeats or strict:
         for mode, blobs in exports.items():
             entry = info[mode]
             folder = raw / mode
@@ -239,17 +319,19 @@ def main(repeats: int = 3, events: bool = False):
             entry["cell_errors"] = {
                 str(d): compare(
                     folder / f"day-{d}.csv",
-                    raw.with_name(raw.name + "-flow")
-                    / f"day-{d}"
-                    / "NORNE_ATW2013.UNRST",
+                    reference_dir / f"day-{d}" / "NORNE_ATW2013.UNRST",
+                    sea=sea,
                     seqnum=i,
                     day=d,
                 )
                 for i, d in enumerate(days, 1)
                 if not events or mode == "gpu" or d == days[-1]
             }
+            if strict:
+                continue
             entry["medians"] = {
-                key: statistics.median(t[key] for t in entry["trials"]) for key in TIMES
+                key: statistics.median(t[key] for t in entry["trials"])
+                for key in (TIMES + ("transport_s",) if sea else TIMES)
             }
             print(mode, entry["medians"], entry["errors"]["signed_final_errors"])
         result = archive / "h100.json"

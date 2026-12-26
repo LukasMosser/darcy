@@ -10,19 +10,19 @@ use std::{
 };
 
 const USAGE: &str = concat!(
-    "darcy-history DECK.DATA [--intervals N] [--gpu | --gpu-assembly | --gpu-linear | --verify-assembly] ",
+    "darcy-history DECK.DATA [--intervals N] [--gpu | --gpu-host-wells | --gpu-host-tracer | --gpu-assembly | --gpu-linear | --verify-assembly] ",
     "[--max-dt DAYS] [--endpoints FILE | --legacy-steps] [--cells FILE] [--snapshots DIR] [--verbose] ",
     "[--cnv FLOAT] [--balance FLOAT] [--linear-tolerance FLOAT]"
 );
 
 fn cells_csv(path: &Path, cells: &[Sample]) -> std::io::Result<()> {
     let mut out = BufWriter::new(File::create(path)?);
-    writeln!(out, "global,pressure,sw,sg,rs,rv")?;
+    writeln!(out, "global,pressure,sw,sg,rs,rv,sea")?;
     for s in cells {
         writeln!(
             out,
-            "{},{},{},{},{},{}",
-            s.global, s.pressure, s.sw, s.sg, s.rs, s.rv
+            "{},{},{},{},{},{},{}",
+            s.global, s.pressure, s.sw, s.sg, s.rs, s.rv, s.sea
         )?;
     }
     out.flush()
@@ -68,6 +68,17 @@ fn summary(result: &Solution) -> Result<(), String> {
         result.update.as_secs_f64()
     );
     println!(
+        r#""gpu_well_solves":{},"gpu_damping_updates":{},"max_well_difference":{},"transport_s":{},"#,
+        result.gpu_well_solves,
+        result.gpu_damping_updates,
+        result.max_well_difference,
+        result.transport.as_secs_f64()
+    );
+    println!(
+        r#""gpu_tracer_steps":{},"max_tracer_difference":{},"#,
+        result.gpu_tracer_steps, result.max_tracer_difference
+    );
+    println!(
         r#""setup_s":{},"simulation_s":{},"linear_s":{},"max_cnv":{},"max_balance":{},"inventory_error":{:?},"initial":{:?},"reports":["#,
         result.setup.as_secs_f64(),
         result.simulation.as_secs_f64(),
@@ -92,24 +103,43 @@ fn summary(result: &Solution) -> Result<(), String> {
             r#","report":{},"FGIR":{},"FGIT":{}"#,
             step.report, step.injection[2], step.injected[2]
         );
+        let sea = &step.sea;
+        print!(
+            r#","FWIR":{},"FWIT":{},"FTIRSEA":{},"FTITSEA":{},"FTPRSEA":{},"FTPTSEA":{},"FTPCSEA":{},"sea_in_place":{},"sea_max":{},"sea_balance_error":{}"#,
+            step.injection[1],
+            step.injected[1],
+            sea.injection_rate,
+            sea.injected,
+            sea.production_rate,
+            sea.produced,
+            if w > 0. { sea.production_rate / w } else { 0. },
+            sea.inventory,
+            sea.max_concentration,
+            sea.balance_error
+        );
         for name in &step.shut_wells {
             print!(
-                r#","SHUT_{name}":true,"WBHP_{name}":0,"WOPR_{name}":0,"WWPR_{name}":0,"WGPR_{name}":0"#
+                r#","SHUT_{name}":true,"WWIR_{name}":0,"WGIR_{name}":0,"WTIRSEA_{name}":0,"WBHP_{name}":0,"WOPR_{name}":0,"WWPR_{name}":0,"WGPR_{name}":0"#
             );
         }
-        for well in &step.wells {
+        for (well, concentration) in step.wells.iter().zip(&sea.well_concentrations) {
             let name = &well.name;
             let [o, w, g] = well.rates;
             if well.injector {
                 print!(
-                    r#","WBHP_{name}":{},"WGIR_{name}":{},"WOPR_{name}":0,"WWPR_{name}":0,"WGPR_{name}":0"#,
-                    well.bhp, -g
+                    r#","WBHP_{name}":{},"WGIR_{name}":{},"WWIR_{name}":{},"WTIRSEA_{name}":{},"WOPR_{name}":0,"WWPR_{name}":0,"WGPR_{name}":0"#,
+                    well.bhp,
+                    if well.water_injector { 0. } else { -g },
+                    if well.water_injector { -w } else { 0. },
+                    (-w).max(0.) * well.sea_concentration
                 );
                 continue;
             }
             print!(
-                r#","WBHP_{name}":{},"WOPR_{name}":{o},"WWPR_{name}":{w},"WGPR_{name}":{g}"#,
-                well.bhp
+                r#","WBHP_{name}":{},"WOPR_{name}":{o},"WWPR_{name}":{w},"WGPR_{name}":{g},"WTPCSEA_{name}":{},"WTPRSEA_{name}":{}"#,
+                well.bhp,
+                concentration,
+                concentration * w.max(0.)
             );
         }
         print!("}}");
@@ -141,12 +171,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut opt = Options::default();
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--gpu" | "--gpu-assembly" | "--gpu-linear" | "--verify-assembly" => {
+            "--gpu" | "--gpu-host-wells" | "--gpu-host-tracer" | "--gpu-assembly"
+            | "--gpu-linear" | "--verify-assembly" => {
                 if run.backend != Backend::Cpu {
                     return Err(USAGE.into());
                 }
                 run.backend = match arg.as_str() {
                     "--gpu" => Backend::Gpu,
+                    "--gpu-host-wells" => Backend::GpuHostWells,
+                    "--gpu-host-tracer" => Backend::GpuHostTracer,
                     "--gpu-assembly" => Backend::GpuAssembly,
                     "--gpu-linear" => Backend::GpuLinear,
                     _ => Backend::GpuVerify,

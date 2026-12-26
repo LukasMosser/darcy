@@ -1,9 +1,16 @@
 //! Host buffers and synchronous transfers for the METRIC reservoir kernels.
-//! With device updates only sparse well terms, completion states and
-//! convergence counters cross the device boundary between Newton iterations.
+//! The default GPU path transfers controls once per attempt and returns
+//! well data on acceptance. The audit path reads back every iterate.
 use super::{check, idx, Block, Face, Ptr, Solver, Summary, System, V};
 use crate::{
-    corner::{history::Backend, properties::Properties},
+    corner::{
+        history::Backend,
+        properties::Properties,
+        wells::{
+            device::{MetricPerf, MetricWell, Packed},
+            Interval, Well,
+        },
+    },
     fluid::{Hydrocarbon, Props, State},
     gpu_fluid::State as DeviceState,
 };
@@ -23,6 +30,7 @@ struct Values {
     mass: V,
     rs: f64,
     rv: f64,
+    water: V,
 }
 
 extern "C" {
@@ -37,6 +45,30 @@ extern "C" {
         max_terms: i32,
         probes: *const i32,
         count: i32,
+        max_wells: i32,
+        max_perfs: i32,
+    ) -> i32;
+    fn bo_metric_controls(
+        handle: Ptr,
+        wells: *const MetricWell,
+        nw: i32,
+        perfs: *const MetricPerf,
+        np: i32,
+    ) -> i32;
+    fn bo_metric_rates(
+        handle: Ptr,
+        wells: *mut MetricWell,
+        nw: i32,
+        perfs: *mut MetricPerf,
+        np: i32,
+    ) -> i32;
+    fn bo_metric_tracer(
+        handle: Ptr,
+        dt: f64,
+        sources: *const f64,
+        nw: i32,
+        out: *mut f64,
+        n: i32,
     ) -> i32;
     fn bo_metric_begin(handle: Ptr, scanning: *const f64, mass: *const V) -> i32;
     fn bo_metric_assemble(
@@ -45,6 +77,7 @@ extern "C" {
         state: *const DeviceState,
         terms: *const WellTerm,
         count: i32,
+        first: bool,
         out: *mut Summary,
     ) -> i32;
     fn bo_metric_update(handle: Ptr, damping: f64, states: *mut DeviceState, audit: bool) -> i32;
@@ -74,6 +107,11 @@ fn unpack(s: DeviceState) -> Result<State, String> {
 
 pub(crate) struct Metric {
     pub device_updates: bool,
+    pub device_wells: bool,
+    pub max_well: f64,
+    pub well_solves: usize,
+    packed: Packed,
+    first: bool,
     pub updates: usize,
     pub max_update: f64,
     upload_state: bool,
@@ -95,7 +133,7 @@ impl Solver {
         faces: &[Face],
         laws: &Properties,
         pv: &[f64],
-        slots: &[(usize, usize)],
+        schedule: &[Interval],
         backend: Backend,
     ) -> Result<(), String> {
         let mut trans = vec![0.; self.nnz];
@@ -108,8 +146,30 @@ impl Solver {
                 threshold[slot] = f.threshold;
             }
         }
+        let device_wells = matches!(
+            backend,
+            Backend::Gpu | Backend::GpuVerify | Backend::GpuHostTracer
+        );
+        let mut slots = Vec::new();
+        let mut max_wells = 0;
+        let mut max_perfs = 0;
+        for interval in schedule {
+            max_wells = max_wells.max(interval.wells.len());
+            let mut count = 0;
+            for w in &interval.wells {
+                count += w.cells().count();
+                if !device_wells {
+                    for i in w.cells() {
+                        slots.extend(w.cells().map(|j| (i, j)));
+                    }
+                }
+            }
+            max_perfs = max_perfs.max(count);
+        }
+        slots.sort_unstable();
+        slots.dedup();
         let mut terms = Vec::with_capacity(slots.len());
-        for &(i, j) in slots {
+        for (i, j) in slots {
             terms.push(WellTerm {
                 slot: idx(sys.index(i, j))?,
                 row: if i == j { idx(i)? } else { -1 },
@@ -139,11 +199,18 @@ impl Solver {
                 idx(terms.len())?,
                 probes.as_ptr(),
                 idx(probes.len())?,
+                if device_wells { idx(max_wells)? } else { -1 },
+                idx(max_perfs)?,
             ))?;
         }
         self.metric = Some(Metric {
             state: vec![DeviceState::default(); self.n],
             device_updates: backend != Backend::GpuAssembly,
+            device_wells,
+            packed: Packed::default(),
+            first: true,
+            well_solves: 0,
+            max_well: 0.,
             updates: 0,
             max_update: 0.,
             upload_state: true,
@@ -176,6 +243,65 @@ impl Solver {
             }
         }
         Ok(())
+    }
+
+    pub fn transport(&self, dt: f64, sources: &[f64]) -> Result<Vec<f64>, String> {
+        let count = self
+            .n
+            .checked_add(sources.len())
+            .ok_or("tracer size overflow")?;
+        idx(count)?;
+        let mut result = vec![0.; count];
+        // The kernel returns one concentration per cell and active well.
+        unsafe {
+            check(bo_metric_tracer(
+                self.device.0,
+                dt,
+                sources.as_ptr(),
+                idx(sources.len())?,
+                result.as_mut_ptr(),
+                idx(self.n)?,
+            ))?;
+        }
+        Ok(result)
+    }
+
+    pub fn start_attempt(&mut self, wells: &[Well]) -> Result<(), String> {
+        if let Some(m) = self.metric.as_mut().filter(|m| m.device_wells) {
+            m.first = true;
+            m.packed.pack(wells)?;
+            let p = &m.packed;
+            unsafe {
+                check(bo_metric_controls(
+                    self.device.0,
+                    p.wells.as_ptr(),
+                    idx(p.wells.len())?,
+                    p.perfs.as_ptr(),
+                    idx(p.perfs.len())?,
+                ))?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn read_wells(&mut self, wells: &mut [Well], audit: bool) -> Result<(), String> {
+        let Some(m) = self.metric.as_mut().filter(|m| m.device_wells) else {
+            return Ok(());
+        };
+        let p = &mut m.packed;
+        unsafe {
+            check(bo_metric_rates(
+                self.device.0,
+                p.wells.as_mut_ptr(),
+                idx(p.wells.len())?,
+                p.perfs.as_mut_ptr(),
+                idx(p.perfs.len())?,
+            ))?;
+        }
+        if audit {
+            m.max_well = m.max_well.max(p.check(wells)?);
+        }
+        p.unpack(wells)
     }
 
     pub fn assemble(
@@ -212,9 +338,12 @@ impl Solver {
                 upload,
                 data.terms.as_ptr(),
                 idx(data.terms.len())?,
+                data.first,
                 &mut out,
             ))?;
         }
+        data.first = false;
+        data.well_solves += data.packed.wells.len();
         data.upload_state = !data.device_updates;
         if out.bad != 0 {
             return Ok((f64::INFINITY, f64::INFINITY));
@@ -327,6 +456,10 @@ impl Solver {
                 }
                 p.rs.0 = v.rs;
                 p.rv.0 = v.rv;
+                // The passive transport solve uses these accepted flux factors.
+                p.pressure[1].0 = v.water.0[0];
+                p.rho[1].0 = v.water.0[1];
+                p.mob[1].0 = v.water.0[2];
             }
         }
         Ok(())
