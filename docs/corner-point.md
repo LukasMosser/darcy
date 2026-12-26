@@ -172,6 +172,16 @@ Component arrays use oil, water, gas order.
   of reservoir and well matrix entries once. Controls change at interval
   boundaries and compatible wells retain their accepted pressure and
   segment flows across target changes.
+- The default `TRACK` order follows the closest grid column in I and J
+  from the wellhead, then from each preceding completion. Vertical distance
+  breaks ties. This includes closed connections when determining the path.
+  `WELOPEN` selectors retain the input ordinals. A workover can insert a
+  new heel before the original toe without changing the pressure datum.
+  A repeated `WELSPECS` can explicitly set the reference depth in metres
+  with all other specification fields unchanged. It reuses the well and
+  restart slot. A datum change invalidates the previous pressure column.
+  Review BHP limits when changing depth. The [C-4H experiment](../results/norne/datum/README.md#explicit-pressure-reference-after-recompletion)
+  changes that reference only for the stopped interval.
 - The [well equations](../src/corner/wells.rs) handle `WCONHIST RESV`
   production and zero-target `ORAT` wells with crossflow. Observed and
   predicted production convert independently to reservoir volume at
@@ -345,6 +355,27 @@ restart may have a nonzero opening balance. For a fresh run it is zero.
 The default well treatment recirculates the mixture and has no crossflow
 loss. The [study](../results/norne/crossflow/README.md) compares both.
 
+For a diagnostic comparison, add `--audit-tracer HTO` to a fresh CPU
+run with `--flow-tracers`. Replace HTO with any declared water tracer.
+Darcy solves a second transport equation on the same accepted water
+fluxes using the serial Flow 2024.10
+[ILU(0) and BiCGSTAB settings](https://github.com/OPM/opm-simulators/blob/release%2F2024.10%2Ffinal/opm/simulators/flow/GenericTracerModel_impl.hpp#L440-L492).
+The stopping test uses a relative residual of 0.01 for a **concentration
+increment**. The audit sets negative concentrations to zero, as in
+[Flow's update](https://github.com/OPM/opm-simulators/blob/release%2F2024.10%2Ffinal/opm/simulators/flow/TracerModel.hpp#L711-L746).
+It requires positive water storage in the audited grid. It does not
+model phase extinction or dissolved tracers.
+
+The `audit_*` JSON fields record the auxiliary solution separately.
+`audit_clipped` is the cumulative increase in cell inventory caused by
+clipping. `audit_reduction` is the final relative residual for the step.
+`audit_rate_<well>` is the produced tracer rate at a well. Compute the
+signed total defect as `audit_inventory + audit_produced + audit_lost
+- audit_injected`. This includes linear solution error and clipping.
+The audit cannot affect the main tracer balance, completion rates,
+timesteps or restart state. Its work is included in transport time.
+See the [Norne HTO comparison](../results/norne/transport/README.md).
+
 For an accepted-step audit, `--completion-history` includes the same
 completion vectors as the final output at every retained step. Combine
 it with `--reports-only` to keep only schedule dates. Each vector uses
@@ -352,6 +383,20 @@ one-based IJK and absolute pressure in bar. The [C-4H comparison](../results/nor
 shows why checking completion pressure in addition to BHP matters.
 
 ### Timestep selection
+
+A well constraint can become infeasible during a reservoir Newton
+correction. Darcy retries that step from the last accepted state.
+The same failure on the initial host assembly is fatal, as are backend
+and validation errors.
+
+With CPU `--endpoints`, the optional `--endpoint-continuation` makes one
+extra attempt before halving a failed target. It initializes Newton
+using progressively larger implicit timesteps of 1/8, 1/4, 1/2 and
+finally the full requested step. All four equations use the same
+accepted initial inventory and well heads. The intermediate solutions
+supply guesses only. They never advance tracer, hysteresis or time.
+The entire continuation attempt is bounded by 96 Newton corrections.
+If it fails, normal cutbacks resume.
 
 The default controller uses the initial step, cap and growth factor in
 `TUNING`. It carries its proposal across dates. A short report interval

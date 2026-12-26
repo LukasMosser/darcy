@@ -357,3 +357,45 @@ fn check_device_restart(flow_tracers: bool) {
         assert!((x.sea - y.sea).abs() < 1e-8);
     }
 }
+
+#[test]
+fn optional_flow_linear_audit_preserves_the_conservative_history() {
+    let case = Case::new();
+    let mut options = HistoryOptions {
+        intervals: 4,
+        flow_tracers: true,
+        endpoints: vec![1., 2., 3., 5.],
+        ..Default::default()
+    };
+    let base = run(&case.deck, &options);
+    options.audit_tracer = Some("DYE".into());
+    options.endpoint_continuation = true;
+    let check = run(&case.deck, &options);
+    assert_eq!(base.steps.len(), check.steps.len());
+    let mut previous = 0.;
+    let mut total = 0.;
+    for (a, b) in base.steps.iter().zip(&check.steps) {
+        assert!(a.audit.is_none());
+        let audit = b.audit.as_ref().unwrap();
+        let tracer = &b.sea.others["DYE"];
+        assert_eq!(a.day, b.day);
+        assert_eq!(a.produced, b.produced);
+        assert_eq!(a.sea.others["DYE"].produced, tracer.produced);
+        assert_eq!(a.sea.others["DYE"].inventory, tracer.inventory);
+        assert_eq!(audit.rates.len(), b.wells.len());
+        assert!(audit.reduction <= 0.01 && audit.clipped >= 0.);
+        assert_eq!(audit.injected, tracer.injected);
+        total += (b.day - previous) * audit.rates.iter().sum::<f64>();
+        assert!((total - audit.produced).abs() < 1e-12);
+        assert!(audit.inventory > 0. && tracer.balance_error < 1e-9);
+        previous = b.day;
+    }
+    options.audit_tracer = Some("UNDECLARED".into());
+    assert!(simulate(&case.deck, &Options::default(), &options).is_err());
+    options.audit_tracer = Some("DYE".into());
+    options.flow_tracers = false;
+    assert!(simulate(&case.deck, &Options::default(), &options).is_err());
+    options.flow_tracers = true;
+    options.endpoints.clear();
+    assert!(simulate(&case.deck, &Options::default(), &options).is_err());
+}

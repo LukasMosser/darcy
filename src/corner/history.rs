@@ -1,7 +1,8 @@
 //! History controls on a METRIC, live-oil/wet-gas grid. The Jacobian
 //! graph includes the union of scheduled well connections. A trial
 //! substep cannot change accepted mass, hysteresis history or well heads.
-pub use super::tracer::SeaReport;
+use super::tracer::audit::Audit;
+pub use super::tracer::{audit::AuditReport, SeaReport};
 use super::{
     properties::{primary, Properties},
     tracer::Tracer,
@@ -75,6 +76,10 @@ pub struct HistoryOptions {
     pub tracer_max_dt: f64,
     /// Apply scheduled tracer concentrations to gross connection inflows.
     pub flow_tracers: bool,
+    /// Independently audit one passive tracer with the serial Flow linear tolerance.
+    pub audit_tracer: Option<String>,
+    /// On CPU, retry a failed replay step by continuation in dt.
+    pub endpoint_continuation: bool,
     /// Refine the first report interval after a flowing injector stops.
     /// Uses the tracer timestep cap there and Newton feedback elsewhere.
     pub event_steps: bool,
@@ -100,6 +105,8 @@ impl Default for HistoryOptions {
             field_tracer: false,
             tracer_max_dt: 0.25,
             flow_tracers: false,
+            audit_tracer: None,
+            endpoint_continuation: false,
             event_steps: false,
         }
     }
@@ -109,6 +116,7 @@ impl Default for HistoryOptions {
 pub struct Step {
     pub completions: Option<Vec<Completion>>,
     pub sea: SeaReport,
+    pub audit: Option<AuditReport>,
     pub day: f64,
     pub report: bool,
     pub pressure: f64,
@@ -249,6 +257,36 @@ fn system(
         f.ji = sys.index(f.j, f.i);
     }
     Ok((sys, faces))
+}
+
+// A reservoir Newton correction can put a pressure-limited well on a
+// nonphysical trial state with no bracketed rate. Only this failure is
+// recoverable. Backend, input and verification errors remain fatal.
+enum AssemblyError {
+    Well(String),
+    Fatal(String),
+}
+
+impl AssemblyError {
+    fn retry(self, correction: usize, verbose: bool) -> Result<(), String> {
+        // At iteration zero the well sees the accepted reservoir state.
+        // A smaller dt cannot change its initial constraint.
+        match self {
+            Self::Well(message) if correction > 0 => {
+                if verbose {
+                    eprintln!("Newton {correction} rejecting well trial: {message}");
+                }
+                Ok(())
+            }
+            Self::Well(message) | Self::Fatal(message) => Err(message),
+        }
+    }
+}
+
+impl From<String> for AssemblyError {
+    fn from(error: String) -> Self {
+        Self::Fatal(error)
+    }
 }
 
 struct Model {
@@ -455,7 +493,7 @@ impl Model {
         }
     }
 
-    fn assemble(&mut self, dt: f64, old: &[V]) -> Result<(f64, f64), String> {
+    fn assemble(&mut self, dt: f64, old: &[V]) -> Result<(f64, f64), AssemblyError> {
         #[cfg(feature = "cuda")]
         if let Some(metric) = self.device.as_ref().and_then(|d| d.metric.as_ref()) {
             let audit = metric.verifying();
@@ -482,15 +520,19 @@ impl Model {
         self.host_system(dt, old)
     }
 
-    fn add_wells(&mut self) -> Result<(), String> {
+    fn add_wells(&mut self) -> Result<(), AssemblyError> {
         for w in &mut self.wells {
-            let first = w.cells().next().ok_or("well has no active connections")?;
-            w.assemble(&self.props, self.laws.pvt(first), &mut self.sys)?;
+            let first = w
+                .cells()
+                .next()
+                .ok_or_else(|| "well has no active connections".to_owned())?;
+            w.assemble(&self.props, self.laws.pvt(first), &mut self.sys)
+                .map_err(AssemblyError::Well)?;
         }
         Ok(())
     }
 
-    fn host_system(&mut self, dt: f64, old: &[V]) -> Result<(f64, f64), String> {
+    fn host_system(&mut self, dt: f64, old: &[V]) -> Result<(f64, f64), AssemblyError> {
         let sys = &mut self.sys;
         sys.a.fill(Block::default());
         for (i, v) in self.props.iter_mut().enumerate() {
@@ -520,7 +562,13 @@ impl Model {
         }
         Ok(self.sys.solve(tol, LIMIT).is_some())
     }
-    fn step(&mut self, dt: f64, old: &[V], opt: &Options) -> Result<bool, String> {
+    fn step(
+        &mut self,
+        target: f64,
+        old: &[V],
+        opt: &Options,
+        predict: bool,
+    ) -> Result<bool, String> {
         #[cfg(feature = "cuda")]
         let host_damping = if let Some(device) = &mut self.device {
             device.start_attempt(&self.wells)?;
@@ -536,16 +584,34 @@ impl Model {
         let mut last = f64::INFINITY;
         let mut previous = f64::INFINITY;
         let mut damping: f64 = 1.;
-        const MAX_NEWTON: usize = 18;
-        for it in 0..=MAX_NEWTON {
+        // In continuation every intermediate equation uses the same
+        // accepted accumulation. Advance neither time nor tracer until
+        // the original target equation has converged.
+        let mut dt = if predict { target / 8. } else { target };
+        let max_newton = if predict { 96 } else { 18 };
+        for it in 0..=max_newton {
             let start = Instant::now();
-            let (cnv, mb) = self.assemble(dt, old)?;
+            let norms = self.assemble(dt, old);
             self.assembly += start.elapsed();
             self.assemblies += 1;
+            let (cnv, mb) = match norms {
+                Ok(values) => values,
+                Err(failure) => {
+                    failure.retry(it, opt.verbose)?;
+                    break;
+                }
+            };
             if opt.verbose {
                 eprintln!("dt {dt:.6} Newton {it} cnv {cnv:.3e} mb {mb:.3e}");
             }
             if cnv <= opt.cnv && mb <= opt.balance {
+                if dt < target {
+                    dt = (dt * 2.).min(target);
+                    damping = 1.;
+                    last = f64::INFINITY;
+                    previous = last;
+                    continue;
+                }
                 #[cfg(feature = "cuda")]
                 if let Some(device) = &mut self.device {
                     device.accepted(&mut self.props, &mut self.state)?;
@@ -558,7 +624,7 @@ impl Model {
                 self.stats.accepted += 1;
                 return Ok(true);
             }
-            if !cnv.is_finite() || it == MAX_NEWTON {
+            if !cnv.is_finite() || it == max_newton {
                 break;
             }
             if host_damping {
@@ -646,6 +712,10 @@ impl Model {
     ) -> Result<Vec<Step>, String> {
         let mut day = progress.day;
         self.tracer.flow_tracers = run.flow_tracers;
+        let mut audit = run
+            .audit_tracer
+            .as_deref()
+            .map(|name| Audit::new(name, self.pv.len(), &self.faces));
         let mut reports = Vec::new();
         let mut old = vec![V::default(); self.props.len()];
         let (_, mut average) = self.accepted_totals(&mut old);
@@ -727,7 +797,15 @@ impl Model {
                 let mut start_newton = self.stats.newton;
                 let mut cut = false;
                 let tolerances = if tracking { &transport_options } else { opt };
-                while !self.step(dt, &old, tolerances)? {
+                while !self.step(dt, &old, tolerances, false)? {
+                    if !cut && run.endpoint_continuation {
+                        self.stats.rejected += 1;
+                        self.state.copy_from_slice(&previous);
+                        self.wells.clone_from(&wells);
+                        if self.step(dt, &old, tolerances, true)? {
+                            break;
+                        }
+                    }
                     cut = true;
                     start_newton = self.stats.newton;
                     self.stats.rejected += 1;
@@ -747,6 +825,10 @@ impl Model {
                 // the accepted water fluxes before advancing hysteresis.
                 let start = Instant::now();
                 let sea = self.transport_sea(dt, run.backend)?;
+                let diagnostic = audit
+                    .as_mut()
+                    .map(|a| a.advance(dt, &self.pv, &self.props, &self.faces, &self.wells))
+                    .transpose()?;
                 self.transport += start.elapsed();
                 for (i, &s) in self.state.iter().enumerate() {
                     self.laws.accept(i, s);
@@ -791,6 +873,7 @@ impl Model {
                     reports.push(Step {
                         completions: emit(self, day, report),
                         sea,
+                        audit: diagnostic,
                         day,
                         report,
                         pressure: average[0],
@@ -886,6 +969,22 @@ pub fn simulate(
         wells::read_schedule(path, &r, run.intervals)?
     };
     let first = schedule.first().ok_or("no dates requested")?;
+    if run.endpoint_continuation && (run.backend != Backend::Cpu || run.endpoints.is_empty()) {
+        return Err("endpoint continuation requires CPU and replay endpoints".into());
+    }
+    if let Some(name) = &run.audit_tracer {
+        if !run.flow_tracers
+            || run.backend != Backend::Cpu
+            || run.restart.is_some()
+            || run.eclipse_restart.is_some()
+            || !first.tracer_names().any(|n| n == name)
+        {
+            return Err(
+                "tracer audit requires a declared species, CPU, --flow-tracers and a fresh history"
+                    .into(),
+            );
+        }
+    }
     if schedule.iter().any(|entry| entry.vappars != first.vappars) {
         return Err("changing VAPPARS between intervals is unsupported".into());
     }
@@ -1095,6 +1194,24 @@ pub fn simulate(
 mod tests {
     use super::*;
     use crate::fluid::{c, D};
+
+    #[test]
+    fn only_intermediate_well_failures_allow_a_new_timestep() {
+        let well = || AssemblyError::Well("no bracket at the pressure limit".into());
+        assert!(well().retry(1, false).is_ok());
+        assert_eq!(
+            well().retry(0, false).unwrap_err(),
+            "no bracket at the pressure limit"
+        );
+        for it in [0, 1, 18] {
+            assert_eq!(
+                AssemblyError::from("backend failed".to_owned())
+                    .retry(it, false)
+                    .unwrap_err(),
+                "backend failed"
+            );
+        }
+    }
 
     #[test]
     fn producer_feedback_sees_opposing_fronts_and_resets_after_shut_in() {

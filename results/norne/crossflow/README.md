@@ -175,3 +175,44 @@ modal run bench/norne/crossflow_gpu.py --modes replay,shutdown,fast,event
 python3.12 bench/norne/crossflow.py --collect "$cpu_dir" --prefix cpu --modes replay shutdown event refined
 python3.12 bench/norne/crossflow.py --collect "$gpu_dir" --prefix gpu
 ```
+
+## Completion order after workovers
+
+This follow-up retains every earlier measurement above. The METRIC
+schedule now follows the [default TRACK path](https://github.com/OPM/opm-common/blob/release%2F2024.10%2Ffinal/opm/input/eclipse/Schedule/Well/WellConnections.cpp#L899-L951)
+through the connections. At B-1H the new heel precedes the older toe.
+The datum stays at the original first perforation. At day 685 B-1H oil
+production changed from 3,949.47 to 3,856.94 standard m³/day. The
+refined Flow summary reports 3,857.82. Both inject 6,898,000 standard m³
+of HTO at C-1H. These are results of the general path calculation. No
+well-specific corrections enter the simulator.
+
+| CPU history | Steps | Rejected | Simulation s | Process s | RSS KiB | Stopped BHP RMSE, bar | Field HTO |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Original replay | 389 | 84 | 419.11 | 419.65 | 146,724 | 0.421 | −0.142% |
+| Refined replay | 1,525 | 41 | 882.03 | 882.58 | 147,900 | 0.483 | −1.293% |
+| Independent events | 1,996 | 35 | 820.07 | 820.79 | 148,868 | 0.497 | −1.252% |
+
+Each row uses 575 common connected stops. The original replay uses the
+original Flow reference. The other rows use the refined reference.
+The refined B-2H production difference changed from −1,881.51 to
+−1,641.08 standard m³, of which +123.08 came from the water rate and
+−1,764.16 from concentration. The total refined HTO difference grew
+from −1.267% to −1.293%. The 1% screen still fails. See the
+[separate HTO mass and linear solver audit](../transport/README.md).
+
+The three `cpu-track-*` files use source digest prefix `12fce6c62634`,
+one AMD family 25 model 1 Modal vCPU, 4 GiB, Rust release mode, one AMG
+thread and one run per configuration without warm-up. Setup and output
+are included in process time. No speed comparison is implied across hosts.
+The input manifest, command, tolerances and reference grids are unchanged.
+The replay also exercises recovery from an unbracketable injection rate
+during a Newton correction on the way to day 1,941.
+
+To regenerate in a separate checkout, run the following after obtaining
+the Norne inputs. The first line uses three paid CPU workers.
+
+```sh
+modal run bench/norne/crossflow_cpu.py --modes replay,refined,event
+python3.12 bench/norne/crossflow.py --collect "$cpu_dir" --prefix cpu-track --modes replay refined event
+```

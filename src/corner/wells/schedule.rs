@@ -14,6 +14,8 @@ pub(in crate::corner) struct DeclarationOrder {
     pub wells: Vec<(String, String)>,
     pub groups: Vec<(String, String)>,
     pub stop: usize,
+    specifications: HashMap<String, Vec<String>>,
+    heads: HashMap<String, [usize; 2]>,
 }
 
 impl DeclarationOrder {
@@ -28,7 +30,9 @@ impl DeclarationOrder {
             "WELSPECS" => {
                 let group = field(r, 1, "FIELD");
                 self.group(group);
-                self.wells.push((r[0].into(), group.into()));
+                if !self.wells.iter().any(|(name, _)| name == r[0]) {
+                    self.wells.push((r[0].into(), group.into()));
+                }
             }
             "GRUPTREE" => {
                 let parent = field(r, 1, "FIELD");
@@ -104,6 +108,30 @@ fn shut(status: &str) -> Result<bool, String> {
     }
 }
 
+/// Default TRACK ordering follows the nearest I,J location from the wellhead,
+/// breaking ties by vertical distance from the previous connection. A new
+/// heel can precede every original completion after a workover.
+pub(super) fn track(perfs: &mut [Perf], mut head: [usize; 2], ij: impl Fn(usize) -> [usize; 2]) {
+    let mut depth = 0.;
+    for pos in 0..perfs.len().saturating_sub(1) {
+        let distance = |p: &Perf| {
+            let [i, j] = ij(p.cell);
+            let dx = i.abs_diff(head[0]) as u128;
+            let dy = j.abs_diff(head[1]) as u128;
+            (dx * dx + dy * dy, (p.depth - depth).abs())
+        };
+        let mut next = pos;
+        for k in pos + 1..perfs.len() {
+            if distance(&perfs[k]) < distance(&perfs[next]) {
+                next = k;
+            }
+        }
+        perfs.swap(pos, next);
+        head = ij(perfs[pos].cell);
+        depth = perfs[pos].depth;
+    }
+}
+
 impl Well {
     fn status(&mut self, status: &str) -> Result<(), String> {
         self.stop = status == "STOP";
@@ -158,24 +186,55 @@ impl Interval {
         self.restart_requested
     }
 
-    fn record(&mut self, key: &str, r: &[&str], grid: &Grid) -> Result<(), String> {
+    fn record(
+        &mut self,
+        key: &str,
+        r: &[&str],
+        grid: &Grid,
+        order: &mut DeclarationOrder,
+    ) -> Result<(), String> {
         if matches!(key, "GRUPTREE" | "GCONINJE" | "GCONPROD") {
             return self.groups.record(key, r);
         }
         let name = r[0];
         let well = self.wells.iter_mut().find(|w| w.name == name);
         if key == "WELSPECS" {
-            if name.is_empty() || well.is_some() || field(r, 9, "YES") != "YES" {
+            if name.is_empty() || field(r, 9, "YES") != "YES" {
                 return Err(format!("unsupported WELSPECS for {name:?}"));
             }
+            // An explicit reference change reuses the original well slot.
+            // Compare all other fields, ignoring trailing default markers.
+            let datum = r
+                .get(4)
+                .filter(|s| !s.is_empty())
+                .map(|s| num(s))
+                .transpose()?;
+            let mut spec: Vec<_> = r.iter().map(|s| s.to_string()).collect();
+            if spec.len() > 4 {
+                spec[4].clear();
+            }
+            while spec.last().is_some_and(String::is_empty) {
+                spec.pop();
+            }
+            if let Some(w) = well {
+                if datum.is_none() || order.specifications.get(name) != Some(&spec) {
+                    return Err(format!(
+                        "only explicit WELSPECS datum updates supported for {name}"
+                    ));
+                }
+                w.datum = datum;
+                return Ok(());
+            }
+            let head = [
+                index(field(r, 2, ""), grid.dims[0])?,
+                index(field(r, 3, ""), grid.dims[1])?,
+            ];
+            order.heads.insert(name.into(), head);
+            order.specifications.insert(name.into(), spec);
             self.wells.push(Well {
                 name: name.to_owned(),
                 group: field(r, 1, "FIELD").to_owned(),
-                datum: r
-                    .get(4)
-                    .filter(|s| !s.is_empty())
-                    .map(|s| num(s))
-                    .transpose()?,
+                datum,
                 ..Default::default()
             });
             return Ok(());
@@ -385,7 +444,7 @@ impl Interval {
                         break;
                     }
                     if key != "WRFTPLT" {
-                        self.record(key, &r, grid)?;
+                        self.record(key, &r, grid, order)?;
                         if schedule.len() < order.stop {
                             order.record(key, &r);
                         }
@@ -426,7 +485,7 @@ impl Interval {
                             return Err("DATES must increase strictly after START".into());
                         }
                         self.days = day;
-                        schedule.push(self.snapshot(grid)?);
+                        schedule.push(self.snapshot(grid, order)?);
                     }
                 }
                 "END" => break,
@@ -441,7 +500,7 @@ impl Interval {
         Ok(())
     }
 
-    fn snapshot(&mut self, grid: &Grid) -> Result<Self, String> {
+    fn snapshot(&mut self, grid: &Grid, order: &DeclarationOrder) -> Result<Self, String> {
         if self.drsdt.is_some() {
             return Err("active DRSDT not supported in metric history".into());
         }
@@ -460,7 +519,6 @@ impl Interval {
             }
         }
         let mut result = self.clone();
-        let plane = grid.dims[0] * grid.dims[1];
         result.wells.retain_mut(|w| {
             if w.shut {
                 result.shut_wells.push(w.name.clone());
@@ -475,21 +533,14 @@ impl Interval {
                     w.control = Control::Stopped;
                 }
             }
-            // Workovers can add a shallower interval to a vertical leg
-            // before a lateral step (C-4H). Traverse columns in order of
-            // first appearance and each leg from top to bottom. Only sort
-            // the snapshot, so WELOPEN still sees the original ordinals.
-            let column = |p: &Perf| grid.cells[p.cell].global % plane;
-            let mut first = HashMap::with_capacity(w.perf.len());
-            for (i, p) in w.perf.iter().enumerate() {
-                first.entry(column(p)).or_insert(i);
-            }
-            w.perf.retain(|p| !p.shut);
-            w.perf.sort_by(|a, b| {
-                first[&column(a)]
-                    .cmp(&first[&column(b)])
-                    .then_with(|| a.depth.total_cmp(&b.depth))
+            // Closed connections still define the path to an open leg.
+            // Reorder the snapshot only. WELOPEN uses declaration ordinals.
+            let [nx, ny, _] = grid.dims;
+            track(&mut w.perf, order.heads[&w.name], |cell| {
+                let global = grid.cells[cell].global;
+                [global % nx, global / nx % ny]
             });
+            w.perf.retain(|p| !p.shut);
             true
         });
         result.groups.allocate(&mut result.wells)?;

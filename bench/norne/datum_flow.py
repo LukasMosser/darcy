@@ -19,7 +19,7 @@ SCHEDULE = "INCLUDE/BC0407_HIST01122006.SCH"
 OUT = Path(".data/norne-datum-flow")
 
 
-def payload():
+def payload(workover=False):
     files = runpy.run_path("bench/norne/full_flow.py")["payload"]()
     raw = zlib.decompress(files[SCHEDULE])
     dates = list(re.finditer(rb"(?m)^DATES\s*\n[^\n]+/\s*\n/", raw))
@@ -32,6 +32,8 @@ def payload():
         raw = raw[:pos] + f"TSTEP\n {4 * days - 1}*0.25 /\n\n".encode() + raw[pos:]
     if re.sub(rb"(?m)^TSTEP\n \d+\*0\.25 /\n\n", b"", raw) != baseline:
         raise ValueError("changed controls")
+    if workover:
+        raw = runpy.run_path("bench/norne/workover.py")["at_connection"](raw)
     files[SCHEDULE] = zlib.compress(raw, 1)
     return files
 
@@ -58,7 +60,7 @@ def subset(path):
     max_containers=1,
     single_use_containers=True,
 )
-def reference(files):
+def reference(files, refined):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         for name, chunk in files.items():
@@ -66,8 +68,18 @@ def reference(files):
             dst.parent.mkdir(exist_ok=True, parents=True)
             dst.write_bytes(zlib.decompress(chunk))
         helper = runpy.run_path(str(root / "bench/norne/history_flow.py"))
-        stats, log = helper["trial"](root, [])
-        stats["command"] = helper["FLOW"]
+        options = (
+            [
+                "--solver-max-time-step-in-days=3",
+                "--tolerance-cnv=0.0001",
+                "--tolerance-cnv-relaxed=0.0001",
+                "--tolerance-mb-relaxed=1e-7",
+            ]
+            if refined
+            else []
+        )
+        stats, log = helper["trial"](root, options)
+        stats["command"] = helper["FLOW"] + options
         stats["package"] = subprocess.check_output(
             ["dpkg-query", "-W", "-f=${Version}", "libopm-simulators-bin"], text=True
         ).strip()
@@ -89,15 +101,18 @@ def reference(files):
 
 
 @app.local_entrypoint()
-def main():
-    files = payload()
-    stats, outputs = reference.remote(files)
+def main(workover: bool = False, refined: bool = False):
+    out = Path(".data/norne-workover-flow") if workover else OUT
+    if refined:
+        out = out.with_name(out.name + "-refined")
+    files = payload(workover)
+    stats, outputs = reference.remote(files, refined)
     stats["input_sha256"] = {
         k: hashlib.sha256(zlib.decompress(files[k])).hexdigest()
         for k in (DECK, SCHEDULE)
     }
-    OUT.mkdir(parents=True, exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
     for ext, chunk in outputs.items():
-        (OUT / DECK).with_suffix(ext).write_bytes(zlib.decompress(chunk))
-    (OUT / "timing.json").write_text(json.dumps(stats, indent=2) + "\n")
+        (out / DECK).with_suffix(ext).write_bytes(zlib.decompress(chunk))
+    (out / "timing.json").write_text(json.dumps(stats, indent=2) + "\n")
     print(stats)

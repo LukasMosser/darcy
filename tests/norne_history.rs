@@ -156,7 +156,9 @@ fn all_dates_controls_and_tracer_mass_after_retries() {
     assert!(well(1018, "D-1H").rates[0] > 0.);
     assert!(well(1024, "D-1H").bhp > 1.01325);
     // A constrained water injector changes phase twice within 18 days.
-    for day in [1882, 1883, 1901, 2521] {
+    // Day 1941 used to abort after a transient Newton correction made
+    // the limiting injector rate unbracketable on the coarse replay.
+    for day in [1882, 1883, 1901, 1941, 2521] {
         let w = well(day, "C-1H");
         assert!(w.water_injector && w.rates[1] < 0.);
         assert_eq!(w.bhp, 600.);

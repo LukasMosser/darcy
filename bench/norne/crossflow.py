@@ -158,6 +158,8 @@ def extract_darcy(label, path):
     if mode == "refined":
         meta["HTO_well_production"] = well_production(rows, "HTO")
         meta["HTO_B2H"] = producer_series(rows)
+        if label == "cpu-track-refined":
+            meta["pulse"] = pulse(rows)
     reports = [r for r in rows if r["report"]]
     selected = fc.project(reports)
     for old, keep in zip(reports, selected, strict=True):
@@ -196,6 +198,17 @@ def transients(by_day):
                 raise ValueError(f"flowing in stop window {well} on {t}")
             data.append([well, t, r["WBHP_" + well]])
     return data
+
+
+def pulse(rows):
+    """Summary values at the first HTO pulse, before tracer breakthrough."""
+    (row,) = [s for s in rows if s["TIME"] == 685]
+    keys = ("WOPR_B-1H", "WBHP_B-1H", "WBHP_B-2H", "WWIR_C-1H", "FTITHTO")
+    if not all(math.isfinite(row[k]) for k in keys) or not math.isclose(
+        row["FTITHTO"], 6_898_000, rel_tol=1e-7
+    ):
+        raise ValueError("invalid first HTO pulse")
+    return {k: row[k] for k in keys}
 
 
 def flow_work(log, attempts, accepted):
@@ -352,6 +365,9 @@ def compare():
         "cpu-shutdown",
         "cpu-event",
         "cpu-refined",
+        "cpu-track-event",
+        "cpu-track-refined",
+        "cpu-track-replay",
     }:
         raise ValueError("missing or unrecognized run in crossflow archive")
     for label, path in {
@@ -450,7 +466,9 @@ if __name__ == "__main__":
         type=Path,
         help="Directory containing fast, event, replay and shutdown results",
     )
-    parser.add_argument("--prefix", choices=("gpu", "cpu", "cpu-before"), default="cpu")
+    parser.add_argument(
+        "--prefix", choices=("gpu", "cpu", "cpu-before", "cpu-track"), default="cpu"
+    )
     parser.add_argument(
         "--modes", nargs="+", choices=(*MODES, "refined"), default=MODES
     )

@@ -1,5 +1,6 @@
 //! Passive water-tracer transport on the accepted black-oil water fluxes.
 //! The tracer has no effect on the pressure or saturation equations.
+pub(super) mod audit;
 use super::wells::Well;
 use crate::{fluid::Props, model::Face};
 use std::collections::BTreeMap;

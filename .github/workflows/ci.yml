@@ -78,6 +78,8 @@ jobs:
           python3 bench/norne/shutdown.py
           python3 bench/norne/crossflow.py
           python3 bench/norne/datum.py
+          python3 bench/norne/workover.py
+          python3 bench/norne/tracer_audit.py
           python3 bench/norne/eclipse.py
           python3 bench/scorecard.py
           python3 bench/scale/check.py --check > /dev/null

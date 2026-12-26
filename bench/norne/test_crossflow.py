@@ -131,6 +131,25 @@ class Crossflow(unittest.TestCase):
         with self.assertRaises(ValueError):
             c.well_production(points, "HTO")
 
+    def test_track_workover_and_actual_producer_integral(self):
+        base, flow = c.load(c.OUT / "flow-events.json")
+        meta, rows = c.load(c.OUT / "cpu-track-refined.json")
+        self.assertAlmostEqual(meta["pulse"]["WOPR_B-1H"], 3857.82421875, delta=1)
+        self.assertAlmostEqual(meta["pulse"]["FTITHTO"], 6898000, delta=1e-6)
+        pair = c.comparison(rows, flow)
+        self.assertLess(pair["bhp"]["both_zero_rate"]["rmse_bar"], 0.5)
+        self.assertEqual(set(c.outside_tracer_screen(pair, "refined")), {"HTO"})
+        parts = c.attribute(meta["HTO_B2H"], base["HTO_B2H"])
+        self.assertAlmostEqual(parts["net"], -1641.0794, places=3)
+        self.assertAlmostEqual(
+            parts["net"],
+            meta["HTO_well_production"]["B-2H"] - base["HTO_well_production"]["B-2H"],
+            places=5,
+        )
+        self.assertLess(abs(parts["net"]), 1700)
+        with self.assertRaises(ValueError):
+            c.pulse([{"TIME": 685, **meta["pulse"], "FTITHTO": 0}])
+
     def test_hto_attribution_retains_retries_and_balances_products(self):
         data = c.load(c.OUT / "cpu-refined.json")[0]["HTO_B2H"]
         ref = c.load(c.OUT / "flow-events.json")[0]["HTO_B2H"]

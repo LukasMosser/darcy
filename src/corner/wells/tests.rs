@@ -473,7 +473,7 @@ fn norne_workovers() {
 fn norne_gas_water_cycles() {
     let path = ".data/norne/NORNE_ATW2013.DATA";
     let r = Reservoir::read(path).unwrap();
-    let schedule = read_schedule(path, &r, 40).unwrap();
+    let schedule = read_schedule(path, &r, 60).unwrap();
     let well_at = |day: u32, name: &str| {
         schedule
             .iter()
@@ -483,6 +483,17 @@ fn norne_gas_water_cycles() {
             .iter()
             .find(|w| w.name == name)
     };
+    // The new heel must precede the original toe. The two completions
+    // in (18,49) follow the closest depth from (18,48,15), deep first.
+    let producer = well_at(685, "B-1H").unwrap();
+    assert_eq!(
+        producer.perf.iter().map(|p| p.wi).collect::<Vec<_>>(),
+        [
+            25.620, 65.351, 206.584, 139.254, 134.824, 99.806, 34.720, 19.976, 51.570, 146.533,
+            80.994, 101.426, 305.155, 425.169
+        ]
+    );
+    assert_eq!(producer.datum, Some(producer.perf[6].depth));
     let before = well_at(414, "C-4H").unwrap();
     let stop = well_at(421, "C-4H").unwrap();
     assert_eq!(stop.datum, before.datum);
@@ -832,4 +843,76 @@ fn stopped_water_injector_retains_liquid_above_circulating_gas() {
             assert!((a.q[k] - b.q[k]).abs() < 1e-8);
         }
     }
+}
+
+#[test]
+fn track_follows_a_new_heel_and_breaks_horizontal_ties_from_previous_depth() {
+    // Workover adds two heel connections after three older toe connections.
+    // At the toe the deeper block is closer to the previous perforation.
+    let ij = [[5, 1], [5, 1], [6, 1], [2, 1], [3, 1]];
+    let mut perf: Vec<_> = [90., 108., 87., 100., 110.]
+        .into_iter()
+        .enumerate()
+        .map(|(cell, depth)| Perf {
+            cell,
+            depth,
+            ..Default::default()
+        })
+        .collect();
+    schedule::track(&mut perf, [1, 1], |i| ij[i]);
+    assert_eq!(
+        perf.iter().map(|p| p.cell).collect::<Vec<_>>(),
+        [3, 4, 1, 0, 2]
+    );
+}
+
+#[test]
+fn pressure_reference_change_keeps_control_and_restart_slot() {
+    let r = column();
+    let path = std::env::temp_dir().join(format!("darcy-reference-{}.DATA", std::process::id()));
+    let schedule = "
+SCHEDULE
+WELSPECS
+ W FIELD 1 1 1* OIL 7* /
+/
+COMPDAT
+ W 1 1 1 2 OPEN 1* 1 /
+/
+WCONINJE
+ W GAS OPEN RATE 0 1* 600 /
+/
+DATES
+ 1 MAR 2000 /
+/
+WELOPEN
+ W SHUT 1 1 1 /
+/
+WELSPECS
+ W FIELD 1 1 105 OIL /
+/
+DATES
+ 2 MAR 2000 /
+/
+";
+    let mut order = DeclarationOrder::default();
+    order.stop = 2;
+    std::fs::write(&path, schedule).unwrap();
+    let steps = read_with_order(&path, &r, 2, &mut order).unwrap();
+    assert_eq!(order.wells, [("W".to_owned(), "FIELD".to_owned())]);
+    assert_eq!(steps[0].wells[0].datum, Some(95.));
+    let w = &steps[1].wells[0];
+    assert_eq!(w.datum, Some(105.));
+    assert_eq!(w.cells().collect::<Vec<_>>(), [1]);
+    assert!(w.injector() && w.stopped());
+    assert_eq!(w.limit, 600.);
+    for changed in [
+        "G 1 1 105 OIL",
+        "FIELD 1 1 1* OIL",
+        "FIELD 1 1 105 GAS",
+        "FIELD 1 1 NaN OIL",
+    ] {
+        std::fs::write(&path, schedule.replace("FIELD 1 1 105 OIL", changed)).unwrap();
+        assert!(read_schedule(&path, &r, 2).is_err());
+    }
+    std::fs::remove_file(path).unwrap();
 }

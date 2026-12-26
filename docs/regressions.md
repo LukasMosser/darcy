@@ -58,12 +58,18 @@ tables, missing `PPCW`, standard-only records and native handoff.
 | A nonpositive pressure pivot aborts the H100 replay. | [CUDA status test](../src/blackoil/linear.rs) allows a numerical retry and preserves fatal graph errors. [Live GPU replay](../tests/norne_history.rs) and [offline histories](../bench/norne/test_crossflow.py) require the last day, cutbacks and tracer totals. |
 | Gross tracer returns are silently reinjected, double counted, or omitted. | [Well source tests](../src/corner/wells/tests.rs) cover zero net rate, producer crossflow and the low-water cutoff. The [archive checks](../bench/norne/test_crossflow.py) perturb individual rates, totals, returns and opening balances. |
 | A water injector uses the density of gas circulating below its stagnant column. A BHP jump obscures agreement at the open perforations. | [Stopped water injector](../src/corner/wells/tests.rs), [completion export](../tests/restart.rs) and [C-4H checks](../bench/norne/test_datum.py) cover both effects. |
+| A new heel was traversed after the original toe. This distorted B-1H connection pressures and phase rates. | [TRACK ordering](../src/corner/wells/tests.rs) checks nearest-column selection, a vertical tie and all 14 Norne B-1H connections on day 685. |
+| A C-4H reference change could duplicate a restart well or replace a control. | [Schedule tests](../src/corner/wells/tests.rs) check well identity, old and new datums and invalid edits. The [paired experiment](../bench/norne/test_workover.py) covers all 28 observations and both pressure references. |
+| A transient Newton correction left no bracket for C-1H injection at 600 bar, aborting the interval ending on day 1,941. | [Failure classification](../src/corner/history.rs) separates retriable trials from bad initial states and backend errors. The [coarse replay](../tests/norne_history.rs) checks the pressure cap, phase and seven tracer ledgers. |
 | A rejected Flow trial makes the log count exceed the summary row count. Missing transient points make scores look better. Modal rejects a generator with a retry argument. | [Crossflow tests](../bench/norne/test_crossflow.py) check the attempt ledger, all 496 timestamps and the bounded worker definition. |
 
 The [refined Flow replay](../results/norne/crossflow/README.md) still
 exceeds the 1% HTO production screen. A regression requires the failure
 to remain visible in the archive and reconciles the B-2H contribution
-against all producing wells. Run the live validator to assess a new build.
+against all producing wells. The [independent HTO audit](../results/norne/transport/README.md)
+checks the serial Flow linear solution, B-2H well rate integral, signed
+mass discrepancy and physical ledger separately. The original acceptance
+thresholds still apply to the conservative solution.
 
 ## Benchmark and release integrity
 

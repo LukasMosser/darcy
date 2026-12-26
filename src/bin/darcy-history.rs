@@ -13,7 +13,7 @@ const USAGE: &str = concat!(
     "darcy-history DECK.DATA [--intervals N | --all] [--gpu | --gpu-host-wells | --gpu-host-tracer | --gpu-assembly | --gpu-linear | --verify-assembly] ",
     "[--restart FILE | --eclipse-restart FILE --restart-report N] [--unrst FILE] [--checkpoint FILE [--checkpoint-every N]] [--checkpoint-at N] [--reports-only] ",
     "[--max-dt DAYS] [--endpoints FILE | --legacy-steps | --newton-only | --field-tracer | --event-steps] [--tracer-max-dt DAYS] [--cells FILE] [--snapshots DIR] [--verbose] ",
-    "[--flow-tracers] [--completion-history] [--cnv FLOAT] [--balance FLOAT] [--linear-tolerance FLOAT]"
+    "[--flow-tracers] [--audit-tracer NAME] [--endpoint-continuation] [--completion-history] [--cnv FLOAT] [--balance FLOAT] [--linear-tolerance FLOAT]"
 );
 
 fn cells_csv(path: &Path, cells: &[Sample]) -> std::io::Result<()> {
@@ -29,7 +29,7 @@ fn cells_csv(path: &Path, cells: &[Sample]) -> std::io::Result<()> {
     out.flush()
 }
 
-fn summary(result: &Solution) -> Result<(), String> {
+fn summary(result: &Solution, run: &HistoryOptions) -> Result<(), String> {
     let s = &result.stats;
     #[cfg(not(feature = "cuda"))]
     let (levels, cycles) = (0, 0);
@@ -54,6 +54,18 @@ fn summary(result: &Solution) -> Result<(), String> {
         r#"{{"active":{},"threshold_faces":{},"accepted":{},"rejected":{},"newton":{},"linear":{},"levels":{levels},"cycles":{cycles},"#,
         s.active, result.threshold_faces, s.accepted, s.rejected, s.newton, s.linear
     );
+    if let Some(name) = &run.audit_tracer {
+        if !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+        {
+            return Err("unsupported tracer audit name".into());
+        }
+        println!(r#""audit_species":"{name}","audit_tolerance":0.01,"#);
+    }
+    if run.endpoint_continuation {
+        println!(r#""endpoint_continuation":true,"#);
+    }
     println!(
         r#""assembly_s":{},"assemblies":{},"gpu_assemblies":{},"max_matrix_difference":{},"max_residual_difference":{},"#,
         result.assembly.as_secs_f64(),
@@ -105,6 +117,15 @@ fn summary(result: &Solution) -> Result<(), String> {
             r#","report":{},"FGIR":{},"FGIT":{}"#,
             step.report, step.injection[2], step.injected[2]
         );
+        if let Some(a) = &step.audit {
+            print!(
+                r#","audit_injected":{},"audit_inventory":{},"audit_lost":{},"audit_clipped":{},"audit_produced":{},"audit_reduction":{}"#,
+                a.injected, a.inventory, a.lost, a.clipped, a.produced, a.reduction
+            );
+            for (w, rate) in step.wells.iter().zip(&a.rates) {
+                print!(r#","audit_rate_{}":{}"#, w.name, rate);
+            }
+        }
         let sea = &step.sea;
         print!(
             r#","sea_crossflow_loss":{},"sea_opening_balance":{}"#,
@@ -279,6 +300,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--field-tracer" => run.field_tracer = true,
             "--completion-history" => run.completion_history = true,
             "--flow-tracers" => run.flow_tracers = true,
+            "--endpoint-continuation" => run.endpoint_continuation = true,
+            "--audit-tracer" => run.audit_tracer = Some(args.next().ok_or(USAGE)?),
             "--event-steps" => run.event_steps = true,
             "--tracer-max-dt" => tracer_cap = Some(args.next().ok_or(USAGE)?.parse()?),
             "--verbose" => opt.verbose = true,
@@ -326,6 +349,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(path) = cells {
         cells_csv(Path::new(&path), &result.cells)?;
     }
-    summary(&result)?;
+    summary(&result, &run)?;
     Ok(())
 }

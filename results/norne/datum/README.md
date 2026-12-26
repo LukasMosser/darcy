@@ -93,3 +93,58 @@ python3.12 bench/norne/datum.py --collect
 
 Norne data © 2015 Statoil, licensed under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)
 and [DbCL 1.0](https://opendatacommons.org/licenses/dbcl/1-0/).
+
+## Explicit pressure reference after recompletion
+
+A second experiment changes only the reference depth in a repeated
+`WELSPECS` record after the replacement `COMPDAT`. Both simulators start
+from EQUIL. The modified deck stops before production resumes. This
+isolates the reporting effect without applying the original 600 bar
+flowing limit at a new depth. No pressure from Flow enters Darcy.
+
+| Datum in both simulators | 28-sample BHP RMSE (bar) | Peak absolute difference (bar) |
+|---|---:|---:|
+| Original 2,542.873 m | 6.880764 | 10.523844 |
+| First open connection, 2,675.734 m | 0.000107 | 0.000287 |
+
+These are all quarter-day observations in (414, 421]. Flow used the
+refined 3-day cap and strict convergence settings from the
+[full-history reference](../crossflow/README.md). Its original-datum
+head differs from the earlier trial above. Darcy used the first 196
+refined time targets and a tighter material balance tolerance of 1e-9.
+The reference shift changed Darcy's top connection pressure by at most
+7.2e-11 bar over the week. The [paired archive](workover.json) retains
+both raw BHP series, top pressure, signed rates and pressures for all
+five open connections on the four restart dates. Each reading contains
+elapsed days, Flow BHP, Darcy BHP and Darcy top pressure, in that order.
+
+The comparison verifies agreement at the physical connection. It leaves
+the original-datum pressure uncertainty visible. Predicting the stagnant
+column composition independently would require information about the
+wellbore fluid during the workover. The solver has no measured column
+composition and does not switch phases based on cancellation noise.
+
+### Reproduction
+
+Run `python3.12 bench/norne/workover.py` to check the committed archive.
+To regenerate it, fetch the pinned inputs, build a release binary and
+run the following from the repository root. The two Modal commands use
+paid CPU workers. There was one run per configuration with no warm-up.
+Darcy used one solver thread on Apple M1 Pro. Each Flow simulation used
+one Modal vCPU with 4 GiB. These are accuracy trials.
+
+```sh
+python3.12 bench/norne/workover.py --prepare
+awk '$1 <= 421' results/norne/crossflow/event-steps.txt > .data/workover-steps.txt
+export DARCY_AMG_THREADS=1
+for mode in workover original; do
+  folder=.data/norne-workover
+  if [ "$mode" = original ]; then folder=.data/norne; fi
+  target/release/darcy-history "$folder/NORNE_ATW2013.DATA" \
+    --intervals 32 --endpoints .data/workover-steps.txt --balance 1e-9 \
+    --flow-tracers --completion-history > ".data/$mode-tight.json"
+done
+modal run bench/norne/datum_flow.py --refined
+modal run bench/norne/datum_flow.py --workover --refined
+python3.12 bench/norne/workover.py --collect .
+```
