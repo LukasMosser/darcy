@@ -46,9 +46,16 @@ cargo build --release --locked --features cuda --bin darcy-cuda
 target/release/darcy-cuda .data/spe1/SPE1CASE1.DATA > spe1-gpu.csv
 target/release/darcy-cuda .data/spe3/SPE3CASE1.DATA > spe3-gpu.csv
 target/release/darcy-cuda .data/spe9/SPE9.DATA > spe9-gpu.csv
+target/release/darcy-cuda .data/spe10/SPE10-MOD01-01.DATA --preconditioner cpr-amg > model1.csv
 ```
 
 The general CPU and GPU solvers share the options above. Use `--repeat N` to rerun the entire simulation in one process and keep the last CSV.
+
+## SPE10 model 1 with GPU CPR-AMG
+
+The [Model 1 benchmark](results/model1/README.md) covers 8,000 days of gas displacement on 2,000 active cells. Darcy took a median **3.07 seconds** per H100 process. Final oil and gas production differed by −0.029% and +0.0095% from CPU Flow 2026.10. The comparison includes GPU and CPU runs of Flow and JutulDarcy, a CPU Darcy baseline, and errors over all 800 reports.
+
+The [three-phase pressure solver](docs/blackoil-cuda.md#choosing-the-gpu-preconditioner) supports block reduction on narrow matrices and aggregation AMG on wider graphs. See the [Norne initialization reference and industry benchmark guide](docs/industry-benchmarks.md) for field-scale requirements beyond the current Cartesian solver.
 
 ## SPE10 model 2 on NVIDIA GPUs
 

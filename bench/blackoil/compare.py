@@ -65,11 +65,12 @@ def check_days(case, name, days, expected):
             raise ValueError(f"{case} {name} report {i} has day {day}, expected {target}")
 
 
-def check_stats(case, name, meta, reports):
+def check_stats(case, name, meta, reports, *, cells=None):
     stats = meta.get("with_output")
     if isinstance(stats, dict):
         stats = stats.get("darcy", stats)
-    cells = 9000 if case == "SPE9" else (324 if case.startswith("SPE3") else 300)
+    if cells is None:
+        cells = 9000 if case == "SPE9" else (324 if case.startswith("SPE3") else 300)
     if (
         not isinstance(stats, dict)
         or stats.get("report_steps") != reports

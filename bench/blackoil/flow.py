@@ -12,7 +12,7 @@ image = modal.Image.from_registry(
 CASES = ("SPE1CASE1", "SPE1CASE2", "SPE3CASE1", "SPE3CASE2", "SPE9")
 
 
-def measure(command, trace=None):
+def measure(command, trace=None, gpu_markers=("DILU update", "DILU apply")):
     """Measure a single Linux child process, reading Flow's internal statistics."""
     import os
     import re
@@ -61,7 +61,7 @@ def measure(command, trace=None):
         stats["gpu_log"] = [
             x.strip() for x in log.splitlines() if "GPU: " in x or "Kernel tuning completed" in x
         ]
-        for marker in ("GPU: NVIDIA H100", "DILU update", "DILU apply"):
+        for marker in ("GPU: NVIDIA H100", *gpu_markers):
             if not any(marker in line for line in stats["gpu_log"]):
                 raise ValueError(f"Missing accelerator confirmation for {marker}")
     elif "DILU apply" in log and "Kernel tuning completed" in log:
@@ -70,12 +70,14 @@ def measure(command, trace=None):
     return stats
 
 
-def profile(path):
+def profile(path, kernels=("cuSolveLower", "cuSolveUpper")):
     records = []
     for line in path.read_text().splitlines():
         count, duration, name = line.split("\t")
         records.append({"kernel": name, "launches": int(count), "time_ns": int(duration)})
-    for kernel in ("cuSolveLower", "cuSolveUpper"):
+    if not any(r["time_ns"] > 0 for r in records):
+        raise RuntimeError("No device kernel activity")
+    for kernel in kernels:
         if not any(kernel in r["kernel"] and r["time_ns"] > 0 for r in records):
             raise RuntimeError(f"No device activity from {kernel} kernels")
     records.sort(key=lambda x: -x["time_ns"])

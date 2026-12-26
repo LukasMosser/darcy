@@ -1,0 +1,162 @@
+{
+  "cpu": {
+    "vendor_id": "AuthenticAMD",
+    "cpu family": "25",
+    "model": "1"
+  },
+  "gpu": "NVIDIA H100 80GB HBM3, 81559 MiB, 620.70.10",
+  "cuda": "12.8.1",
+  "rustc": "rustc 1.88.0 (6b00bc388 2025-06-23)",
+  "include_sha256": "edcf2cf6019a2f97d602cbf48b6662cc63ec1342118df14ab3fa4fc26c955e59",
+  "deck_sha256": "cde2a28f8042d1ddeef868994d5d7c9f5da5cb2b64e5d3dab3b6abdb25c3178f",
+  "source_sha256": "0415b990867d8735a49242ea7a731af66f968e7bcb2149ee3f9234c22c51a6fb",
+  "timeout_s": 95,
+  "trials": [
+    {
+      "flags": [
+        "10",
+        "--preconditioner",
+        "cpr-amg",
+        "--no-output",
+        "--verbose"
+      ],
+      "process_s": 1.2769385,
+      "peak_rss_kib": 1152860,
+      "user_s": 0.76,
+      "kernel_s": 0.49,
+      "exit": 0,
+      "last_attempt_start_day": 6.46486,
+      "linear_failures": 0,
+      "stats": {
+        "active_cells": 2000,
+        "report_steps": 1,
+        "accepted_steps": 18,
+        "rejected_steps": 15,
+        "newton_iterations": 263,
+        "linear_iterations": 303,
+        "max_cnv": 8.427178728350748e-05,
+        "max_balance": 9.812412655318781e-08,
+        "inventory_error": [
+          4.921446304050752e-07,
+          0.0,
+          -5.2363345547616996e-05
+        ],
+        "solver_s": 0.530418045,
+        "wall_s": 0.531648635,
+        "gpu_cpr": {
+          "method": "reduction",
+          "band": 20,
+          "levels": 7,
+          "cycles": 425
+        }
+      }
+    },
+    {
+      "flags": [
+        "10",
+        "--preconditioner",
+        "cpr-aggregation",
+        "--no-output",
+        "--verbose"
+      ],
+      "process_s": 0.7841471320000011,
+      "peak_rss_kib": 1152996,
+      "user_s": 0.38999999999999996,
+      "kernel_s": 0.38999999999999996,
+      "exit": 0,
+      "last_attempt_start_day": 7.92059,
+      "linear_failures": 0,
+      "stats": {
+        "active_cells": 2000,
+        "report_steps": 1,
+        "accepted_steps": 19,
+        "rejected_steps": 15,
+        "newton_iterations": 268,
+        "linear_iterations": 767,
+        "max_cnv": 8.395766616320878e-05,
+        "max_balance": 9.812412655318783e-08,
+        "inventory_error": [
+          4.4416194248288033e-07,
+          0.0,
+          -4.314713645253528e-05
+        ],
+        "solver_s": 0.547681973,
+        "wall_s": 0.548945046,
+        "gpu_cpr": {
+          "method": "aggregation",
+          "band": 0,
+          "levels": 4,
+          "cycles": 1470
+        }
+      }
+    },
+    {
+      "flags": [
+        "10",
+        "--preconditioner",
+        "dilu",
+        "--no-output",
+        "--verbose"
+      ],
+      "process_s": 23.599501305000004,
+      "peak_rss_kib": 1152700,
+      "user_s": 22.79,
+      "kernel_s": 0.45999999999999996,
+      "exit": 0,
+      "last_attempt_start_day": 9.61229,
+      "linear_failures": 192,
+      "stats": {
+        "active_cells": 2000,
+        "report_steps": 1,
+        "accepted_steps": 195,
+        "rejected_steps": 203,
+        "newton_iterations": 951,
+        "linear_iterations": 43003,
+        "max_cnv": 9.591558859788559e-05,
+        "max_balance": 9.911910118922787e-08,
+        "inventory_error": [
+          -1.4479456831632492e-06,
+          0.0,
+          -9.617036107915947e-05
+        ],
+        "solver_s": 23.367893308,
+        "wall_s": 23.369129398
+      }
+    },
+    {
+      "flags": [
+        "--preconditioner",
+        "cpr-aggregation",
+        "--no-output"
+      ],
+      "process_s": 31.151277154999995,
+      "peak_rss_kib": 1153192,
+      "user_s": 30.25,
+      "kernel_s": 0.38999999999999996,
+      "exit": 0,
+      "stats": {
+        "active_cells": 2000,
+        "report_steps": 800,
+        "accepted_steps": 2693,
+        "rejected_steps": 1231,
+        "newton_iterations": 30164,
+        "linear_iterations": 58998,
+        "max_cnv": 9.998272423429364e-05,
+        "max_balance": 9.963490660119825e-08,
+        "inventory_error": [
+          5.161232418208841e-06,
+          0.0,
+          -2.3382854465454465e-06
+        ],
+        "solver_s": 30.914502593,
+        "wall_s": 30.915795167,
+        "gpu_cpr": {
+          "method": "aggregation",
+          "band": 0,
+          "levels": 4,
+          "cycles": 92187
+        }
+      }
+    }
+  ]
+}
