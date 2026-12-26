@@ -1,1 +1,88 @@
-# darcy
+# Darcy
+
+A fully implicit, single-threaded black-oil simulator in Rust. Darcy models oil, water and gas, including gas dissolving into oil and oil condensing from wet gas. The simulator has no third-party dependencies.
+
+Darcy runs 11 unmodified decks from [OPM/opm-tests](https://github.com/OPM/opm-tests/tree/9707edc3cc965f107bd00234b61dd8f4b180f586) covering SPE1, SPE3, SPE9 and SPE10 model 1. It supports a [documented subset of OPM Flow keywords](docs/keywords.md) for single-region Cartesian FIELD models. It is experimental. Important gaps include corner-point grids, multiple fluid regions, group controls, crossflow, aquifers, solvents, restart files, SPE5 and SPE10 model 2.
+
+## Run a case
+
+With stable Rust and Cargo installed, try the included three-cell injection test.
+
+```sh
+cargo build --release --locked
+target/release/darcy tests/small.DATA
+```
+
+Fetch the benchmark inputs with Python 3.10 or newer. The downloader checks the Git blob ID of each deck and include file.
+
+```sh
+python3 bench/fetch.py
+target/release/darcy .data/spe1/SPE1CASE2.DATA --output spe1.csv
+target/release/darcy .data/spe3/SPE3CASE1.DATA --blocks 1,304 --output spe3.csv
+target/release/darcy .data/spe9/SPE9.DATA --no-output
+target/release/darcy .data/spe10/SPE10-MOD01-01.DATA --output spe10.csv
+```
+
+Input decks can open local files through `INCLUDE`. Use trusted inputs. CSV goes to stdout by default. A JSON summary on stderr reports work counts, convergence, conservation and time. The [numerical method](docs/numerics.md) explains the residuals, units and limitations.
+
+| Option | Effect |
+|---|---|
+| `--output FILE` | Write one CSV row per report interval |
+| `--no-output` | Suppress CSV for timing |
+| `--blocks 1,300` | Override SUMMARY probes with one-based global cell indices |
+| `--max-dt DAYS` | Cap the internal timestep, subject to the deck maximum |
+| `--cnv X` | Bound local volume residual per pore volume, default 1e-4 |
+| `--balance X` | Bound field component imbalance, default 1e-7 |
+| `--linear-tol X` | Set the relative linear residual tolerance, default 0.01 |
+| `--verbose` | Print convergence and accepted step diagnostics |
+
+## Measured performance
+
+All 11 cases completed, totaling 1,776 report dates per simulator. Selected median elapsed times in seconds follow. Use the two Darcy columns to compare on the same hardware.
+
+| Deck | Darcy on Linux | Flow 2024.10 | Ratio | Darcy on Mac | JutulDarcy 0.3.10 warm | Ratio |
+|---|---:|---:|---:|---:|---:|---:|
+| SPE1CASE2 | 0.126 | 1.362 | 10.82× | 0.133 | 1.211 | 9.14× |
+| SPE3CASE1 | 0.124 | 1.293 | 10.41× | 0.125 | 1.191 | 9.53× |
+| SPE9 | 2.672 | 11.363 | 4.25× | 2.717 | 15.115 | 5.56× |
+| SPE10-MOD01-01 | 4.189 | 18.293 | 4.37× | 4.496 | 27.112 | 6.03× |
+
+Each Linux pair ran three alternating single-thread trials on one AMD x86-64 Modal worker with file output disabled. SPE3 and SPE9 ran on Zen 4 after a well-pressure fix. The other eight ran on Zen 3. Mac timings use five runs per simulator on one shared Apple M1 Pro. Darcy includes process startup. JutulDarcy uses warm Julia calls and retains more in-memory output. Each solver has its own convergence tests and adaptive timesteps. See [all timing, memory and iteration measurements](results/timings.md).
+
+Darcy had lower median elapsed time on this suite. It often used more iterations. For example, SPE9 took 330 Newton updates and 1,247 linear iterations in Darcy versus 231 and 389 in Flow. The largest test had 9,000 active cells. These results do not establish performance on field-scale models, GPUs or distributed hardware.
+
+## Accuracy
+
+[Report-date comparisons](results/accuracy.md) and [per-series errors](results/accuracy.csv) cover rates, totals, pressures and saturation probes. The largest oil and gas production rate RMSEs across reporting decks were **0.102% and 0.228%** of each deck's respective Flow peak. Water injection reached 0.893% on SPE9. Absolute final oil and gas production total errors were below 0.074% wherever Flow reported those totals. The largest relative component inventory error in Darcy was 2.75e-6. Individual pressure differences can be larger than the mean errors suggest. The peak well pressure difference was 120 psi on SPE1CASE2_ACTNUM and 48 psi on SPE9.
+
+Three comparisons need particular care.
+
+- JutulDarcy's reader skips `DRSDT`, so SPE1CASE1 allows gas redissolution there. Darcy and Flow enforce the zero limit.
+- SPE9 has stepped columns. Flow and Darcy connect overlapping cell faces across different layers. JutulDarcy interpolates the surface at grid nodes. Its gas production curve differs from Darcy by 24.8% of peak in RMSE.
+- SPE3 has different initialization and idle well pressure conventions in JutulDarcy. The accuracy report separates flowing and idle intervals.
+
+The stored Linux and Mac Darcy histories match on all shared CSV values. The Mac run requests two extra SPE10 probes for the Julia comparison.
+
+## Verify and reproduce
+
+```sh
+cargo test
+cargo clippy --all-targets -- -D warnings
+python3 -m unittest discover -s tests
+python3 -m unittest discover -s bench/flow
+python3 bench/fetch.py
+cargo test -- --include-ignored
+python3 bench/check.py
+```
+
+The last command builds a release binary, runs all 11 decks and checks the complete timelines against the saved Flow summaries. The regression limits in [check.py](bench/check.py) are project-specific checks, chosen after inspecting this suite. They are not independent industry acceptance criteria.
+
+To repeat the measurements, use [the Linux Flow and Rust runner](bench/flow/README.md) and [the Julia environment](bench/JUTUL.md). Run the commands below on the Julia host to time Rust, then regenerate the two reports once the result directories are populated.
+
+```sh
+python3 bench/local.py
+python3 bench/compare.py
+python3 bench/timings.py
+```
+
+Benchmark inputs remain under their upstream licenses. The repository stores numerical outputs and fetches the original decks separately. Source code is licensed under [Apache 2.0](LICENSE).

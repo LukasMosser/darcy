@@ -1,0 +1,41 @@
+{
+  "deck": "SPE1CASE2_OILGAS.DATA",
+  "deck_sha256": "4b390e70d011db6dc0db10a5eb1a3ee22bc09e7843dec9c6f0029e017f61a0a1",
+  "julia": "1.11.6",
+  "jutuldarcy": "0.3.10",
+  "jutul": "0.4.27",
+  "geoenergyio": "1.1.34",
+  "cpu": "Apple M1 Pro",
+  "platform": "arm64-apple-darwin24.0.0",
+  "threads": 1,
+  "blas_threads": 1,
+  "cold_script_s": 55.044823709,
+  "imports_s": 8.664825334,
+  "first_call_s": 43.931420042,
+  "warm_s": [
+    0.390121458,
+    0.284875583,
+    0.262739375,
+    0.259329875,
+    0.210146084
+  ],
+  "median_warm_s": 0.262739375,
+  "solver_s": [
+    0.2815645850000001,
+    0.23879729200000005,
+    0.21914429,
+    0.22704129299999992,
+    0.18074966399999998
+  ],
+  "median_solver_s": 0.22704129299999992,
+  "peak_rss_bytes": 885800960,
+  "active_cells": 300,
+  "report_steps": 36,
+  "accepted_steps": 42,
+  "attempted_steps": 42,
+  "newton_iterations": 134,
+  "linear_iterations": 364,
+  "linearizations": 176,
+  "normalized_actnum": false,
+  "unsupported_keywords": []
+}

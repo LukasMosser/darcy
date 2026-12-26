@@ -124,7 +124,6 @@ function run_deck(deck, repeats, dest)
     )
     open(base * ".json", "w") do io
         JSON.print(io, data, 2)
-        println(io)
     end
     println(JSON.json(data))
 end
