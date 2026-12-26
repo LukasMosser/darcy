@@ -1,0 +1,135 @@
+{
+  "binary_sha256": "0778b6f9ab684d07f5b4540f61f85e8d5aa78d8f80b0f9d17b78574ee0fa68f3",
+  "options": [
+    "--cnv",
+    "1e-12",
+    "--balance",
+    "1e-12"
+  ],
+  "cases": {
+    "FETP": {
+      "deck_sha256": "71d428c0be89dd141fb57280b10ac27c95389764930435a07e24f14132741cca",
+      "counters": {
+        "active_cells": 1,
+        "report_steps": 6,
+        "accepted_steps": 6,
+        "rejected_steps": 0,
+        "newton_iterations": 15,
+        "linear_iterations": 15,
+        "max_cnv": 1.919053360666112e-13,
+        "max_balance": 1.919053360666112e-13,
+        "inventory_error": [
+          0.0,
+          2.1187531729083275e-13,
+          0.0
+        ]
+      },
+      "reports": [
+        {
+          "BPR": 2088.4737143168,
+          "AAQP": 2199.1113490578,
+          "AAQR": 88.865094223,
+          "AAQT": 88.865094223,
+          "TIME": 1.0
+        },
+        {
+          "BPR": 2137.2305945806,
+          "AAQP": 2198.6182779361,
+          "AAQR": 49.3071121621,
+          "AAQT": 138.1722063851,
+          "TIME": 2.0
+        },
+        {
+          "BPR": 2164.2269692011,
+          "AAQP": 2198.3442450593,
+          "AAQR": 27.4032876866,
+          "AAQT": 165.5754940717,
+          "TIME": 3.0
+        },
+        {
+          "BPR": 2179.213313047,
+          "AAQP": 2198.1918081638,
+          "AAQR": 15.243689552,
+          "AAQT": 180.8191836237,
+          "TIME": 4.0
+        },
+        {
+          "BPR": 2187.5444462824,
+          "AAQP": 2198.1069690775,
+          "AAQR": 8.4839086231,
+          "AAQT": 189.3030922469,
+          "TIME": 5.0
+        },
+        {
+          "BPR": 2192.1795011448,
+          "AAQP": 2198.0597385082,
+          "AAQR": 4.7230569288,
+          "AAQT": 194.0261491757,
+          "TIME": 6.0
+        }
+      ]
+    },
+    "FLUX": {
+      "deck_sha256": "29e13be9da2f38a5fd4b6cee99d71a9700a35ecac1367f77903fd843a6a3d1f4",
+      "counters": {
+        "active_cells": 1,
+        "report_steps": 6,
+        "accepted_steps": 6,
+        "rejected_steps": 0,
+        "newton_iterations": 12,
+        "linear_iterations": 12,
+        "max_cnv": 1.2490097844874982e-13,
+        "max_balance": 1.2490097844874982e-13,
+        "inventory_error": [
+          0.0,
+          7.374183041974902e-13,
+          0.0
+        ]
+      },
+      "reports": [
+        {
+          "BPR": 2009.995004995,
+          "AAQP": 0.0,
+          "AAQR": 10.0,
+          "AAQT": 10.0,
+          "TIME": 1.0
+        },
+        {
+          "BPR": 2019.9800399028,
+          "AAQP": 0.0,
+          "AAQR": 10.0,
+          "AAQT": 20.0,
+          "TIME": 2.0
+        },
+        {
+          "BPR": 2029.9551344996,
+          "AAQP": 0.0,
+          "AAQR": 10.0,
+          "AAQT": 30.0,
+          "TIME": 3.0
+        },
+        {
+          "BPR": 2039.9203184138,
+          "AAQP": 0.0,
+          "AAQR": 10.0,
+          "AAQT": 40.0,
+          "TIME": 4.0
+        },
+        {
+          "BPR": 2049.875621127,
+          "AAQP": 0.0,
+          "AAQR": 10.0,
+          "AAQT": 50.0,
+          "TIME": 5.0
+        },
+        {
+          "BPR": 2059.8210719748,
+          "AAQP": 0.0,
+          "AAQR": 10.0,
+          "AAQT": 60.0,
+          "TIME": 6.0
+        }
+      ]
+    }
+  }
+}

@@ -1,6 +1,22 @@
 # Archived solver comparisons
 
-Darcy led OPM Flow on process time and host memory in the paired Linux SPE runs. Host memory measures median peak resident set size (RSS). Comparable GPU memory measurements are missing. Models and solver tolerances differ and some pressure errors remain large, so leadership across all metrics is unproven.
+Darcy led OPM Flow on process time and host memory in the paired Linux SPE runs. Host memory measures median peak resident set size (RSS). GPU memory was sampled for the full Norne case. Models and solver tolerances differ and some pressure errors remain large, so leadership across all metrics is unproven.
+
+## Norne through day 3,312
+
+[All 247 report dates](norne/full/README.md) use independent timesteps. Oil, water and gas are signed differences in cumulative production relative to CPU Flow. The GPU figures sample total device memory every 50 ms, including a common 470.19 MiB baseline.
+
+| Solver | Simulation s | Process s | Host MiB | GPU MiB | Oil | Water | Gas |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Darcy H100, three-day cap | 26.88 | 27.62 | 315.76 | 1,113.75 | +0.182% | -0.393% | +0.162% |
+| Darcy H100, adaptive | 160.66 | 161.35 | 315.61 | 1,113.75 | +0.223% | -0.485% | +0.168% |
+| Flow CPU 2024.10 | 428.86 | 434.48 | 760.01 | — | — | — | — |
+| Flow H100 2026.10 | 504.69 | 507.45 | 1,873.97 | 1,137.75 | +0.033% | +0.134% | +0.076% |
+| JutulDarcy CPU 0.3.10 | 918.78 | — | 4,429.63 | — | -0.884% | +4.105% | -0.781% |
+
+The three-day cap uses the median of three fresh processes. Each other row uses one run. The Julia measurement excludes compilation warm-up and uses 14 fewer cells. Output volume, controller settings, CPU hosts and physics vary. Flow GPU agrees more closely with CPU Flow on all three production totals. The [shut-in analysis](norne/pressure/README.md) separates changes of control from timestep effects.
+
+Additional checks cover the [Egg waterflood](egg/README.md), [two SPE10-derived sectors](scale/README.md) and [water aquifers](aquifers/README.md). Both sector GPU runs used more host memory than single-threaded Flow. Upper Ness missed the independent instantaneous oil-rate accuracy screen.
 
 ## Paired CPU runs
 

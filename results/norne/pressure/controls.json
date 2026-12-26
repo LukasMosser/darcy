@@ -1,0 +1,74 @@
+{
+  "control_run": {
+    "process_s": 523.21700033,
+    "user_s": 571.83,
+    "kernel_s": 13.74,
+    "peak_rss_kib": 781424,
+    "exit": 0,
+    "simulation_s": 518.92,
+    "setup_s": 2.98,
+    "assembly_s": 144.17,
+    "linear_s": 140.94,
+    "steps": 389,
+    "newton": 1331,
+    "linear": 2285,
+    "command": [
+      "flow",
+      "NORNE_ATW2013.DATA",
+      "--threads-per-process=1"
+    ],
+    "package": "2024.10+ds-6",
+    "cpu": {
+      "vendor_id": "AuthenticAMD",
+      "cpu family": "25",
+      "model": "1"
+    },
+    "input_sha256": {
+      "NORNE_ATW2013.DATA": "14727979bd68765e91df273938b365e178803de3a969b94dc73529bb6958c240",
+      "INCLUDE/BC0407_HIST01122006.SCH": "ec95c03990038be618665fac7908edd48097f61212a667e2531d1b2350c5ae88"
+    }
+  },
+  "control_log": [],
+  "events": [
+    {
+      "day": 2521,
+      "well": "C-1H",
+      "original": {
+        "bar": 653.4192504882812,
+        "WWIR": 11057.064453125
+      },
+      "gpu_flow": {
+        "bar": 600.0,
+        "WWIR": 9721.658203125
+      },
+      "daily": {
+        "bar": 600.0,
+        "WWIR": 9042.060546875
+      },
+      "replay": {
+        "bar": 600,
+        "WWIR": 9171.952773433824
+      }
+    },
+    {
+      "day": 2764,
+      "well": "E-3CH",
+      "original": {
+        "bar": 318.1841125488281,
+        "WOPR": -0.0
+      },
+      "gpu_flow": {
+        "bar": 1.0132499933242798,
+        "WOPR": 1815.4322509765625
+      },
+      "daily": {
+        "bar": 1.0132499933242798,
+        "WOPR": 1686.614990234375
+      },
+      "replay": {
+        "bar": 1.01325,
+        "WOPR": 1804.5022259073871
+      }
+    }
+  ]
+}

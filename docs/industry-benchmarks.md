@@ -1,6 +1,10 @@
 # Industry benchmark readiness
 
-**Norne ATW 2013 now runs through 1 November 1998.** See the
+**Norne ATW 2013 runs through 1 December 2006.** The
+[full benchmark](../results/norne/full/README.md) covers all 247 report
+dates. [Egg](../results/egg/README.md) adds a separate waterflood with
+cell-level PRESSURE and SWAT comparisons. Two [SPE10-derived sectors](../results/scale/README.md)
+exercise larger three-phase grids with synthetic controls. See the
 [day-zero comparison](../results/norne/README.md) for grid and fluid
 inventories and the [29-date study](../results/norne/reopen/README.md)
 for production, gas and water injection, tracer transport and timings. The three
@@ -59,7 +63,7 @@ uv run --no-project --with modal==1.6.4 modal run bench/model1/norne.py
    use separate solution-ratio tables. The [validation](../results/norne/comparison.json)
    includes the active mask, every connection, one initial state per cell
    and inventories by equilibrium region.
-2. **Forty reports complete.** The [METRIC history path](corner-point.md#norne-history)
+2. **First forty reports.** The [METRIC history path](corner-point.md#norne-history)
    advances to day 502. It supports explicit directional connection factors,
    reservoir-volume history control, crossflow, gas and water rate targets
    with a pressure limit, regional pressure thresholds, endpoint scaling and
@@ -72,7 +76,7 @@ uv run --no-project --with modal==1.6.4 modal run bench/model1/norne.py
    C-4H recompletion, simultaneous water injection and a D-2H stop and
    restart. It compares produced SEA with six-hour Flow through day 502.
    The [day-eight study](../results/norne/history/README.md) also checks daily steps.
-3. **Later history.** Further changes include additional tracer species and
+3. **Full history.** The solver transports seven water tracers and applies
    [group injection control](https://github.com/OPM/opm-tests/blob/9707edc3cc965f107bd00234b61dd8f4b180f586/norne/INCLUDE/BC0407_HIST01122006.SCH#L8691-L8698).
    The history has 58 `COMPDAT`, 47 `WELOPEN` and 247 `DATES` blocks through
    [1 December 2006](https://github.com/OPM/opm-tests/blob/9707edc3cc965f107bd00234b61dd8f4b180f586/norne/INCLUDE/BC0407_HIST01122006.SCH#L9538-L9569).

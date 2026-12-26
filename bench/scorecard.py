@@ -58,7 +58,10 @@ def process(rows, key="process_s"):
     for row in rows:
         for status in ("exit_code", "returncode", "exit"):
             require(row.get(status, 0) == 0, "Failed process in benchmark")
-    return (measured(r[key] for r in rows), measured(r["peak_rss_kib"] for r in rows) / 1024)
+    return (
+        measured(r[key] for r in rows),
+        measured(r["peak_rss_kib"] for r in rows) / 1024,
+    )
 
 
 def cpu_pair(a, b):
@@ -68,30 +71,39 @@ def cpu_pair(a, b):
         require(all(r["threads"] == 1 for r in meta["runs"]), "Thread mismatch")
         elapsed, rss = process(meta["runs"], "wall_s")
         require(
-            elapsed == meta["median_wall_s"] and rss * 1024 == meta["median_peak_rss_kib"],
+            elapsed == meta["median_wall_s"]
+            and rss * 1024 == meta["median_peak_rss_kib"],
             "Inconsistent CPU medians",
         )
-    return a["median_wall_s"] / b["median_wall_s"], a["median_peak_rss_kib"] / b["median_peak_rss_kib"]
+    return a["median_wall_s"] / b["median_wall_s"], a["median_peak_rss_kib"] / b[
+        "median_peak_rss_kib"
+    ]
 
 
 def cpu():
     times, memory, errors, work = [], [], [], []
     julia_oil = []
     for case, reports in CPU_REPORTS.items():
-        d, f, mac, j = [read(f"{name}/{case}") for name in ("darcy-flow", "flow", "darcy", "jutul")]
+        d, f, mac, j = [
+            read(f"{name}/{case}") for name in ("darcy-flow", "flow", "darcy", "jutul")
+        ]
         duration, rss = cpu_pair(f, d)
         times.append(duration)
         memory.append(rss)
         require(
-            mac["deck_sha256"] == j["deck_sha256"] == d["deck_sha256"] and mac["cpu"] == j["cpu"],
+            mac["deck_sha256"] == j["deck_sha256"] == d["deck_sha256"]
+            and mac["cpu"] == j["cpu"],
             f"{case} macOS pairing mismatch",
         )
         require(
-            measured((row["process_s"] for row in mac["runs"]), 5) == mac["median_process_s"]
+            measured((row["process_s"] for row in mac["runs"]), 5)
+            == mac["median_process_s"]
             and measured(j["warm_s"], 5) == j["median_warm_s"],
             f"{case} inconsistent macOS median",
         )
-        left, right = [compare.history(ROOT / name / f"{case}.csv") for name in ("darcy", "jutul")]
+        left, right = [
+            compare.history(ROOT / name / f"{case}.csv") for name in ("darcy", "jutul")
+        ]
         require(len(left["day"]) == reports, f"Partial macOS {case}")
         julia_oil.extend(
             abs(r["final_total_error_pct"])
@@ -106,7 +118,10 @@ def cpu():
                 reports,
                 cells=mac["with_output"]["active_cells"],
             )
-        left, right = [compare.history(ROOT / name / f"{case}.csv") for name in ("darcy-flow", "flow")]
+        left, right = [
+            compare.history(ROOT / name / f"{case}.csv")
+            for name in ("darcy-flow", "flow")
+        ]
         require(len(left["day"]) == reports, f"Partial {case}")
         rows = list(compare.compare(case, "flow", left, right))
         needed = {"BPR_1", "BGSAT_1"} if case.endswith("NOWELLS") else {"FOPR", "FGPR"}
@@ -114,13 +129,19 @@ def cpu():
         for row in rows:
             blackoil.check_flow(row)
         errors.extend(rows)
-        work.append(median(r["linear"] for r in d["runs"]) > median(r["linear"] for r in f["runs"]))
+        work.append(
+            median(r["linear"] for r in d["runs"])
+            > median(r["linear"] for r in f["runs"])
+        )
     totals = max(
         abs(r["final_total_error_pct"])
         for r in errors
         if r["series"] in {"FOPT", "FGPT"} and r["final_total_error_pct"] is not None
     )
-    bhp = max((r for r in errors if r["series"].startswith("WBHP_")), key=lambda r: r["max_abs_error"])
+    bhp = max(
+        (r for r in errors if r["series"].startswith("WBHP_")),
+        key=lambda r: r["max_abs_error"],
+    )
     return [
         "## Paired CPU runs",
         "",
@@ -176,24 +197,35 @@ def three_phase():
                 t, record["rss"] = process(
                     meta["runs"], "process_s" if name.startswith("darcy") else "wall_s"
                 )
-                require(t == record["median_process_s"], f"{case} process trial mismatch")
+                require(
+                    t == record["median_process_s"], f"{case} process trial mismatch"
+                )
             if not name.startswith("flow"):
                 warm = (
-                    meta["warm_s"] if name.startswith("jutul") else [r["wall_s"] for r in meta["warm"]]
+                    meta["warm_s"]
+                    if name.startswith("jutul")
+                    else [r["wall_s"] for r in meta["warm"]]
                 )
-                require(measured(warm) == record["median_warm_s"], f"{case} warm trial mismatch")
+                require(
+                    measured(warm) == record["median_warm_s"],
+                    f"{case} warm trial mismatch",
+                )
             logs[name], histories[name] = record, data
         oil = {}
         for ref in ("flow-cpu", "flow-gpu", "jutul-gpu"):
             rows = {
                 r["series"]: r
-                for r in blackoil.compare(case, ref, histories["darcy-gpu"], histories[ref])
+                for r in blackoil.compare(
+                    case, ref, histories["darcy-gpu"], histories[ref]
+                )
             }
             if ref.startswith("flow"):
                 for row in rows.values():
                     blackoil.check_flow(row)
             oil[ref] = rows["FOPT"]["final_total_error_pct"]
-        d, f, j, cpu_run = [logs[x] for x in ("darcy-gpu", "flow-gpu", "jutul-gpu", "darcy-cpu")]
+        d, f, j, cpu_run = [
+            logs[x] for x in ("darcy-gpu", "flow-gpu", "jutul-gpu", "darcy-cpu")
+        ]
         out.append(
             f"| {case} | {d['median_process_s']:.3f} / {f['median_process_s']:.3f} "
             f"| {d['rss']:.0f} / {f['rss']:.0f} | {d['median_warm_s']:.3f} / {j['median_warm_s']:.3f} "
@@ -214,12 +246,15 @@ def three_phase():
 def waterflood():
     root = ROOT / "spe10"
     data = {
-        key: compare.history(root / f"{key}.csv") for key in ("cuda", "b200", "flow", "flow5", "jutul")
+        key: compare.history(root / f"{key}.csv")
+        for key in ("cuda", "b200", "flow", "flow5", "jutul")
     }
     for name, series in data.items():
         blackoil.check_days("SPE10", name, series["day"], MODEL2_DAYS)
     logs = {name: read(f"spe10/{name}") for name in ("cuda", "b200", "flow", "flow5")}
-    require(len({m["deck_sha256"] for m in logs.values()}) == 1, "Different Model 2 decks")
+    require(
+        len({m["deck_sha256"] for m in logs.values()}) == 1, "Different Model 2 decks"
+    )
     for key in ("flow", "flow5"):
         m = logs[key]
         require(
@@ -238,11 +273,16 @@ def waterflood():
             and all(len(row["checkpoints"]) == len(MODEL2_DAYS) for row in m["trials"]),
             "Incomplete Model 2 run or incorrect GPU median",
         )
-        rows = {r["series"]: r for r in compare.compare("SPE10", "flow5", data[key], data["flow5"])}
+        rows = {
+            r["series"]: r
+            for r in compare.compare("SPE10", "flow5", data[key], data["flow5"])
+        }
         oil, water = [rows[k]["final_total_error_pct"] for k in ("FOPT", "FWPT")]
         require(max(abs(oil), abs(water)) <= 0.1, "Model 2 cumulative regression")
         out.append(f"| {gpu} | {t:.3f} | {rss:.0f} | {oil:+.4f}% | {water:+.4f}% |")
-    events = [json.loads(line) for line in (root / "jutul.jsonl").read_text().splitlines()]
+    events = [
+        json.loads(line) for line in (root / "jutul.jsonl").read_text().splitlines()
+    ]
     require(
         events[-1]["event"] == "exit"
         and events[-1]["code"] == 0
@@ -296,7 +336,10 @@ def norne():
         0,
         "timings.json",
         "CPU initialization",
-        *(process([r for r in init["trials"] if r["name"] == engine]) for engine in ("darcy", "flow")),
+        *(
+            process([r for r in init["trials"] if r["name"] == engine])
+            for engine in ("darcy", "flow")
+        ),
     )
     linear = []
     for folder, day in (("history", 8), ("extended", 143), ("events", 252)):
@@ -310,9 +353,15 @@ def norne():
             day,
             f"{folder}/paired.json",
             "CPU replay" if "endpoints" in run else "CPU first interval",
-            *(process([r[engine] for r in run["trials"]]) for engine in ("darcy", "flow")),
+            *(
+                process([r[engine] for r in run["trials"]])
+                for engine in ("darcy", "flow")
+            ),
         )
-        d, f = (measured(r[key]["linear_s"] for r in run["trials"]) for key in ("darcy", "flow"))
+        d, f = (
+            measured(r[key]["linear_s"] for r in run["trials"])
+            for key in ("darcy", "flow")
+        )
         linear.append(d / f)
 
     for folder, count in (("events", 19), ("sea", 27), ("reopen", 29), ("winter", 40)):
@@ -362,10 +411,14 @@ def norne():
 
 def winter_scores(rows, trials, flow):
     cpu_flow, julia, ref = [
-        read(f"norne/winter/{name}") for name in ("flow", "jutul_gpu_flat", "refined_flow-4")
+        read(f"norne/winter/{name}")
+        for name in ("flow", "jutul_gpu_flat", "refined_flow-4")
     ]
     require(
-        cpu_flow["manifest_sha256"] == julia["manifest_sha256"] == ref["manifest_sha256"] == MANIFEST
+        cpu_flow["manifest_sha256"]
+        == julia["manifest_sha256"]
+        == ref["manifest_sha256"]
+        == MANIFEST
         and ref["cap_days"] == 0.25
         and julia["active"] == 44431
         and "H100" in julia["gpu"]
@@ -404,11 +457,18 @@ def winter_scores(rows, trials, flow):
         t = measured(r["simulation_s"] for r in runs)
         work = " / ".join(
             str(measured(r[k] for r in runs))
-            for k in ("steps" if name.startswith("Flow") else "accepted", "newton", "linear")
+            for k in (
+                "steps" if name.startswith("Flow") else "accepted",
+                "newton",
+                "linear",
+            )
         )
         out.append(f"| {name} | {t:.3f} | {work} | {errors} | {peak:.3f} |")
         if data is rows:
-            require(max(map(abs, totals.values())) < 0.001 and peak < 5.1, "Norne accuracy regression")
+            require(
+                max(map(abs, totals.values())) < 0.001 and peak < 5.1,
+                "Norne accuracy regression",
+            )
             continue
         worse = [
             abs(a[k] - f[k]) > abs(b[k] - f[k])
@@ -431,6 +491,72 @@ def winter_scores(rows, trials, flow):
     ]
 
 
+def full_history():
+    report = read("norne/full/comparison")
+    require(report["manifest_sha256"] == MANIFEST, "Unexpected full-history input")
+    runs = report["runs"]
+    lines = [
+        "## Norne through day 3,312",
+        "",
+        (
+            "[All 247 report dates](norne/full/README.md) use independent timesteps. "
+            "Oil, water and gas are signed differences in cumulative production relative to CPU Flow. "
+            "The GPU figures sample total device memory every 50 ms, including a common 470.19 MiB baseline."
+        ),
+        "",
+        "| Solver | Simulation s | Process s | Host MiB | GPU MiB | Oil | Water | Gas |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for name, label in [
+        ("darcy-fast", "Darcy H100, three-day cap"),
+        ("darcy-adaptive", "Darcy H100, adaptive"),
+        ("flow", "Flow CPU 2024.10"),
+        ("flow_gpu", "Flow H100 2026.10"),
+        ("jutul", "JutulDarcy CPU 0.3.10"),
+    ]:
+        run = runs[name]
+        m = run["median_performance"] if name == "darcy-fast" else run["performance"]
+
+        def quantity(key, m=m):
+            return f"{measured([m[key]], 1):,.2f}" if key in m else "—"
+
+        times = [
+            quantity(k)
+            for k in ("simulation_s", "process_s", "peak_rss_mib", "device_peak_mib")
+        ]
+        if "device_peak_mib" in m:
+            require(
+                m["device_baseline_mib"] == 470.1875, "Different GPU memory baseline"
+            )
+        delta = run.get("vs_flow", {}).get("relative_final")
+        errors = (
+            ["—"] * 3
+            if not delta
+            else [f"{delta[k]:+.3%}" for k in ("FOPT", "FWPT", "FGPT")]
+        )
+        lines.append("| " + " | ".join([label, *times, *errors]) + " |")
+    lines.extend(
+        [
+            "",
+            (
+                "The three-day cap uses the median of three fresh processes. Each other row uses one run. "
+                "The Julia measurement excludes compilation warm-up and uses 14 fewer cells. "
+                "Output volume, controller settings, CPU hosts and physics vary. "
+                "Flow GPU agrees more closely with CPU Flow on all three production totals. "
+                "The [shut-in analysis](norne/pressure/README.md) separates changes of control from timestep effects."
+            ),
+            "",
+            (
+                "Additional checks cover the [Egg waterflood](egg/README.md), "
+                "[two SPE10-derived sectors](scale/README.md) and [water aquifers](aquifers/README.md). "
+                "Both sector GPU runs used more host memory than single-threaded Flow. "
+                "Upper Ness missed the independent instantaneous oil-rate accuracy screen."
+            ),
+        ]
+    )
+    return lines
+
+
 def render():
     lines = [
         "# Archived solver comparisons",
@@ -438,11 +564,11 @@ def render():
         (
             "Darcy led OPM Flow on process time and host memory in the paired Linux SPE runs. "
             "Host memory measures median peak resident set size (RSS). "
-            "Comparable GPU memory measurements are missing. Models and solver tolerances differ "
+            "GPU memory was sampled for the full Norne case. Models and solver tolerances differ "
             "and some pressure errors remain large, so leadership across all metrics is unproven."
         ),
     ]
-    for section in (cpu, three_phase, waterflood, norne):
+    for section in (full_history, cpu, three_phase, waterflood, norne):
         lines.extend(["", *section()])
     return "\n".join(
         [
@@ -465,4 +591,6 @@ if __name__ == "__main__":
     if args.write:
         OUTPUT.write_text(result, encoding="utf-8")
     elif result != OUTPUT.read_text(encoding="utf-8"):
-        raise SystemExit("Stale results/scorecard.md. Check the archive before regenerating.")
+        raise SystemExit(
+            "Stale results/scorecard.md. Check the archive before regenerating."
+        )

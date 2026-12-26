@@ -68,8 +68,9 @@ quadratic at each report. The [independent test](../tests/aquifers.rs)
 checks the analytical roots, pressure, rates and integrated transfers
 through days 1, 3 and 6 within 2e-8 in the corresponding FIELD units.
 At day 6 the reservoir reaches 2,185.70155 psia with 187.42581 STB of
-net influx. This check uses the analytical solution. No external Flow
-comparison was run for this deck.
+net influx. A [separate cross-check against Flow 2024.10](../results/aquifers/README.md)
+uses six daily reports for each of two FIELD fixtures. All 48 sampled
+quantities match after conversion to Flow's single-precision output.
 
 CUDA, METRIC corner-point aquifers, Carter–Tracy models and numerical
 aquifer grids remain outside this coverage.

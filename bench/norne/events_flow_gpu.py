@@ -73,6 +73,12 @@ def benchmark(files, repeats, limit=420):
         ).strip()
         version = subprocess.check_output(["flow", "--version"], text=True).strip()
         print(version, cpu, smi, flush=True)
+        if Path("device_memory.py").exists():
+            with runpy.run_path("device_memory.py")["sample"]() as memory:
+                measured = measure(COMMAND)
+            measured["vram"] = memory
+        else:
+            measured = measure(COMMAND)
         meta = {
             "version": version,
             "image": helper["OPM"],
@@ -81,7 +87,7 @@ def benchmark(files, repeats, limit=420):
             "worker": {"cpu_cores": 4, "memory_mib": 16384},
             "command": COMMAND,
             "timed_options": SILENT,
-            "with_output": measure(COMMAND),
+            "with_output": measured,
             "trials": [],
         }
         print("warmup", meta["with_output"], flush=True)
@@ -170,7 +176,29 @@ def main(
     sea: bool = False,
     reopen: bool = False,
     winter: bool = False,
+    full: bool = False,
 ):
+    if full:
+        if any((sea, reopen, winter, cached)):
+            raise ValueError("Use --full alone")
+        src = runpy.run_path("bench/norne/full_flow.py")
+        files = src["payload"]()
+        files[HELPER] = zlib.compress(Path(HELPER).read_bytes())
+        files["device_memory.py"] = zlib.compress(
+            Path("bench/norne/device_memory.py").read_bytes()
+        )
+        meta, blobs = benchmark.remote(files, 0)
+        meta["manifest_sha256"] = runpy.run_path("bench/norne/fetch.py")["MANIFEST"]
+        meta["input_sha256"] = {
+            k: hashlib.sha256(zlib.decompress(files[k])).hexdigest()
+            for k in (DECK, src["SCHEDULE"])
+        }
+        folder = Path(".data/norne-full-flow-gpu")
+        folder.mkdir(parents=True, exist_ok=True)
+        for ext, blob in blobs.items():
+            (folder / DECK).with_suffix(ext).write_bytes(zlib.decompress(blob))
+        (folder / "timing.json").write_text(json.dumps(meta, indent=2) + "\n")
+        return
     if not 1 <= repeats <= 3:
         raise ValueError("Expected 1 to 3 trials")
     flow = runpy.run_path("bench/norne/events_flow.py")
