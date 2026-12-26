@@ -13,7 +13,7 @@ const USAGE: &str = concat!(
     "darcy-history DECK.DATA [--intervals N | --all] [--gpu | --gpu-host-wells | --gpu-host-tracer | --gpu-assembly | --gpu-linear | --verify-assembly] ",
     "[--restart FILE | --eclipse-restart FILE --restart-report N] [--unrst FILE] [--checkpoint FILE [--checkpoint-every N]] [--checkpoint-at N] [--reports-only] ",
     "[--max-dt DAYS] [--endpoints FILE | --legacy-steps | --newton-only | --field-tracer | --event-steps] [--tracer-max-dt DAYS] [--cells FILE] [--snapshots DIR] [--verbose] ",
-    "[--flow-tracers] [--audit-tracer NAME] [--endpoint-continuation] [--completion-history] [--cnv FLOAT] [--balance FLOAT] [--linear-tolerance FLOAT]"
+    "[--flow-tracers] [--audit-tracer NAME [--audit-tolerance FLOAT]] [--endpoint-continuation] [--completion-history] [--cnv FLOAT] [--balance FLOAT] [--linear-tolerance FLOAT]"
 );
 
 fn cells_csv(path: &Path, cells: &[Sample]) -> std::io::Result<()> {
@@ -61,7 +61,10 @@ fn summary(result: &Solution, run: &HistoryOptions) -> Result<(), String> {
         {
             return Err("unsupported tracer audit name".into());
         }
-        println!(r#""audit_species":"{name}","audit_tolerance":0.01,"#);
+        println!(
+            r#""audit_species":"{name}","audit_tolerance":{},"#,
+            run.audit_reduction_target()
+        );
     }
     if run.endpoint_continuation {
         println!(r#""endpoint_continuation":true,"#);
@@ -119,8 +122,15 @@ fn summary(result: &Solution, run: &HistoryOptions) -> Result<(), String> {
         );
         if let Some(a) = &step.audit {
             print!(
-                r#","audit_injected":{},"audit_inventory":{},"audit_lost":{},"audit_clipped":{},"audit_produced":{},"audit_reduction":{}"#,
-                a.injected, a.inventory, a.lost, a.clipped, a.produced, a.reduction
+                r#","audit_injected":{},"audit_inventory":{},"audit_lost":{},"audit_clipped":{},"audit_produced":{},"audit_linear_defect":{},"audit_reduction":{},"audit_refinements":{}"#,
+                a.injected,
+                a.inventory,
+                a.lost,
+                a.clipped,
+                a.produced,
+                a.linear_defect,
+                a.reduction,
+                a.refinements
             );
             for (w, rate) in step.wells.iter().zip(&a.rates) {
                 print!(r#","audit_rate_{}":{}"#, w.name, rate);
@@ -301,6 +311,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--completion-history" => run.completion_history = true,
             "--flow-tracers" => run.flow_tracers = true,
             "--endpoint-continuation" => run.endpoint_continuation = true,
+            "--audit-tolerance" => run.audit_tolerance = Some(args.next().ok_or(USAGE)?.parse()?),
             "--audit-tracer" => run.audit_tracer = Some(args.next().ok_or(USAGE)?),
             "--event-steps" => run.event_steps = true,
             "--tracer-max-dt" => tracer_cap = Some(args.next().ok_or(USAGE)?.parse()?),

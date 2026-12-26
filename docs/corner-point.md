@@ -207,6 +207,9 @@ Component arrays use oil, water, gas order.
   Subsequent dates use the new path's accepted history. The
   [shut-in study](../results/norne/pressure/README.md) measures the
   remaining sensitivity to reference timestep and well controls.
+  The [C-4H reconstruction](../results/norne/datum/README.md#why-the-original-flow-pressure-jumps)
+  shows how residual component rates can switch the inferred column
+  composition even when opposing completion flows almost cancel.
   After a change of connections, retain the datum pressure and initialize
   each connection pressure from its reservoir cell. C-4H converts to gas
   injection after day 8. B-2H changes from zero ORAT to RESV after day 25.
@@ -360,8 +363,13 @@ run with `--flow-tracers`. Replace HTO with any declared water tracer.
 Darcy solves a second transport equation on the same accepted water
 fluxes using the serial Flow 2024.10
 [ILU(0) and BiCGSTAB settings](https://github.com/OPM/opm-simulators/blob/release%2F2024.10%2Ffinal/opm/simulators/flow/GenericTracerModel_impl.hpp#L440-L492).
-The stopping test uses a relative residual of 0.01 for a **concentration
-increment**. The audit sets negative concentrations to zero, as in
+The default relative residual target for the **concentration increment**
+is 0.01. Use `--audit-tolerance 1e-9` for a tighter diagnostic solve.
+The value must be finite and strictly between zero and one. If BiCGSTAB
+breaks down or reaches 100 iterations, Darcy discards the partial update
+and restarts from the original increment equation. It tries at most 256
+ILU(0) refinements at the same tolerance, then returns an error with
+the simulation day. The audit sets negative concentrations to zero, as in
 [Flow's update](https://github.com/OPM/opm-simulators/blob/release%2F2024.10%2Ffinal/opm/simulators/flow/TracerModel.hpp#L711-L746).
 It requires positive water storage in the audited grid. It does not
 model phase extinction or dissolved tracers.
@@ -369,6 +377,9 @@ model phase extinction or dissolved tracers.
 The `audit_*` JSON fields record the auxiliary solution separately.
 `audit_clipped` is the cumulative increase in cell inventory caused by
 clipping. `audit_reduction` is the final relative residual for the step.
+`audit_refinements` counts fallback passes on this step.
+`audit_linear_defect` sums the signed, pre-clipping mass residual over
+all accepted steps. Positive values mean the linear solve created tracer.
 `audit_rate_<well>` is the produced tracer rate at a well. Compute the
 signed total defect as `audit_inventory + audit_produced + audit_lost
 - audit_injected`. This includes linear solution error and clipping.

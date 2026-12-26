@@ -78,11 +78,20 @@ pub struct HistoryOptions {
     pub flow_tracers: bool,
     /// Independently audit one passive tracer with the serial Flow linear tolerance.
     pub audit_tracer: Option<String>,
+    /// Relative residual threshold for the independent tracer audit only.
+    pub audit_tolerance: Option<f64>,
     /// On CPU, retry a failed replay step by continuation in dt.
     pub endpoint_continuation: bool,
     /// Refine the first report interval after a flowing injector stops.
     /// Uses the tracer timestep cap there and Newton feedback elsewhere.
     pub event_steps: bool,
+}
+
+impl HistoryOptions {
+    /// Default to the Flow 2024.10 serial solve setting.
+    pub fn audit_reduction_target(&self) -> f64 {
+        self.audit_tolerance.unwrap_or(1e-2)
+    }
 }
 
 impl Default for HistoryOptions {
@@ -106,6 +115,7 @@ impl Default for HistoryOptions {
             tracer_max_dt: 0.25,
             flow_tracers: false,
             audit_tracer: None,
+            audit_tolerance: None,
             endpoint_continuation: false,
             event_steps: false,
         }
@@ -712,10 +722,14 @@ impl Model {
     ) -> Result<Vec<Step>, String> {
         let mut day = progress.day;
         self.tracer.flow_tracers = run.flow_tracers;
-        let mut audit = run
-            .audit_tracer
-            .as_deref()
-            .map(|name| Audit::new(name, self.pv.len(), &self.faces));
+        let mut audit = run.audit_tracer.as_deref().map(|name| {
+            Audit::new(
+                name,
+                self.pv.len(),
+                &self.faces,
+                run.audit_reduction_target(),
+            )
+        });
         let mut reports = Vec::new();
         let mut old = vec![V::default(); self.props.len()];
         let (_, mut average) = self.accepted_totals(&mut old);
@@ -828,7 +842,8 @@ impl Model {
                 let diagnostic = audit
                     .as_mut()
                     .map(|a| a.advance(dt, &self.pv, &self.props, &self.faces, &self.wells))
-                    .transpose()?;
+                    .transpose()
+                    .map_err(|e| format!("{e} at day {day}"))?;
                 self.transport += start.elapsed();
                 for (i, &s) in self.state.iter().enumerate() {
                     self.laws.accept(i, s);
@@ -971,6 +986,14 @@ pub fn simulate(
     let first = schedule.first().ok_or("no dates requested")?;
     if run.endpoint_continuation && (run.backend != Backend::Cpu || run.endpoints.is_empty()) {
         return Err("endpoint continuation requires CPU and replay endpoints".into());
+    }
+    if let Some(tol) = run.audit_tolerance {
+        if run.audit_tracer.is_none() || !(0. < tol && tol < 1.) {
+            return Err(
+                "audit tolerance requires --audit-tracer and a value strictly between 0 and 1"
+                    .into(),
+            );
+        }
     }
     if let Some(name) = &run.audit_tracer {
         if !run.flow_tracers

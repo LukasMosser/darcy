@@ -368,9 +368,26 @@ fn optional_flow_linear_audit_preserves_the_conservative_history() {
         ..Default::default()
     };
     let base = run(&case.deck, &options);
+    options.audit_tolerance = Some(1e-9);
+    assert!(simulate(&case.deck, &Options::default(), &options).is_err());
     options.audit_tracer = Some("DYE".into());
+    for invalid in [0., -0.1, 1., 2., f64::NAN, f64::INFINITY] {
+        options.audit_tolerance = Some(invalid);
+        assert!(simulate(&case.deck, &Options::default(), &options).is_err());
+    }
+    options.audit_tolerance = None;
+    assert_eq!(options.audit_reduction_target(), 1e-2);
     options.endpoint_continuation = true;
     let check = run(&case.deck, &options);
+    options.audit_tolerance = Some(1e-9);
+    let tight = run(&case.deck, &options);
+    assert_eq!(check.steps.len(), tight.steps.len());
+    for (a, b) in check.steps.iter().zip(&tight.steps) {
+        assert_eq!(a.produced, b.produced);
+        assert_eq!(a.sea.others["DYE"].inventory, b.sea.others["DYE"].inventory);
+        let audit = b.audit.as_ref().unwrap();
+        assert!(audit.reduction <= 1e-9 && audit.linear_defect.abs() < 1e-8);
+    }
     assert_eq!(base.steps.len(), check.steps.len());
     let mut previous = 0.;
     let mut total = 0.;

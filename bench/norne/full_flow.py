@@ -87,8 +87,7 @@ def reference(files, options):
         return stats, outputs
 
 
-@app.local_entrypoint()
-def main(
+def prepare(
     control_check: bool = False, shut_check: bool = False, event_check: bool = False
 ):
     files = payload()
@@ -157,6 +156,14 @@ def main(
         out = OUT.with_name(OUT.name + "-controls")
     if event_check:
         out = OUT.with_name(OUT.name + "-events")
+    return files, options, out
+
+
+@app.local_entrypoint()
+def main(
+    control_check: bool = False, shut_check: bool = False, event_check: bool = False
+):
+    files, options, out = prepare(control_check, shut_check, event_check)
     stats, outputs = reference.remote(files, options)
     stats["input_sha256"] = {
         k: hashlib.sha256(zlib.decompress(files[k])).hexdigest()

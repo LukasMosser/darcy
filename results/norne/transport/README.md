@@ -1,5 +1,10 @@
 # Norne HTO through day 3,312
 
+**Follow-up experiment.** Changing only the [serial Flow tracer solver
+tolerance](control.md) reduced the B-2H difference from 1,910.58 to
+4.52 m³ and the field difference from 2,452.50 to 0.020 m³. The stock
+Flow run and its original accuracy screen are retained below.
+
 The serial Flow tracer linear solve explains nearly all of the B-2H
 difference on a matched water trajectory. The same Darcy run carries
 two independent solutions. Its conservative solution closes the tracer

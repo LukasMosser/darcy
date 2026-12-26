@@ -15,11 +15,18 @@ from bench.norne import crossflow as c
 OUT = ROOT / "results/norne/transport/measurements.json"
 
 
-def flow_inventory():
+def flow_inventory(folder=c.EVENT, *, pulse_day=None):
     """Reconstruct surface water volume from OPM's own METRIC exports."""
-    init = ROOT / ".data/norne-flow/NORNE_ATW2013.INIT"
-    stem = c.EVENT / "NORNE_ATW2013"
-    grid, state = stem.with_suffix(".EGRID"), stem.with_suffix(".UNRST")
+    stem = folder / "NORNE_ATW2013"
+    grid = stem.with_suffix(".EGRID")
+    if pulse_day is None:
+        init = ROOT / ".data/norne-flow/NORNE_ATW2013.INIT"
+        state = stem.with_suffix(".UNRST")
+        day, seq = 3312, 533
+    else:
+        init = stem.with_suffix(".INIT")
+        state = stem.with_suffix(f".{pulse_day}.UNRST")
+        day, seq = pulse_day, {685: 102, 725: 108}[pulse_day]
     pv = dict(arrays(init))["PORV"]
     active = dict(arrays(grid))["ACTNUM"]
     r = dict(arrays(state))
@@ -27,8 +34,8 @@ def flow_inventory():
         len(pv) != 46 * 112 * 22
         or len(active) != len(pv)
         or sum(active) != 44431
-        or r["DOUBHEAD"][0] != 3312
-        or r["SEQNUM"][0] != 533
+        or r["DOUBHEAD"][0] != day
+        or r["SEQNUM"][0] != seq
         or r["INTEHEAD"][2] != 1
     ):
         raise ValueError("wrong Flow grid or restart report")
