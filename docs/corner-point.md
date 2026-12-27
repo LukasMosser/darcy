@@ -109,6 +109,15 @@ and [material law manager](https://github.com/OPM/opm-common/blob/release%2F2024
   permeability in grid directions.
 - The fluid path requires three phases, `DISGAS`, `PVTO`, dry `PVDG` or wet
   `VAPOIL` with `PVTG`, `PVTW`, `DENSITY`, `ROCK`, `SWOF` and `SGOF`.
+  The METRIC `PROPS` keyword `TOLCRIT` sets the dimensionless relative
+  permeability cutoff (default 1e−6). Darcy sets tabulated relative
+  permeabilities at or below it to zero before finding critical saturations.
+  Saturation coordinates, capillary pressure and interpolated mobilities
+  retain their values. The CPU, Metal and packed CUDA properties share
+  these curves. A deck converter merging family-II curves must apply this
+  cutoff at the original knots, then emit `TOLCRIT 0 /` with the merged
+  `SWOF` and `SGOF` tables. Otherwise new knots can move the endpoints
+  a second time. This path requires nonnegative input permeabilities.
   Wet gas also requires `SWATINIT`.
   Each equilibrium region uses one PVT region. The wet-gas `EQUIL`
   convention places the datum at the gas-oil contact, uses cell-center

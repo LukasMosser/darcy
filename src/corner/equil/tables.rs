@@ -89,6 +89,25 @@ fn curves(input: &Input, name: &str, width: usize) -> Result<Vec<Rows>, String> 
         .collect()
 }
 
+fn tolcrit(input: &Input) -> Result<f64, String> {
+    let default = 1e-6;
+    let Some(records) = input.keywords.get("TOLCRIT") else {
+        return Ok(default);
+    };
+    let [row] = records.as_slice() else {
+        return Err("expected one TOLCRIT record".into());
+    };
+    match row.as_slice() {
+        [] => Ok(default),
+        [s] if s == "*" => Ok(default),
+        [s] => crate::deck::num(s)
+            .ok()
+            .filter(|&v| v >= 0.)
+            .ok_or_else(|| "TOLCRIT must be finite and nonnegative".into()),
+        _ => Err("expected a single TOLCRIT value".into()),
+    }
+}
+
 pub(in crate::corner) struct Tables {
     pub pvt: Vec<Fluid>,
     pub swof: Vec<Rows>,
@@ -127,8 +146,21 @@ impl Tables {
         {
             return Err("inconsistent regional PVT and ROCK table counts".into());
         }
-        let swof = curves(input, "SWOF", 4)?;
-        let sgof = curves(input, "SGOF", 4)?;
+        let mut swof = curves(input, "SWOF", 4)?;
+        let mut sgof = curves(input, "SGOF", 4)?;
+        // Normalize only the two tabulated kr columns. Critical endpoints
+        // and the CPU and CUDA interpolators must see the same knots.
+        let cutoff = tolcrit(input)?;
+        for row in swof.iter_mut().chain(&mut sgof).flatten() {
+            for kr in &mut row[1..=2] {
+                if *kr < 0. {
+                    return Err("negative relative permeability in SWOF or SGOF".into());
+                }
+                if *kr <= cutoff {
+                    *kr = 0.;
+                }
+            }
+        }
         if swof.is_empty()
             || swof.len() != sgof.len()
             || swof
