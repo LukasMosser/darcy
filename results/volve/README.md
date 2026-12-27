@@ -87,3 +87,10 @@ and a small negative gas saturation, while Darcy gives Rs 128.81 and zero
 gas saturation. This changes the density used in the hydrostatic term.
 The available exports do not establish a unique correct solution at this
 phase boundary. The full schedule and CUDA hardware remain unverified here.
+
+## Follow-up
+
+[Oil entry in water-filled cells](oil-entry.md) compares the reference
+with four controlled CPU and Metal replay pairs. It includes a gravity
+regression, the component balance at day 41 and the reason the predictor
+remains a benchmark experiment.

@@ -1446,6 +1446,46 @@ mod tests {
     }
 
     #[test]
+    fn absent_oil_density_can_reverse_the_gravity_head() {
+        let mut system = System::new(vec![vec![1], vec![0]]);
+        let face = Face {
+            i: 0,
+            j: 1,
+            ij: 1,
+            ji: 2,
+            gravity: -0.0004903325,
+            trans: 12.,
+            threshold: 0.,
+        };
+        // Water fills the receiver. Its oil mobility vanishes. Hold the
+        // pressure drop halfway between the two possible gravity heads.
+        // Only the denser, undersaturated receiving oil admits inflow.
+        let head = |rho: f64| (714. + rho) * face.gravity;
+        let mut donor = Props::default();
+        donor.pressure[0] = c(320. + (head(681.) + head(714.)) / 2.);
+        donor.rho[0] = c(714.);
+        donor.mob[0] = c(1.);
+        donor.rs = c(128.8);
+        let mut receiver = Props::default();
+        receiver.pressure[0] = c(320.);
+        for (rho, expected) in [(681., 0.), (714., 12. * (head(681.) - head(714.)) / 2.)] {
+            receiver.rho[0] = c(rho);
+            system.rhs.fill(V::default());
+            fluxes::<true>(
+                std::slice::from_ref(&face),
+                &[donor, receiver],
+                &mut system,
+                false,
+            );
+            let q = system.rhs[0].0;
+            assert!((q[0] - expected).abs() < 1e-11);
+            assert_eq!(q[1], 0.);
+            assert_eq!(q[2], q[0] * 128.8);
+            assert_eq!(system.rhs[1].0, q.map(|x| -x));
+        }
+    }
+
+    #[test]
     fn threshold_cuts_phase_potential_and_jacobian() {
         let mut sys = System::new(vec![vec![1], vec![0]]);
         let face = Face {
