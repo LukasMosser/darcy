@@ -113,3 +113,24 @@ fn schedule_is_out_of_scope_and_unsupported_static_physics_is_rejected() {
     }
     std::fs::remove_file(&path).unwrap();
 }
+
+#[test]
+fn materialized_pore_volume_respects_edits_and_cannot_mask_invalid_geometry() {
+    let path = std::env::temp_dir().join(format!("darcy-porv-{}.DATA", std::process::id()));
+    let deck = include_str!("corner.DATA").replace(
+        "MINPV\n",
+        "PORV\n 6*200 /\nMULTIPLY\n PORV 0.25 1 1 1 1 1 1 /\n/\nMINPV\n",
+    );
+    std::fs::write(&path, deck).unwrap();
+    let mut input = Input::read(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    let grid = Grid::build(&input).unwrap();
+    assert_eq!(grid.removed, 1);
+    assert_eq!(grid.removed_pv, 50.);
+    assert_eq!(grid.cells[0].pv, 200.);
+    for pillar in input.arrays.get_mut("COORD").unwrap().chunks_exact_mut(3) {
+        pillar[0] *= 1e200;
+        pillar[1] *= 1e200;
+    }
+    assert!(Grid::build(&input).unwrap_err().contains("invalid volume"));
+}

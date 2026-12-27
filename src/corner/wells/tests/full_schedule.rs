@@ -16,6 +16,44 @@ fn parse(tag: &str, deck: &str) -> Result<Vec<Interval>, String> {
     result
 }
 
+#[test]
+fn input_completion_order_is_local_and_reversible() {
+    let deck = "
+SCHEDULE
+WELSPECS
+ A FIELD 1 1 /
+ B FIELD 1 1 /
+/
+COMPDAT
+ A 1 1 3 3 OPEN 1* 2 /
+ A 1 1 1 1 OPEN 1* 2 /
+ B 1 1 3 3 OPEN 1* 2 /
+ B 1 1 1 1 OPEN 1* 2 /
+/
+WCONINJE
+ A WATER OPEN RATE 2 /
+ B WATER OPEN RATE 2 /
+/
+COMPORD
+ A INPUT /
+/
+DATES
+ 1 MAR 2000 /
+/
+COMPORD
+ A TRACK /
+/
+DATES
+ 2 MAR 2000 /
+/
+END";
+    let history = parse("compord", deck).unwrap();
+    assert_eq!(history[0].wells[0].perf[0].cell, 2);
+    assert_eq!(history[0].wells[1].perf[0].cell, 0);
+    assert_eq!(history[1].wells[0].perf[0].cell, 0);
+    assert!(parse("compord-bad", &deck.replace("INPUT", "UNKNOWN")).is_err());
+}
+
 const GROUP_DECK: &str = "
 SCHEDULE
 GRUPTREE

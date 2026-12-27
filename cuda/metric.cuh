@@ -133,7 +133,7 @@ __device__ inline State metric_update(const double *tables, const double *histor
     D so = c(fmax(0., 1. - s.sw - sg));
     double rs = metric_limit(f.sat_rs(c(s.p)), so, history[i], tables[2]).v;
     double rv = metric_limit(f.sat_rv(c(s.p)), so, history[i], tables[1]).v;
-    s = Fluid::switch_phase(s, rs, rv, true, true);
+    s = Fluid::switch_phase(s, rs, rv, true, f.wet());
     if (was == Both && s.phase == Oil && old.x > 0.)
         s.x = fmin(s.x, old.z / old.x);
     if (s.sw >= 1.) {

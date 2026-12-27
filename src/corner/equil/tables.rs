@@ -1,4 +1,4 @@
-//! Parse the regional tables needed by the metric live-oil/wet-gas initializer.
+//! Parse the regional tables needed by the metric live-oil initializer.
 
 use super::{Fluid, Input};
 use crate::deck::Deck;
@@ -100,7 +100,24 @@ pub(in crate::corner) struct Tables {
 impl Tables {
     pub fn fluid_tables(input: &Input) -> Result<Self, String> {
         let oil = branches(input, "PVTO")?;
-        let gas = branches(input, "PVTG")?;
+        let wet = input.keywords.contains_key("VAPOIL");
+        if wet == input.keywords.contains_key("PVDG") || wet != input.keywords.contains_key("PVTG")
+        {
+            return Err("expected either PVDG or VAPOIL with PVTG".into());
+        }
+        let gas = if wet {
+            branches(input, "PVTG")?
+        } else {
+            let dry = curves(input, "PVDG", 3)?;
+            if dry
+                .iter()
+                .flatten()
+                .any(|row| row[0] < 0. || row[1] <= 0. || row[2] <= 0.)
+            {
+                return Err("invalid dry-gas pressure, volume factor or viscosity".into());
+            }
+            dry
+        };
         let density = fixed_rows(input, "DENSITY", 3)?;
         let water = fixed_rows(input, "PVTW", 5)?;
         let rock = fixed_rows(input, "ROCK", 2)?;
@@ -134,7 +151,8 @@ impl Tables {
             // the normal constructor converts the FIELD gas density.
             let mut f = Fluid::new(&Deck {
                 pvto: oil[i].clone(),
-                pvtg: gas[i].clone(),
+                pvtg: if wet { gas[i].clone() } else { vec![] },
+                pvdg: if wet { vec![] } else { gas[i].clone() },
                 density: density[i].clone(),
                 pvtw: water[i].clone(),
                 rock: rock[i].clone(),
@@ -163,11 +181,15 @@ impl Tables {
             return Err("expected one nonnegative RSVD table per EQUIL region".into());
         }
         for r in &equil {
-            if r[0] != r[4] || r[1] <= 0. || r[2] < r[4] || r[6] <= 0. || r[7] != 0. || r[8] != 0. {
-                return Err(
-                    "requires cell-center EQUIL with datum at gas-oil contact, RSVD and contact Rv"
-                        .into(),
-                );
+            if r[1] <= 0. || r[2] < r[4] || r[6] <= 0. {
+                return Err("expected positive datum pressure, ordered contacts and RSVD".into());
+            }
+            if input.keywords.contains_key("VAPOIL") {
+                if r[0] != r[4] || r[7] != 0. || r[8] != 0. {
+                    return Err("wet-gas EQUIL requires datum at gas-oil contact, contact Rv and cell-center evaluation".into());
+                }
+            } else if r[0] < r[4] || r[8].fract() != 0. || !(-1000.0..=0.0).contains(&r[8]) {
+                return Err("dry-gas EQUIL requires an oil or water datum and center or horizontal subdivisions".into());
             }
         }
         Ok(Self {

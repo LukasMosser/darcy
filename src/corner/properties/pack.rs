@@ -242,6 +242,33 @@ int main() {
     }
 
     #[test]
+    fn metric_header_matches_dry_gas_properties_and_switches() {
+        let d = crate::corner::equil::tests::dry_layers();
+        let grid = Grid::build(&d).unwrap();
+        let initial = initialize(&d, &grid).unwrap();
+        let props = Properties::new(&d, &grid, &initial, [0., 0.]).unwrap();
+        let mut states = initial
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (i, primary(s)))
+            .collect::<Vec<_>>();
+        for i in 0..initial.len() {
+            states.push((
+                i,
+                State {
+                    p: 61.,
+                    sw: 0.22,
+                    x: 0.7799,
+                    phase: Hydrocarbon::Both,
+                },
+            ));
+        }
+        let (mut input, mut reference) = (String::new(), vec![]);
+        cases(&props, &states, &mut input, &mut reference);
+        compare_header(PROBE, input, reference);
+    }
+
+    #[test]
     #[ignore = "fetch the Norne deck with python3 bench/norne/fetch.py"]
     fn metric_header_matches_norne_samples() {
         let r = Reservoir::read(".data/norne/NORNE_ATW2013.DATA").unwrap();

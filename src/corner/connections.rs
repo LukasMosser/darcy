@@ -1,6 +1,6 @@
 //! Corner-point two-point flux approximation in metric deck units.
 //! Lateral faces are clipped on their shared pillars. Vertical contacts
-//! follow the GAP / TOPBOT / TOP pinch convention. Output is one positive
+//! follow the GAP or NOGAP / TOPBOT / TOP pinch convention. Output is one positive
 //! coefficient per pair, suitable for adding equal and opposite fluxes.
 use super::{Cell, Grid, Input};
 use std::collections::HashMap;
@@ -259,6 +259,7 @@ fn regions(input: &Input) -> Result<HashMap<(usize, usize), f64>, String> {
 
 #[derive(Clone, Copy)]
 struct Pinch {
+    nogap: bool,
     thin: f64,
     gap: f64,
 }
@@ -276,10 +277,15 @@ fn pinch(input: &Input) -> Result<Option<Pinch>, String> {
             *dest = source;
         }
     }
-    if r.len() > 5 || params[1] != "GAP" || params[3] != "TOPBOT" || params[4] != "TOP" {
-        return Err("PINCH requires GAP TOPBOT TOP".into());
+    if r.len() > 5
+        || !matches!(params[1], "GAP" | "NOGAP")
+        || params[3] != "TOPBOT"
+        || params[4] != "TOP"
+    {
+        return Err("PINCH requires GAP or NOGAP with TOPBOT TOP".into());
     }
     Ok(Some(Pinch {
+        nogap: params[1] == "NOGAP",
         thin: number("PINCH", params[0])?,
         gap: number("PINCH", params[2])?,
     }))
@@ -341,6 +347,15 @@ pub fn build(input: &Input, grid: &Grid) -> Result<Vec<Connection>, String> {
     let regions = regions(input)?;
     let fault = faults(input, grid.dims)?;
     let pinch = pinch(input)?;
+    let mut max_tranz = f64::INFINITY;
+    if let Some(edits) = input.keywords.get("MAXVALUE") {
+        for e in edits.iter().filter(|e| !e.is_empty()) {
+            if e.len() != 2 || e[0] != "TRANZ" {
+                return Err("MAXVALUE only supports unboxed TRANZ".into());
+            }
+            max_tranz = max_tranz.min(number("MAXVALUE", &e[1])?);
+        }
+    }
     let mut edges = Vec::with_capacity(grid.cells.len() * 3);
     sweep(grid, act, pinch, |a, b, axis| {
         let (i, j) = (a.global, b.global);
@@ -376,6 +391,11 @@ pub fn build(input: &Input, grid: &Grid) -> Result<Vec<Connection>, String> {
         // The plus face defines orientation. On a two-column model
         // a cross-layer contact can have exactly the opposite stride.
         let adjacent = j == i + [1, nx, plane][axis];
+        let trans = if axis == 2 && adjacent {
+            trans.min(max_tranz)
+        } else {
+            trans
+        };
         if trans > 0. && (adjacent || trans >= 1e-6) {
             edges.push(Connection {
                 a: i,
@@ -431,6 +451,7 @@ fn sweep(
         }
         // An inactive layer is a barrier unless PINCH allows crossing it.
         // GAP can bridge a thick MINPV removal but only a thin ACTNUM hole.
+        // NOGAP requires every skipped cell to pass the thickness test.
         let mut upper = None;
         for g in (col..n).step_by(plane) {
             if let Some(lower) = cell(g) {
@@ -440,7 +461,9 @@ fn sweep(
                     }
                 }
                 upper = Some(lower);
-            } else if !pinch.is_some_and(|p| act[g] != 0. || thin(&grid.corners[g], p.thin)) {
+            } else if !pinch
+                .is_some_and(|p| (!p.nogap && act[g] != 0.) || thin(&grid.corners[g], p.thin))
+            {
                 upper = None;
             }
         }

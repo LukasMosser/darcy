@@ -3,8 +3,12 @@
 `darcy-history` can continue at the next scheduled date using either a
 native checkpoint or a [unified Eclipse restart](#eclipse-restart-exchange).
 Both require a trusted METRIC deck with its includes and original schedule. Use the native format and the same build to reproduce a
-Darcy trajectory. Use Eclipse files for exchange with OPM Flow. The FIELD
-drivers use separate state representations.
+Darcy trajectory. Eclipse exchange with OPM Flow requires wet gas.
+For dry gas (`PVDG`) use native checkpoints. The Eclipse writer and reader
+assume vaporized oil and its restart arrays. If `THPRES` omits a value,
+retain the original `EQUIL` section so Darcy can resolve the barrier
+before exporting or validating the threshold matrix. The FIELD drivers
+use separate state representations.
 
 ## Split a run
 

@@ -240,9 +240,9 @@ impl Parser {
                 }
                 self.in_box = false;
             }
-            "COORD" | "ZCORN" | "ACTNUM" | "PORO" | "PERMX" | "PERMY" | "PERMZ" | "NTG"
-            | "MULTZ" | "FLUXNUM" | "EQLNUM" | "FIPNUM" | "SATNUM" | "PVTNUM" | "SWATINIT"
-            | "SWL" | "SWU" | "SGL" | "SGU" => {
+            "COORD" | "ZCORN" | "ACTNUM" | "PORV" | "PORO" | "PERMX" | "PERMY" | "PERMZ"
+            | "NTG" | "MULTZ" | "FLUXNUM" | "EQLNUM" | "FIPNUM" | "SATNUM" | "PVTNUM"
+            | "SWATINIT" | "SWL" | "SWU" | "SGL" | "SGU" | "SOWCR" => {
                 let n = cell_count(self.data.dims)?;
                 let [nx, ny, _] = self.data.dims;
                 let size = match key {
@@ -280,7 +280,8 @@ impl Parser {
                 }
                 return Ok(());
             }
-            "MULTREGT" | "MULTFLT" | "FAULTS" | "TRACER" | "THPRES" | "PVTO" | "PVTG" => {
+            "MAXVALUE" | "MULTREGT" | "MULTFLT" | "FAULTS" | "TRACER" | "THPRES" | "PVTO"
+            | "PVTG" => {
                 let tables = if matches!(key, "PVTO" | "PVTG") {
                     self.count("TABDIMS", 1)?
                 } else {
@@ -297,7 +298,7 @@ impl Parser {
                     }
                 }
             }
-            "ROCK" | "PVTW" | "DENSITY" | "EQUIL" | "RSVD" | "SWOF" | "SGOF" => {
+            "ROCK" | "PVTW" | "DENSITY" | "EQUIL" | "RSVD" | "SWOF" | "SGOF" | "PVDG" => {
                 let count = match key {
                     "EQUIL" | "RSVD" => self.count("EQLDIMS", 0)?,
                     "SWOF" | "SGOF" => self.count("TABDIMS", 0)?,
@@ -357,6 +358,7 @@ impl Parser {
                 | "PERMY"
                 | "PERMZ"
                 | "PORO"
+                | "PORV"
                 | "NTG"
                 | "ACTNUM"
                 | "SATNUM"
