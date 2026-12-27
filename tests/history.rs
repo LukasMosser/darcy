@@ -798,3 +798,57 @@ fn metal_history_checks_products_balances_and_each_replay_snapshot() {
     }
     std::fs::remove_file(path).unwrap();
 }
+
+#[cfg(all(feature = "metal", target_os = "macos"))]
+#[test]
+#[ignore = "requires a physical Apple GPU"]
+fn metal_dry_gas_history_across_a_pinched_layer() {
+    use darcy::corner::history::Backend;
+    let solve = |backend| {
+        simulate(
+            "tests/metric_dry.DATA",
+            &Options::default(),
+            &HistoryOptions {
+                intervals: 2,
+                backend,
+                snapshots: true,
+                completion_history: true,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+    };
+    let cpu = solve(Backend::Cpu);
+    let gpu = solve(Backend::Metal);
+    assert!(gpu.metal_products > 0);
+    assert_eq!(gpu.metal_retries, 0);
+    assert_eq!(gpu.threshold_faces, 1);
+    assert_eq!(gpu.snapshots.len(), 2);
+    assert_eq!(cpu.snapshots.len(), 2);
+    for ((t, x), (u, y)) in cpu.snapshots.iter().zip(&gpu.snapshots) {
+        assert_eq!(t, u);
+        assert_eq!((x.len(), y.len()), (3, 3));
+        for (a, b) in x.iter().zip(y) {
+            assert_eq!(a.global, b.global);
+            assert!((a.pressure - b.pressure).abs() < 1e-8);
+            assert!((a.sw - b.sw).abs() < 1e-10 && (a.sg - b.sg).abs() < 1e-10);
+            assert_eq!((a.rv, b.rv), (0., 0.));
+        }
+    }
+    assert_eq!(cpu.steps.len(), gpu.steps.len());
+    for (a, b) in cpu.steps.iter().zip(&gpu.steps) {
+        assert_eq!(a.day, b.day);
+        let (left, right) = (
+            a.completions.as_ref().unwrap(),
+            b.completions.as_ref().unwrap(),
+        );
+        assert_eq!((left.len(), right.len()), (2, 2));
+        for (x, y) in left.iter().zip(right) {
+            assert_eq!(x.ijk, y.ijk);
+            for k in 0..3 {
+                assert!((x.rates[k] - y.rates[k]).abs() < 1e-8);
+            }
+        }
+    }
+    assert!(gpu.stats.inventory_error.iter().all(|&e| e < 1e-6));
+}

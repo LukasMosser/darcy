@@ -73,6 +73,11 @@ impl Exchange {
         if source.is_none() && run.unrst.is_none() {
             return Ok(None);
         }
+        // The Eclipse exchange schema assumes wet gas, including RV
+        // and a VAPOIL flag in LOGIHEAD. Native checkpoints support PVDG.
+        if input.keywords.contains_key("PVDG") {
+            return Err("PVDG history requires native checkpoints for restart, Eclipse exchange supports wet gas only".into());
+        }
         if run.restart.is_some() {
             return Err("native restart cannot be combined with Eclipse restart exchange".into());
         }

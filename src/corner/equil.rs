@@ -46,7 +46,9 @@ struct Column<'a> {
     rv_max: f64,
     oil: Profile,
     water: Profile,
-    gas: Profile,
+    gas: Option<Profile>,
+    woc: f64,
+    subdivisions: usize,
 }
 
 impl<'a> Column<'a> {
@@ -62,19 +64,33 @@ impl<'a> Column<'a> {
         let rsvd = &t.rsvd[region];
         let (datum, datum_p, woc, pcow, contact, pcgo) = (r[0], r[1], r[2], r[3], r[4], r[5]);
         let [ro, rw, rg] = f.rho;
-        let oil = Profile::new(datum, datum_p, range, steps, |z, p| {
+        let oil_density = |z, p| {
             let rs = sample(rsvd, z, 1).min(f.sat_rs(c(p)).0);
             inverse_oil(f, p, rs) * (ro + rs * rg)
-        })?;
-        let water = Profile::new(woc, oil.at(woc) - pcow, range, steps, |_, p| {
-            f.water_pvt(c(p))[0].0 * rw
-        })?;
-        let pg = oil.at(contact) + pcgo;
-        let rv_max = f.sat_rv(c(pg)).0;
-        let gas = Profile::new(contact, pg, range, steps, |_, p| {
-            let rv = f.sat_rv(c(p)).0.min(rv_max);
-            f.gas_pvt(c(p), c(rv))[0].0 * (rg + rv * ro)
-        })?;
+        };
+        let water_density = |_, p| f.water_pvt(c(p))[0].0 * rw;
+        // A datum below the water contact specifies Pw. Integrate Pw to
+        // the contact before constructing the oil profile in that case.
+        let (oil, water) = if datum > woc {
+            let water = Profile::new(datum, datum_p, range, steps, water_density)?;
+            let oil = Profile::new(woc, water.at(woc) + pcow, range, steps, oil_density)?;
+            (oil, water)
+        } else {
+            let oil = Profile::new(datum, datum_p, range, steps, oil_density)?;
+            let water = Profile::new(woc, oil.at(woc) - pcow, range, steps, water_density)?;
+            (oil, water)
+        };
+        let (gas, rv_max) = if f.wet() {
+            let pg = oil.at(contact) + pcgo;
+            let rv_max = f.sat_rv(c(pg)).0;
+            let gas = Profile::new(contact, pg, range, steps, |_, p| {
+                let rv = f.sat_rv(c(p)).0.min(rv_max);
+                f.gas_pvt(c(p), c(rv))[0].0 * (rg + rv * ro)
+            })?;
+            (Some(gas), rv_max)
+        } else {
+            (None, 0.)
+        };
         Ok(Self {
             fluid: f,
             rsvd,
@@ -83,6 +99,8 @@ impl<'a> Column<'a> {
             oil,
             water,
             gas,
+            woc,
+            subdivisions: 2 * (-r[8]) as usize,
         })
     }
 
@@ -96,15 +114,57 @@ impl<'a> Column<'a> {
         let z = cell.depth;
         let pw = self.water.at(z);
         let cap = z < self.contact;
-        let mut pressure = if cap { self.gas.at(z) } else { self.oil.at(z) };
+        let mut pressure = if cap {
+            self.gas
+                .as_ref()
+                .ok_or("dry gas initialization requires no gas cap")?
+                .at(z)
+        } else {
+            self.oil.at(z)
+        };
         // With zero gas-oil capillary pressure, a gas cap and an
         // overlapping water transition leave no liquid oil at this depth.
-        let (sw, pcow_scale) = water_contact(swof, swl, sw_init, pressure - pw);
+        let (sw, pcow_scale) = if self.subdivisions > 0 {
+            // Horizontal EQUIL samples are evenly spaced between mean
+            // top and bottom depths. Average P and Sw, then evaluate Rs
+            // at the centre depth and compute storage from the means.
+            let face = |points: &[[f64; 3]]| points.iter().map(|p| p[2]).sum::<f64>() / 4.;
+            let top = face(&cell.corners[..4]);
+            let bottom = face(&cell.corners[4..]);
+            if top > bottom || top < self.contact {
+                return Err(
+                    "horizontal subdivision requires ordered faces below the gas-oil contact"
+                        .into(),
+                );
+            }
+            let n = self.subdivisions;
+            let dz = (bottom - top) / (n as f64);
+            let mut water_count = 0;
+            pressure = 0.;
+            for j in 0..n {
+                let depth = top + (j as f64 + 0.5) * dz;
+                if depth >= self.woc {
+                    water_count += 1;
+                    pressure += self.water.at(depth);
+                } else {
+                    pressure += self.oil.at(depth);
+                }
+            }
+            pressure /= n as f64;
+            let mean = if water_count == n {
+                1.
+            } else {
+                swl + (1. - swl) * water_count as f64 / n as f64
+            };
+            (mean, 1.)
+        } else {
+            water_contact(swof, swl, sw_init, pressure - pw)
+        };
         let pcow_max = pcow_scale * swof[0][3];
         let sg = if cap { 1. - sw } else { 0. };
         let so = 1. - sw - sg;
         let pcow = pcow_scale * scaled_pc(swof, swl, sw);
-        if sw >= 1. - 1e-6 {
+        if sw >= 1. - 1e-6 && self.subdivisions == 0 {
             pressure = pw + pcow;
         }
         let water_pressure = pressure - pcow;
@@ -213,10 +273,10 @@ fn index(x: f64, len: usize, name: &str) -> Result<usize, String> {
     Ok(x as usize - 1)
 }
 
-/// Initialize a wet-gas and live-oil model in active-cell order. Requires
-/// depth-varying solution gas, a sharp gas contact, and SWATINIT scaling.
+/// Initialize a live-oil model in active-cell order. The dry gas path
+/// without SWATINIT uses sharp contacts and zero capillary pressure.
 pub fn initialize(input: &Input, grid: &Grid) -> Result<Vec<State>, String> {
-    for key in ["METRIC", "DISGAS", "VAPOIL", "OIL", "WATER", "GAS"] {
+    for key in ["METRIC", "DISGAS", "OIL", "WATER", "GAS"] {
         input.records(key)?;
     }
     let t = Tables::read(input)?;
@@ -244,12 +304,30 @@ pub fn initialize(input: &Input, grid: &Grid) -> Result<Vec<State>, String> {
     let regions = field("EQLNUM")?;
     let pvt = field("PVTNUM")?;
     let sat = field("SATNUM")?;
-    let sw_init = field("SWATINIT")?;
     let swl = field("SWL")?;
+    let sw_init = if input.arrays.contains_key("SWATINIT") || t.pvt[0].wet() {
+        if t.equil.iter().any(|r| r[8] != 0.) {
+            return Err("SWATINIT cannot be combined with horizontal EQUIL".into());
+        }
+        field("SWATINIT")?
+    } else {
+        if t.swof.iter().flatten().any(|row| row[3] != 0.)
+            || t.equil.iter().any(|r| r[3] != 0. || r[5] != 0.)
+        {
+            return Err("expected zero capillary pressures without SWATINIT".into());
+        }
+        swl
+    };
     let swu = field("SWU")?;
     let sgl = field("SGL")?;
     let sgu = field("SGU")?;
-    let mut ranges: Vec<_> = t.equil.iter().map(|r| [r[4], r[2]]).collect();
+    // With no initial gas cap, the nominal gas contact may be far above
+    // the reservoir. Only integrate through the datum, WOC and active cells.
+    let mut ranges: Vec<_> = t
+        .equil
+        .iter()
+        .map(|r| [r[0].min(r[2]), r[0].max(r[2])])
+        .collect();
     let mut fluids = vec![None; t.equil.len()];
     let mut selection = Vec::with_capacity(grid.cells.len());
     for cell in &grid.cells {
@@ -279,6 +357,9 @@ pub fn initialize(input: &Input, grid: &Grid) -> Result<Vec<State>, String> {
             ));
         }
         for point in cell.corners {
+            if !t.pvt[j].wet() && point[2] < t.equil[r][4] {
+                return Err("dry gas initialization does not support an initial gas cap".into());
+            }
             ranges[r][0] = ranges[r][0].min(point[2]);
             ranges[r][1] = ranges[r][1].max(point[2]);
         }

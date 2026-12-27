@@ -350,3 +350,99 @@ fn resumes_flow_norne_with_and_without_an_injected_plume() {
         }
     }
 }
+
+#[test]
+fn omitted_thresholds_survive_eclipse_exchange() {
+    let case = Case::new();
+    let text = fs::read_to_string(case.deck())
+        .unwrap()
+        .replace("EQLDIMS\n 1 100", "EQLDIMS\n 2 100")
+        .replace(
+            "SOLUTION\nEQUIL",
+            "EQLNUM\n 1 2 1 2 1 2 /\nSOLUTION\nTHPRES\n 1 2 /\n/\nEQUIL",
+        )
+        .replace(
+            "RSVD\n 90 10 130 10 /",
+            " 100 52 110 0 100 0 1 0 0 /\nRSVD\n 90 10 130 10 /\n 90 10 130 10 /",
+        );
+    fs::write(case.deck(), text).unwrap();
+    let baseline = run(&case.deck(), HistoryOptions::default()).unwrap();
+    assert!(baseline.threshold_faces > 0);
+    let path = case.export("THRESH.UNRST", 1);
+    let bytes = fs::read(&path).unwrap();
+    let base = offset(&bytes, b"THRESHPR");
+    let p = f64::from_be_bytes(bytes[base + 8..base + 16].try_into().unwrap());
+    assert!(p > 0.);
+    assert_eq!(bytes[base + 8..base + 16], bytes[base + 16..base + 24]);
+    let other = run(&case.deck(), restart(&path, 1)).unwrap();
+    assert_eq!(other.threshold_faces, baseline.threshold_faces);
+    assert!(
+        (other.steps.last().unwrap().pressure - baseline.steps.last().unwrap().pressure).abs()
+            < 1e-4
+    );
+}
+
+#[test]
+fn metric_dry_gas_conserves_components_and_resumes_from_native_checkpoint() {
+    let case = Case::new();
+    let deck = Path::new("tests/metric_dry.DATA");
+    let model = darcy::corner::Reservoir::read(deck).unwrap();
+    let initial = model.initialize().unwrap();
+    assert_eq!(model.grid.removed, 1);
+    assert_eq!(model.connections.len(), 2);
+    assert!(model.connections.iter().any(|e| (e.a, e.b) == (0, 2)));
+    assert!(model
+        .connections
+        .iter()
+        .any(|e| (e.a, e.b, e.trans) == (2, 3, 5.)));
+    assert_eq!(initial.len(), 3);
+    for (s, sw) in initial.iter().zip([0.1, 0.55, 1.]) {
+        assert!((s.sw - sw).abs() < 1e-12);
+        assert_eq!(s.rv, 0.);
+        assert_eq!(s.vaporized_oil, 0.);
+    }
+    let baseline = run(deck, HistoryOptions::default()).unwrap();
+    assert_eq!(baseline.threshold_faces, 1);
+    assert_eq!(baseline.steps.len(), 2);
+    for step in &baseline.steps {
+        assert!((step.injected[1] - 0.1 * step.day).abs() < 1e-8);
+        for k in 0..3 {
+            let drift =
+                step.inventory[k] + step.produced[k] - step.injected[k] - baseline.initial[k];
+            assert!(drift.abs() / baseline.initial[k] < 1e-6);
+        }
+    }
+    let checkpoint = case.0.join("DRY.dcr");
+    run(
+        deck,
+        HistoryOptions {
+            checkpoint: Some(checkpoint.clone()),
+            checkpoint_at: Some(1),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let resumed = run(
+        deck,
+        HistoryOptions {
+            restart: Some(checkpoint),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(resumed.steps.len(), 1);
+    assert_eq!(resumed.steps[0].pressure, baseline.steps[1].pressure);
+    assert_eq!(resumed.steps[0].inventory, baseline.steps[1].inventory);
+    let out = case.0.join("DRY.UNRST");
+    for options in [
+        HistoryOptions {
+            unrst: Some(out.clone()),
+            ..Default::default()
+        },
+        restart(&out, 1),
+    ] {
+        let err = run(deck, options).err().unwrap();
+        assert!(err.contains("PVDG"), "{err}");
+        assert!(!out.exists());
+    }
+}

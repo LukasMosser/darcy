@@ -16,6 +16,7 @@ pub(in crate::corner) struct DeclarationOrder {
     pub stop: usize,
     specifications: HashMap<String, Vec<String>>,
     heads: HashMap<String, [usize; 2]>,
+    input_order: std::collections::HashSet<String>,
 }
 
 impl DeclarationOrder {
@@ -240,6 +241,14 @@ impl Interval {
             return Ok(());
         }
         let w = well.ok_or_else(|| format!("{key} before WELSPECS for {name}"))?;
+        if key == "COMPORD" {
+            match field(r, 1, "TRACK") {
+                "INPUT" => order.input_order.insert(name.into()),
+                "TRACK" => order.input_order.remove(name),
+                mode => return Err(format!("unsupported COMPORD mode {mode} for {name}")),
+            };
+            return Ok(());
+        }
         if key == "WELOPEN" {
             return w.welopen(r, grid);
         }
@@ -437,8 +446,9 @@ impl Interval {
                         src.runs(|_, _, _| Ok(()))?;
                     }
                 }
-                "WELSPECS" | "COMPDAT" | "WCONHIST" | "WCONINJE" | "WELOPEN" | "WCONPROD"
-                | "GRUPTREE" | "GCONINJE" | "GCONPROD" | "WRFTPLT" | "WTRACER" | "WTEST" => loop {
+                "WELSPECS" | "COMPDAT" | "COMPORD" | "WCONHIST" | "WCONINJE" | "WELOPEN"
+                | "WCONPROD" | "GRUPTREE" | "GCONINJE" | "GCONPROD" | "WRFTPLT" | "WTRACER"
+                | "WTEST" => loop {
                     let r = src.record()?;
                     if r.is_empty() {
                         break;
@@ -536,10 +546,12 @@ impl Interval {
             // Closed connections still define the path to an open leg.
             // Reorder the snapshot only. WELOPEN uses declaration ordinals.
             let [nx, ny, _] = grid.dims;
-            track(&mut w.perf, order.heads[&w.name], |cell| {
-                let global = grid.cells[cell].global;
-                [global % nx, global / nx % ny]
-            });
+            if !order.input_order.contains(&w.name) {
+                track(&mut w.perf, order.heads[&w.name], |cell| {
+                    let global = grid.cells[cell].global;
+                    [global % nx, global / nx % ny]
+                });
+            }
             w.perf.retain(|p| !p.shut);
             true
         });

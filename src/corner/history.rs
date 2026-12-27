@@ -1,4 +1,4 @@
-//! History controls on a METRIC, live-oil/wet-gas grid. The Jacobian
+//! History controls on a METRIC, live-oil grid. The Jacobian
 //! graph includes the union of scheduled well connections. A trial
 //! substep cannot change accepted mass, hysteresis history or well heads.
 use super::tracer::audit::Audit;
@@ -229,6 +229,55 @@ fn thresholds(input: &Input) -> Result<HashMap<(usize, usize), f64>, String> {
     Ok(map)
 }
 
+// Resolve unspecified THPRES at equilibrium, before the first Newton
+// iterate. Only the upstream phase must be mobile. Preserve explicit values.
+fn set_default_thresholds(r: &mut Reservoir, props: &[Props]) -> Result<(), String> {
+    let Some(rows) = r.input.keywords.get("THPRES") else {
+        return Ok(());
+    };
+    let mut missing = Vec::new();
+    let mut maxima = HashMap::new();
+    for (id, row) in rows.iter().enumerate() {
+        if row.len() == 2 || (row.len() == 3 && row[2] == "*") {
+            let a = row[0]
+                .parse::<usize>()
+                .map_err(|_| "invalid THPRES region")?;
+            let b = row[1]
+                .parse::<usize>()
+                .map_err(|_| "invalid THPRES region")?;
+            let key = (a.min(b), a.max(b));
+            missing.push((id, key));
+            maxima.insert(key, 0.0_f64);
+        }
+    }
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let region = r.input.field("EQLNUM")?;
+    for e in &r.connections {
+        let (a, b) = (region[e.a] as usize, region[e.b] as usize);
+        let Some(m) = maxima.get_mut(&(a.min(b), a.max(b))) else {
+            continue;
+        };
+        let (i, j) = (r.grid.local[e.a], r.grid.local[e.b]);
+        let g = (r.grid.cells[i].depth - r.grid.cells[j].depth) * 0.5 * 9.80665e-5;
+        for k in 0..3 {
+            let dp = (props[i].pressure[k].0 - props[j].pressure[k].0)
+                - (props[i].rho[k].0 + props[j].rho[k].0) * g;
+            let up = if dp > 0. { i } else { j };
+            if props[up].mob[k].0 > 0. {
+                *m = m.max(dp.abs());
+            }
+        }
+    }
+    let rows = r.input.keywords.get_mut("THPRES").unwrap();
+    for (id, key) in missing {
+        rows[id].truncate(2);
+        rows[id].push(maxima[&key].to_string());
+    }
+    Ok(())
+}
+
 fn system(
     r: Reservoir,
     schedule: &[wells::Interval],
@@ -341,7 +390,7 @@ pub(super) fn update_primary(
     old: V,
 ) {
     let was = s.phase;
-    update_cell(s, x, damping, true, true, |s| {
+    update_cell(s, x, damping, true, laws.pvt(i).wet(), |s| {
         let so = (1. - s.sw - s.sg()).max(0.);
         (laws.rs_sat(i, s.p, so), laws.rv_sat(i, s.p, so))
     });
@@ -986,7 +1035,7 @@ pub fn simulate(
         return Err("invalid timestep or tolerance".into());
     }
     let path = path.as_ref();
-    let r = Reservoir::read(path)?;
+    let mut r = Reservoir::read(path)?;
     let init = if r.input.keywords.contains_key("EQUIL") {
         Some(r.initialize()?)
     } else {
@@ -1066,6 +1115,31 @@ pub fn simulate(
     let ids = restart::fingerprints(&r.input, &schedule, run);
     let [nx, ny, _] = r.grid.dims;
     let globals: Vec<_> = r.grid.cells.iter().map(|c| c.global).collect();
+    let evaluate = |laws: &Properties, states: &[State]| {
+        states
+            .iter()
+            .enumerate()
+            .map(|(i, &s)| laws.eval(i, s))
+            .collect::<Vec<_>>()
+    };
+    // Resolve omitted barriers from the original equilibrium before the
+    // Eclipse exchange captures the threshold matrix. Never infer them
+    // from a later restart state.
+    let equilibrium = if let Some(initial) = init.as_deref() {
+        let laws = Properties::new(&r.input, &r.grid, initial, first.vappars)?;
+        let state: Vec<_> = initial.iter().map(primary).collect();
+        let props = evaluate(&laws, &state);
+        set_default_thresholds(&mut r, &props)?;
+        Some((laws, state, props))
+    } else {
+        if r.input.keywords.get("THPRES").is_some_and(|rows| {
+            rows.iter()
+                .any(|row| row.len() == 2 || row.get(2).is_some_and(|v| v == "*"))
+        }) {
+            return Err("default THPRES needs original equilibrium pressures".into());
+        }
+        None
+    };
     let eclipse = eclipse::Exchange::new(
         path,
         &r.input,
@@ -1075,24 +1149,28 @@ pub fn simulate(
         order,
         init.as_deref(),
     )?;
-    let (laws, state) = if let Some(init) = init {
-        (
-            Properties::new(&r.input, &r.grid, &init, first.vappars)?,
-            init.iter().map(primary).collect(),
-        )
+    drop(init);
+    let (laws, state, props) = if let Some(initial) = equilibrium {
+        initial
     } else {
         let (state, pcow) = eclipse
             .as_ref()
             .ok_or("need EQUIL or an Eclipse restart")?
             .initial_state()?;
-        (
-            Properties::from_restart(&r.input, &r.grid, &state, pcow, first.vappars)?,
-            state,
-        )
+        let laws = Properties::from_restart(&r.input, &r.grid, &state, pcow, first.vappars)?;
+        let props = evaluate(&laws, &state);
+        (laws, state, props)
     };
     let reconstructed_initial = eclipse.as_ref().is_some_and(|e| e.from_solution);
     let active = state.len();
     let pv: Vec<_> = r.grid.cells.iter().map(|c| c.pv).collect();
+    if opt.verbose && r.input.keywords.contains_key("THPRES") {
+        let mut resolved: Vec<_> = thresholds(&r.input)?.into_iter().collect();
+        resolved.sort_by_key(|entry| entry.0);
+        for ((a, b), t) in resolved {
+            eprintln!("THPRES {a} {b} {t}");
+        }
+    }
     let (sys, faces) = system(r, &schedule, gpu)?;
     let threshold_faces = faces.iter().filter(|f| f.threshold > 0.).count();
     #[cfg(feature = "cuda")]
@@ -1105,11 +1183,6 @@ pub fn simulate(
     } else {
         None
     };
-    let props = state
-        .iter()
-        .enumerate()
-        .map(|(i, &s)| laws.eval(i, s))
-        .collect();
     let mut model = Model {
         tracer: Tracer::new(active),
         transport: Duration::ZERO,
@@ -1396,5 +1469,41 @@ mod tests {
                 assert_eq!(a.0[2].0[0], sign * dq * 3.);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod threshold_tests {
+    use super::*;
+    use crate::fluid::c;
+
+    #[test]
+    fn equilibrium_threshold_uses_mobile_upstream_potential_only() {
+        let mut r = Reservoir::read("tests/corner.DATA").unwrap();
+        r.input
+            .arrays
+            .insert("EQLNUM".into(), vec![1., 2., 1., 2., 1., 2.]);
+        r.input.keywords.insert(
+            "THPRES".into(),
+            vec![
+                vec!["2".into(), "1".into(), "*".into()],
+                vec!["1".into(), "3".into(), "12".into()],
+            ],
+        );
+        let mut props = vec![Props::default(); 6];
+        for (i, p) in props.iter_mut().enumerate() {
+            // Hydrostatic water is mobile, oil is mobile only on side 2.
+            p.rho[1] = c(1000.);
+            p.pressure[1] = c(r.grid.cells[i].depth * 9.80665e-2);
+            p.mob[1] = c(1.);
+            p.pressure[0] = c([50., 20., 80., 82., 76., 80.][i]);
+            p.mob[0] = c((i % 2) as f64);
+            p.pressure[2] = c(100. * (i % 2) as f64);
+        }
+        set_default_thresholds(&mut r, &props).unwrap();
+        let barriers = thresholds(&r.input).unwrap();
+        // On the sloping fault, blocks 4 and 5 overlap across layers.
+        assert_eq!(barriers[&(1, 2)], 82. - 76.);
+        assert_eq!(barriers[&(1, 3)], 12.);
     }
 }

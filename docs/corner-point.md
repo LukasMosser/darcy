@@ -71,7 +71,7 @@ and [pinch handling](https://github.com/OPM/opm-grid/blob/release%2F2024.10%2Ffi
 
 The [initializer](../src/corner/equil.rs) integrates dP/dz = ρg in each
 region with fourth-order Runge–Kutta and cubic Hermite interpolation.
-Oil pressure starts at the gas-oil datum. Water pressure starts at the
+For wet gas, oil pressure starts at the gas-oil datum. Water pressure starts at the
 water-oil contact. The gas column starts at the gas-oil contact.
 `RSVD` supplies dissolved gas subject to saturation limits. Gas in
 contact with oil carries saturated vaporized oil. The gas cap uses a
@@ -97,19 +97,71 @@ and [material law manager](https://github.com/OPM/opm-common/blob/release%2F2024
   accept one-based inclusive subranges.
 - Supported graph options include named `FAULTS` and `MULTFLT`, `MULTZ`,
   all-direction `MULTREGT` based on `FLUXNUM`, and `PINCH` with
-  `GAP TOPBOT TOP`. Off-stride connections below 1e−6 in metric
+  `GAP TOPBOT TOP` or `NOGAP TOPBOT TOP`. NOGAP requires every
+  skipped layer to meet the thickness cutoff, including positive-volume
+  MINPV removals. The geometric gap must also pass the gap bound.
+  A complete `PORV` array overrides geometric pore volumes before MINPV.
+  Apply edits to an existing array or specify all active values explicitly.
+  Editing an implicit geometric PORV is unsupported.
+  Unboxed `MAXVALUE TRANZ` applies to ordinary adjacent K faces only.
+  Off-stride connections below 1e−6 in metric
   transmissibility units are dropped. The model requires diagonal
   permeability in grid directions.
-- The fluid path requires three phases, `DISGAS`, `VAPOIL`, `PVTO`,
-  `PVTG`, `PVTW`, `DENSITY`, `ROCK`, `SWOF`, `SGOF` and `SWATINIT`.
-  Each equilibrium region uses one PVT region. The supported `EQUIL`
+- The fluid path requires three phases, `DISGAS`, `PVTO`, dry `PVDG` or wet
+  `VAPOIL` with `PVTG`, `PVTW`, `DENSITY`, `ROCK`, `SWOF` and `SGOF`.
+  Wet gas also requires `SWATINIT`.
+  Each equilibrium region uses one PVT region. The wet-gas `EQUIL`
   convention places the datum at the gas-oil contact, uses cell-center
   evaluation, one `RSVD` table per region and contact-based Rv.
+  [Dry gas](#dry-gas-example) supports an oil or water datum and no
+  initial gas cap. Each region needs one depth-dependent `RSVD` table.
   The gas-oil capillary curve must be zero. The supported endpoints have
   SWU = 1, SGL = 0 and SGU = 1 − SWL.
 - The initializer retains static metadata for hysteresis, tracers and
   `THPRES`. It does not evaluate displacement, wells, group or history
   controls, or generate a restart file. No CUDA kernels run on this path.
+
+## Dry gas example
+
+The [synthetic four-layer column](../tests/metric_dry.DATA) exercises the
+METRIC features used to prepare the Volve history. The original field
+deck and its simulation outputs are separate from this example.
+
+~~~sh
+cargo run --release --locked --bin darcy-init -- tests/metric_dry.DATA
+cargo run --release --locked --bin darcy-history -- tests/metric_dry.DATA --all --completion-history
+cargo test --locked --test eclipse metric_dry_gas
+~~~
+
+The second layer is 0.2 m thick with 4 m³ of pore space. The 50 m³
+minimum removes it. The 0.3 m NOGAP cutoff permits the first and third
+layers to communicate. A separate 5 m³ cP/(bar day) cap applies to the
+adjacent third and fourth layers. This leaves three cells with 596 m³
+of reference pore volume. The water injector adds 0.2 Sm³ over two days.
+
+With `PVDG`, gas pressure, formation volume factor and viscosity are in
+bar absolute, reservoir m³/Sm³ and cP. Gas carries no vaporized oil.
+Dissolved gas can still leave the oil phase. A datum below the water-oil
+contact specifies water pressure. Darcy integrates this pressure to the
+contact before starting the oil column. A gas contact above the grid
+does not require an extrapolated gas column.
+
+Without `SWATINIT`, capillary pressures must be zero. For a negative
+integer ninth `EQUIL` item −n, with 1 ≤ n ≤ 1,000, Darcy takes 2n
+equally spaced midpoint samples between the mean top and bottom face
+depths. It averages pressure and water saturation before evaluating Rs
+at cell centre. In this example two of four samples in the third layer
+are below the contact, giving Sw = (0.1 + 1)/2 = 0.55. Zero requests
+cell-centre evaluation. Darcy rejects positive subdivision counts and
+the combination of subdivisions with `SWATINIT`.
+
+Use [native checkpoints](restart.md) with dry gas. Eclipse restart
+exchange currently requires wet gas. On macOS, the optional
+[Metal backend](metal.md) can run the example. Its hardware regression is
+
+~~~sh
+cargo test --release --locked --features metal --test history metal_dry_gas -- --ignored
+~~~
 
 <a id="first-history-interval"></a>
 
@@ -155,7 +207,13 @@ Component arrays use oil, water, gas order.
   Saturation extrema advance only on accepted steps. When free gas
   disappears, the next Newton iterate caps the initial Rs guess using
   the last accepted gas/oil component ratio to reduce repeated switches.
-- Each explicit `THPRES` barrier applies to the phase potential difference
+- An omitted `THPRES` value is computed once from equilibrium. Take
+  the largest absolute gravity-corrected potential difference on the
+  region boundary over phases mobile on the upstream side. Near the
+  critical saturation a tiny positive mobility can change this maximum.
+  Use explicit values to compare a common set of barriers. An equilibrium
+  state is required for the default calculation.
+- Each `THPRES` barrier applies to the phase potential difference
   including gravity across its `EQLNUM` pair. Inside the dead band the
   flux and derivative vanish. Outside, subtract the signed threshold.
   Unlisted region pairs have zero threshold. The shared
@@ -165,8 +223,10 @@ Component arrays use oil, water, gas order.
   active cell index for upwinding to avoid roundoff-dependent Jacobians.
 - The [schedule reader](../src/corner/wells/schedule.rs) expands includes
   after `SCHEDULE`. It requires `WELSPECS` and `COMPDAT` records
-  with explicit positive connection factors. These already account for
-  direction and skin. It does not calculate missing directional factors.
+  with explicit positive connection factors that include direction
+  and skin. It does not calculate missing directional factors.
+  `COMPORD` accepts `INPUT` to preserve a named well's declaration order
+  and `TRACK` to restore the default ordering.
   The deck's `VAPPARS` supersedes the earlier `DRSDT`. An active `DRSDT`
   at the first date is unsupported. The requested prefix defines the union
   of reservoir and well matrix entries once. Controls change at interval

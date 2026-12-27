@@ -127,3 +127,96 @@ fn rejects_inconsistent_regions_and_capillarity() {
     input.keywords.get_mut("SGOF").unwrap()[0][7] = "1".into();
     assert!(initialize(&input, &grid).is_err());
 }
+
+pub(in crate::corner) fn dry_layers() -> Input {
+    let mut input = layers();
+    input.keywords.remove("PVTG");
+    input.keywords.remove("VAPOIL");
+    input.arrays.remove("SWATINIT");
+    let row = |s: &str| s.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+    input.keywords.insert("SCALECRS".into(), vec![row("YES")]);
+    input
+        .keywords
+        .insert("SWOF".into(), vec![row("0 0 1 0 1 1 0 0")]);
+    input.keywords.insert(
+        "PVDG".into(),
+        vec![
+            row("10 .01 .01 110 .005 .02"),
+            row("10 .02 .02 110 .01 .03"),
+        ],
+    );
+    input.keywords.insert(
+        "EQUIL".into(),
+        vec![
+            row("100 50 105 0 80 0 1 1 -2"),
+            row("125 100 115 0 85 0 1 1 -2"),
+        ],
+    );
+    input
+}
+
+#[test]
+fn dry_gas_subdivided_water_contact_and_water_datum() {
+    let input = dry_layers();
+    let grid = Grid::build(&input).unwrap();
+    let init = initialize(&input, &grid).unwrap();
+    let gravity = 9.80665e-5;
+    let oil = 810. * gravity;
+    let water = 1000. * gravity;
+    close(init[0].pressure, 50. - 5. * oil);
+    close(init[0].sw, 0.1);
+    close(init[1].sw, 0.55);
+    // Four equal sublayers, two in each phase. The mean pressures
+    // lie 2.5 m from the contact on their respective sides.
+    close(init[1].pressure, 50. + 5. * oil + 1.25 * (water - oil));
+    close(init[2].pressure, 50. + 5. * oil + 10. * water);
+    close(init[2].sw, 1.);
+    close(init[3].pressure, 100.);
+    close(init[3].sw, 1.);
+    for s in init {
+        close(s.vaporized_oil, 0.);
+        close(s.free_gas, 0.);
+        close(s.rv, 0.);
+    }
+    let tables = Tables::read(&input).unwrap();
+    for (i, f) in tables.pvt.iter().enumerate() {
+        assert!(!f.wet());
+        close(f.gas_pvt(c(60.), c(0.))[0].0, 150. / (i + 1) as f64);
+    }
+}
+
+#[test]
+fn reject_ambiguous_or_invalid_dry_gas_input() {
+    let dry = dry_layers();
+    let grid = Grid::build(&dry).unwrap();
+    for (key, col, value) in [
+        ("PVDG", 1, "-1"),
+        ("PVDG", 2, "0"),
+        ("EQUIL", 8, "20"),
+        ("EQUIL", 8, "-0.2"),
+        ("EQUIL", 4, "95"),
+    ] {
+        let mut input = dry_layers();
+        input.keywords.get_mut(key).unwrap()[0][col] = value.into();
+        assert!(initialize(&input, &grid).is_err());
+    }
+    let mut input = dry;
+    input.keywords.insert("VAPOIL".into(), vec![]);
+    assert!(initialize(&input, &grid).is_err());
+}
+
+#[test]
+fn inactive_dry_gas_contact_does_not_extend_oil_column() {
+    let mut d = dry_layers();
+    let grid = Grid::build(&d).unwrap();
+    // Extrapolating the pressure to a dummy gas contact at zero depth
+    // would give a negative pressure outside this entire oil column.
+    d.keywords.get_mut("EQUIL").unwrap()[0][1] = "6".into();
+    let expected = initialize(&d, &grid).unwrap();
+    d.keywords.get_mut("EQUIL").unwrap()[0][4] = "0".into();
+    let result = initialize(&d, &grid).unwrap();
+    for (a, b) in result.iter().zip(&expected) {
+        close(a.pressure, b.pressure);
+        close(a.sw, b.sw);
+    }
+}

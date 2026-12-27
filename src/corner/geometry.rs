@@ -90,6 +90,11 @@ impl Grid {
         let zcorn = field("ZCORN", 8 * n)?;
         let mask = field("ACTNUM", n)?;
         let poro = field("PORO", n)?;
+        let porv = input
+            .arrays
+            .contains_key("PORV")
+            .then(|| field("PORV", n))
+            .transpose()?;
         let ntg = field("NTG", n)?;
         let minpv = match input.keywords.get("MINPV") {
             None => 0.,
@@ -131,8 +136,8 @@ impl Grid {
                 return Err(format!("invalid ACTNUM, PORO or NTG at block {}", g + 1));
             }
             let bulk = volume(&corners);
-            let pv = bulk * poro[g] * ntg[g];
-            if !pv.is_finite() {
+            let pv = porv.map_or_else(|| bulk * poro[g] * ntg[g], |a| a[g]);
+            if !bulk.is_finite() || !pv.is_finite() || pv < 0. || (pv > 0. && bulk == 0.) {
                 return Err(format!("invalid volume at block {}", g + 1));
             }
             if pv < minpv || pv == 0. {

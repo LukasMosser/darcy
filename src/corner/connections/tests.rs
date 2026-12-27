@@ -127,6 +127,12 @@ fn minpv_bridge_obeys_pinch_and_gap_limit() {
     near(edges[0].trans, 0.25 * METRIC);
     records(&mut d, "PINCH", &["0.001 GAP 0.9"]);
     assert!(graph(&d).unwrap().is_empty());
+    records(&mut d, "PINCH", &["0.3 NOGAP"]);
+    assert!(graph(&d).unwrap().is_empty());
+    records(&mut d, "PINCH", &["1 NOGAP"]);
+    assert_eq!(graph(&d).unwrap().len(), 1);
+    records(&mut d, "PINCH", &["1 NOGAP 0.9"]);
+    assert!(graph(&d).unwrap().is_empty());
     // Explicitly inactive cells must also pass the thickness test.
     d.arrays.insert("ACTNUM".into(), vec![1., 0., 1.]);
     records(&mut d, "PINCH", &["0.001"]);
@@ -148,4 +154,29 @@ fn refuses_bad_multipliers_and_unsupported_modes() {
         records(&mut d, name, &[row]);
         assert!(graph(&d).unwrap_err().contains(name));
     }
+}
+
+#[test]
+fn explicit_volume_controls_cutoff_and_only_direct_z_is_capped() {
+    let mut d = deck(&[0.], 4);
+    d.arrays.insert("PORV".into(), vec![0.2, 0.1, 0.01, 0.2]);
+    records(&mut d, "MINPV", &["0.1"]);
+    records(&mut d, "PINCH", &["1 NOGAP"]);
+    let uncapped = graph(&d).unwrap();
+    assert_eq!(uncapped.len(), 2);
+    records(&mut d, "MAXVALUE", &["TRANZ 0.00001"]);
+    let capped = graph(&d).unwrap();
+    assert_eq!(capped.len(), 2);
+    for (e, u) in capped.iter().zip(uncapped) {
+        match (e.a, e.b) {
+            (0, 1) => near(e.trans, 0.00001),
+            (1, 3) => {
+                near(e.trans, u.trans);
+                assert!(u.trans > 0.00001);
+            }
+            _ => panic!("unexpected edge {e:?}"),
+        }
+    }
+    records(&mut d, "MAXVALUE", &["TRANZ 1 1 2"]);
+    assert!(graph(&d).unwrap_err().contains("MAXVALUE"));
 }
