@@ -50,6 +50,12 @@ jobs:
           cargo test --locked --all-targets --features amg-bench
           cargo test --locked --doc
 
+      - name: Build and test the Metal host path without a GPU
+        if: runner.os == 'macOS'
+        run: |
+          cargo clippy --locked --all-targets --features amg-bench,metal -- -D warnings
+          cargo test --locked --features metal --lib --test history
+
   archives:
     name: Python and archived benchmarks
     runs-on: ubuntu-24.04

@@ -225,6 +225,8 @@ pub(crate) struct System {
     work: [Vec<V>; 6],
     pressure: Pressure,
     pub iterations: usize,
+    #[cfg(all(feature = "metal", target_os = "macos"))]
+    pub metal: Option<crate::metal::Product>,
 }
 
 impl System {
@@ -339,6 +341,44 @@ impl System {
     // Right preconditioned BiCGSTAB. Check the intermediate residual too,
     // avoiding the second triangular solve when the first one suffices.
     pub fn solve(&mut self, tol: f64, max_it: usize) -> Option<usize> {
+        #[cfg(all(feature = "metal", target_os = "macos"))]
+        if self.metal.is_some() {
+            let result = self.iterate(tol, max_it);
+            let mut product = self.metal.take().unwrap();
+            if product.failed {
+                self.metal = Some(product);
+                return None;
+            }
+            if result.is_some() && self.residual_ok(tol) {
+                self.metal = Some(product);
+                return result;
+            }
+            // A recursively accumulated residual can lose accuracy even in
+            // f64. Reject the mixed-precision iterate and start from zero.
+            product.retries += 1;
+            let previous = self.iterations;
+            let retry = self.iterate(tol, max_it);
+            self.iterations += previous;
+            self.metal = Some(product);
+            return retry.filter(|_| self.residual_ok(tol));
+        }
+        self.iterate(tol, max_it)
+    }
+
+    #[cfg(all(feature = "metal", target_os = "macos"))]
+    fn residual_ok(&self, tol: f64) -> bool {
+        let mut norm = 0.;
+        for (i, &b) in self.rhs.iter().enumerate() {
+            let mut r = b;
+            for k in self.row[i]..self.row[i + 1] {
+                r = r - self.a[k].apply(self.x[self.col[k]]);
+            }
+            norm += r.dot(r);
+        }
+        let rhs_norm = dot(&self.rhs, &self.rhs);
+        norm.is_finite() && rhs_norm.is_finite() && norm <= rhs_norm * tol * tol
+    }
+    fn iterate(&mut self, tol: f64, max_it: usize) -> Option<usize> {
         self.iterations = 0;
         self.factor();
         let n = self.rhs.len();
@@ -375,7 +415,16 @@ impl System {
                 }
             }
         };
-        let matvec = |src: &[V], dst: &mut [V]| {
+        #[cfg(all(feature = "metal", target_os = "macos"))]
+        if let Some(m) = &mut self.metal {
+            m.upload(&self.a)
+        }
+        #[allow(unused_mut)]
+        let mut matvec = |src: &[V], dst: &mut [V]| -> Option<()> {
+            #[cfg(all(feature = "metal", target_os = "macos"))]
+            if let Some(m) = &mut self.metal {
+                return m.apply(src, dst);
+            }
             rows(dst, threads, |i, b| {
                 let mut v = V::default();
                 for k in self.row[i]..self.row[i + 1] {
@@ -383,6 +432,7 @@ impl System {
                 }
                 *b = v;
             });
+            Some(())
         };
         let b = &self.rhs;
         let x = &mut self.x;
@@ -398,7 +448,7 @@ impl System {
         for it in 1..=max_it {
             self.iterations = it;
             precondition(p, y);
-            matvec(y, v);
+            matvec(y, v)?;
             let alpha = rho / dot(b, v);
             let mut norm = 0.0;
             for i in 0..n {
@@ -413,7 +463,7 @@ impl System {
                 return None;
             }
             precondition(r, z);
-            matvec(z, t);
+            matvec(z, t)?;
             let omega = dot(t, r) / dot(t, t);
             norm = 0.0;
             let mut new_rho = 0.0;

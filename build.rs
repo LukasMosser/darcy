@@ -1,5 +1,42 @@
 use std::{env, process::Command};
 fn main() {
+    if env::var_os("CARGO_FEATURE_METAL").is_some()
+        && env::var("CARGO_CFG_TARGET_OS").unwrap() == "macos"
+    {
+        println!("cargo:rerun-if-changed=metal");
+        let out = env::var("OUT_DIR").unwrap();
+        let object = format!("{out}/metal.o");
+        let arch = match env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
+            "aarch64" => "arm64",
+            "x86_64" => "x86_64",
+            other => panic!("unsupported macOS target for Metal: {other}"),
+        };
+        assert!(Command::new("xcrun")
+            .args([
+                "clang",
+                "-arch",
+                arch,
+                "-O3",
+                "-fobjc-arc",
+                "-c",
+                "metal/driver.m",
+                "-o",
+                &object
+            ])
+            .status()
+            .expect("Metal requires Xcode command line tools")
+            .success());
+        assert!(Command::new("ar")
+            .args(["rcs", &format!("{out}/libdarcy_metal.a"), &object])
+            .status()
+            .unwrap()
+            .success());
+        println!("cargo:rustc-link-search=native={out}");
+        println!("cargo:rustc-link-lib=static=darcy_metal");
+        println!("cargo:rustc-link-lib=framework=Foundation");
+        println!("cargo:rustc-link-lib=framework=Metal");
+        println!("cargo:rustc-link-lib=objc");
+    }
     if env::var_os("CARGO_FEATURE_CUDA").is_none() {
         return;
     }

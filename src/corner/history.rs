@@ -27,6 +27,8 @@ mod restart;
 pub enum Backend {
     #[default]
     Cpu,
+    /// Apple Metal block products with CPU preconditioning and true residual checks.
+    Metal,
     /// Only the coupled linear solve runs on the GPU.
     GpuLinear,
     /// GPU assembly and solve, host primary variable updates.
@@ -60,6 +62,8 @@ pub struct HistoryOptions {
     pub backend: Backend,
     /// Retain cell samples at each schedule date for accuracy studies.
     pub snapshots: bool,
+    /// In addition to reports retain snapshots at every supplied comparison endpoint.
+    pub endpoint_snapshots: bool,
     /// Include completion pressures and rates at every retained step.
     pub completion_history: bool,
     /// Keep only report rows. Solver work counters still cover every step.
@@ -106,6 +110,7 @@ impl Default for HistoryOptions {
             checkpoint_every: None,
             backend: Backend::Cpu,
             snapshots: false,
+            endpoint_snapshots: false,
             completion_history: false,
             reports_only: false,
             endpoints: vec![],
@@ -191,6 +196,8 @@ pub struct Solution {
     pub simulation: Duration,
     pub linear: Duration,
     pub threshold_faces: usize,
+    pub metal_products: usize,
+    pub metal_retries: usize,
 }
 
 fn thresholds(input: &Input) -> Result<HashMap<(usize, usize), f64>, String> {
@@ -570,7 +577,12 @@ impl Model {
             self.stats.gpu_cpr = Some(device.stats);
             return Ok(ok);
         }
-        Ok(self.sys.solve(tol, LIMIT).is_some())
+        let ok = self.sys.solve(tol, LIMIT).is_some();
+        #[cfg(all(feature = "metal", target_os = "macos"))]
+        if self.sys.metal.as_ref().is_some_and(|m| m.failed) {
+            return Err("Metal product failed".into());
+        }
+        Ok(ok)
     }
     fn step(
         &mut self,
@@ -953,7 +965,11 @@ pub fn simulate(
     opt: &Options,
     run: &HistoryOptions,
 ) -> Result<Solution, String> {
-    let gpu = run.backend != Backend::Cpu;
+    let gpu = !matches!(run.backend, Backend::Cpu | Backend::Metal);
+    #[cfg(not(all(feature = "metal", target_os = "macos")))]
+    if run.backend == Backend::Metal {
+        return Err("Metal history requires macOS and --features metal".into());
+    }
     let start = Instant::now();
     #[cfg(not(feature = "cuda"))]
     if gpu {
@@ -984,8 +1000,8 @@ pub fn simulate(
         wells::read_schedule(path, &r, run.intervals)?
     };
     let first = schedule.first().ok_or("no dates requested")?;
-    if run.endpoint_continuation && (run.backend != Backend::Cpu || run.endpoints.is_empty()) {
-        return Err("endpoint continuation requires CPU and replay endpoints".into());
+    if run.endpoint_continuation && (gpu || run.endpoints.is_empty()) {
+        return Err("endpoint continuation requires CPU or Metal and replay endpoints".into());
     }
     if let Some(tol) = run.audit_tolerance {
         if run.audit_tracer.is_none() || !(0. < tol && tol < 1.) {
@@ -1030,6 +1046,9 @@ pub fn simulate(
             "choose only one of legacy steps, Newton-only, field tracer, event steps or prescribed endpoints"
                 .into(),
         );
+    }
+    if run.endpoint_snapshots && (run.endpoints.is_empty() || !run.snapshots || run.reports_only) {
+        return Err("endpoint snapshots require --endpoints and step reporting".into());
     }
     if !run.endpoints.is_empty()
         && (run.endpoints.iter().any(|d| !d.is_finite() || *d <= 0.)
@@ -1113,6 +1132,10 @@ pub fn simulate(
         #[cfg(feature = "cuda")]
         device,
     };
+    #[cfg(all(feature = "metal", target_os = "macos"))]
+    if run.backend == Backend::Metal {
+        model.sys.metal = Some(crate::metal::Product::new(&model.sys.row, &model.sys.col)?);
+    }
     let progress = restart::Progress::new(&mut model, ids, &schedule, run, eclipse)?;
     let initial = progress.initial.0;
     let setup = start.elapsed();
@@ -1134,7 +1157,14 @@ pub fn simulate(
         completions
     };
     let steps = model.advance(schedule, opt, run, progress, |m, day, report| {
-        if report && run.snapshots {
+        if run.snapshots
+            && (report
+                || (run.endpoint_snapshots
+                    && run
+                        .endpoints
+                        .binary_search_by(|v| v.total_cmp(&day))
+                        .is_ok()))
+        {
             snapshots.push((day, m.samples(&globals)))
         }
         run.completion_history.then(|| collect(m))
@@ -1184,7 +1214,17 @@ pub fn simulate(
         });
     #[cfg(not(feature = "cuda"))]
     let (gpu_well_solves, gpu_damping_updates, max_well_difference) = (0, 0, 0.);
+    #[cfg(all(feature = "metal", target_os = "macos"))]
+    let (metal_products, metal_retries) = model
+        .sys
+        .metal
+        .as_ref()
+        .map_or((0, 0), |m| (m.products, m.retries));
+    #[cfg(not(all(feature = "metal", target_os = "macos")))]
+    let (metal_products, metal_retries) = (0, 0);
     Ok(Solution {
+        metal_products,
+        metal_retries,
         gpu_well_solves,
         gpu_damping_updates,
         max_well_difference,
