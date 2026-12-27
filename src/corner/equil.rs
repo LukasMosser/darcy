@@ -110,6 +110,7 @@ impl<'a> Column<'a> {
         swl: f64,
         sw_init: f64,
         swof: &[Vec<f64>],
+        face_order: [usize; 4],
     ) -> Result<State, String> {
         let z = cell.depth;
         let pw = self.water.at(z);
@@ -128,7 +129,8 @@ impl<'a> Column<'a> {
             // Horizontal EQUIL samples are evenly spaced between mean
             // top and bottom depths. Average P and Sw, then evaluate Rs
             // at the centre depth and compute storage from the means.
-            let face = |points: &[[f64; 3]]| points.iter().map(|p| p[2]).sum::<f64>() / 4.;
+            let face =
+                |points: &[[f64; 3]]| face_order.iter().map(|&i| points[i][2]).sum::<f64>() / 4.;
             let top = face(&cell.corners[..4]);
             let bottom = face(&cell.corners[4..]);
             if top > bottom || top < self.contact {
@@ -139,22 +141,35 @@ impl<'a> Column<'a> {
             }
             let n = self.subdivisions;
             let dz = (bottom - top) / (n as f64);
-            let mut water_count = 0;
+            // Integrate both quantities with the same slice thickness.
+            // Operation order matters at Sw = SWCR, where THPRES tests
+            // for strictly positive upstream mobility at equilibrium.
+            let mut height = 0.;
+            let mut water = 0.;
+            let mut start = top;
             pressure = 0.;
             for j in 0..n {
-                let depth = top + (j as f64 + 0.5) * dz;
+                let end = top + (j + 1) as f64 * dz;
+                let depth = (start + end) * 0.5;
                 if depth >= self.woc {
-                    water_count += 1;
-                    pressure += self.water.at(depth);
+                    water += dz;
+                    pressure = dz.mul_add(self.water.at(depth), pressure);
                 } else {
-                    pressure += self.oil.at(depth);
+                    water = dz.mul_add(swl, water);
+                    pressure = dz.mul_add(self.oil.at(depth), pressure);
                 }
+                height += dz;
+                start = end;
             }
-            pressure /= n as f64;
-            let mean = if water_count == n {
+            let mean = if height > 0. {
+                pressure /= height;
+                water / height
+            } else if z >= self.woc {
+                pressure = pw;
                 1.
             } else {
-                swl + (1. - swl) * water_count as f64 / n as f64
+                pressure = self.oil.at(z);
+                swl
             };
             (mean, 1.)
         } else {
@@ -373,6 +388,17 @@ pub fn initialize(input: &Input, grid: &Grid) -> Result<Vec<State>, String> {
                 .transpose()
         })
         .collect::<Result<Vec<_>, _>>()?;
+    // Sum the corners of each face in right-handed order, including
+    // grids whose J axis runs south. Keep the logical addresses intact.
+    let pillars = input.field("COORD")?;
+    let [nx, ny, _] = grid.dims;
+    let (i, j) = (6 * nx, 6 * (nx + 1) * ny);
+    if pillars.len() < j + 2 {
+        return Err("incomplete COORD for equilibration".into());
+    }
+    let det = (pillars[i] - pillars[0]) * (pillars[j + 1] - pillars[1])
+        - (pillars[j] - pillars[0]) * (pillars[i + 1] - pillars[1]);
+    let order = if det < 0. { [2, 3, 0, 1] } else { [0, 1, 2, 3] };
     grid.cells
         .iter()
         .zip(selection)
@@ -381,7 +407,7 @@ pub fn initialize(input: &Input, grid: &Grid) -> Result<Vec<State>, String> {
             columns[r]
                 .as_ref()
                 .unwrap()
-                .state(cell, swl[i], sw_init[i], &t.swof[s])
+                .state(cell, swl[i], sw_init[i], &t.swof[s], order)
         })
         .collect()
 }

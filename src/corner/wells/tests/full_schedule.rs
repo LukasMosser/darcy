@@ -17,6 +17,71 @@ fn parse(tag: &str, deck: &str) -> Result<Vec<Interval>, String> {
 }
 
 #[test]
+fn zero_history_voidage_preserves_local_heads_and_balances_crossflow() {
+    let deck = "
+SCHEDULE
+WELSPECS
+ P FIELD 1 1 95 OIL /
+/
+COMPDAT
+ P 1 1 1 2 OPEN 1* 2 /
+/
+WCONHIST
+ P OPEN ORAT 3*0 /
+ P OPEN RESV 3*0 /
+/
+DATES
+ 1 MAR 2000 /
+ 2 MAR 2000 /
+/
+WCONHIST
+ P OPEN RESV 0 2 0 /
+/
+DATES
+ 3 MAR 2000 /
+/
+END";
+    let steps = parse("zero-history-resv", deck).unwrap();
+    let tables = Tables::read(&column().input).unwrap();
+    let f = &tables.pvt[0];
+    let props = [(53., 0.), (50., 1.)].map(|(p, sw)| {
+        f.eval(
+            State {
+                p,
+                sw,
+                x: 10.,
+                phase: Hydrocarbon::Oil,
+            },
+            f64::INFINITY,
+        )
+    });
+    let mut last = Well::default();
+    for step in &steps[..2] {
+        let mut w = step.wells[0].clone();
+        w.inherit(&last);
+        w.prepare(&props, f, 50., 20., 0.);
+        let mut sys = system();
+        w.assemble(&props, f, &mut sys).unwrap();
+        // Oil enters from above. The ten-metre lower leg uses the
+        // local water density even after the first oil return.
+        assert!((w.perf[1].head - w.perf[0].head - 0.980665).abs() < 1e-12);
+        assert!(w.perf[0].q[0] > 0. && w.perf[1].q[0] < 0.);
+        assert!((sys.rhs[0] + sys.rhs[1]).norm() < 1e-9);
+        assert_eq!(w.q, [0.; 3]);
+        assert_eq!(w.restart_controls().2, 5);
+        last = w;
+    }
+    // RESV conversion happens after inheritance. A water-only history
+    // target must start a fresh column even though its oil rate is zero.
+    let mut resumed = steps[2].wells[0].clone();
+    resumed.inherit(&last);
+    assert!(!resumed.stopped());
+    assert_eq!(resumed.bhp, 0.);
+    resumed.prepare(&props, f, 50., 20., 0.);
+    assert_eq!(resumed.target, 2.);
+}
+
+#[test]
 fn input_completion_order_is_local_and_reversible() {
     let deck = "
 SCHEDULE

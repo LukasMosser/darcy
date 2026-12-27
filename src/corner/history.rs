@@ -4,13 +4,13 @@
 use super::tracer::audit::Audit;
 pub use super::tracer::{audit::AuditReport, SeaReport};
 use super::{
-    properties::{primary, Properties},
+    properties::{primary, undersaturated_oil, Properties},
     tracer::Tracer,
     wells, Input, Reservoir,
 };
 use crate::{
     deck::num,
-    fluid::{Hydrocarbon, Props, State},
+    fluid::{c, Hydrocarbon, Props, State},
     linear::{Block, System, V},
     model::{fluxes, normalize, update_cell, Face},
     Options, Stats,
@@ -84,7 +84,7 @@ pub struct HistoryOptions {
     pub audit_tracer: Option<String>,
     /// Relative residual threshold for the independent tracer audit only.
     pub audit_tolerance: Option<f64>,
-    /// On CPU, retry a failed replay step by continuation in dt.
+    /// On CPU or Metal, retry a failed replay step by continuation in dt.
     pub endpoint_continuation: bool,
     /// Refine the first report interval after a flowing injector stops.
     /// Uses the tracer timestep cap there and Newton feedback elsewhere.
@@ -390,14 +390,27 @@ pub(super) fn update_primary(
     old: V,
 ) {
     let was = s.phase;
-    update_cell(s, x, damping, true, laws.pvt(i).wet(), |s| {
+    let f = laws.pvt(i);
+    let mut seed = None;
+    update_cell(s, x, damping, true, f.wet(), |s| {
         let so = (1. - s.sw - s.sg()).max(0.);
-        (laws.rs_sat(i, s.p, so), laws.rv_sat(i, s.p, so))
+        let rs = laws.rs_sat(i, s.p, so);
+        // In a dry-gas system oil carries all dissolved gas. Preserve the
+        // trial gas/oil component ratio before switch_phase discards a
+        // negative Sg. The common pore-volume factor cancels. Resetting Rs
+        // to saturation can cycle when oil first invades a water-only cell.
+        if !f.wet() && was == Hydrocarbon::Both && s.x < 0. && s.sw < 1. {
+            let p = c(s.p);
+            let oil = so * undersaturated_oil(f, p, c(rs))[0].0;
+            let gas = s.x * f.gas_pvt(p, c(0.))[0].0;
+            seed = Some((rs + gas / oil).max(0.));
+        }
+        (rs, laws.rv_sat(i, s.p, so))
     });
-    // Seed Rs from the last accepted component ratio when gas
-    // disappears. Near the water front, repeatedly resetting to
-    // saturated Rs can cause a two-cycle across the phase boundary.
-    if was == Hydrocarbon::Both && s.phase == Hydrocarbon::Oil && old.0[0] > 0. {
+    // Wet gas can also carry vaporized oil. Retain its accepted ratio seed.
+    if let Some(rs) = seed {
+        s.x = rs;
+    } else if was == Hydrocarbon::Both && s.phase == Hydrocarbon::Oil && old.0[0] > 0. {
         s.x = s.x.min(old.0[2] / old.0[0]);
     }
     // With no hydrocarbon, neither solution ratio can serve as
@@ -677,7 +690,9 @@ impl Model {
             }
             if cnv <= opt.cnv && mb <= opt.balance {
                 if dt < target {
-                    dt = (dt * 2.).min(target);
+                    // Limit the final jump as the front approaches the
+                    // full-step solution. These are guesses, not substeps.
+                    dt = (dt * 2.).min(dt + target * 0.25).min(target);
                     damping = 1.;
                     last = f64::INFINITY;
                     previous = last;
@@ -700,7 +715,11 @@ impl Model {
             }
             if host_damping {
                 if it > 2 && cnv > last * 1.1 {
-                    damping = (damping * 0.75).max(0.4);
+                    // Endpoint continuation has a larger iteration budget.
+                    // Use it to escape short cycles at moving phase fronts
+                    // before resorting to an extra accepted substep.
+                    let floor = if predict { 0.1 } else { 0.4 };
+                    damping = (damping * 0.75).max(floor);
                 } else if cnv < last * 0.35 && cnv < previous * 0.35 {
                     damping = 1.;
                 }
@@ -1424,6 +1443,46 @@ mod tests {
         assert!(thresholds(&input).is_err());
         input.keywords.get_mut("THPRES").unwrap()[1] = record("1 2 *");
         assert!(thresholds(&input).is_err());
+    }
+
+    #[test]
+    fn absent_oil_density_can_reverse_the_gravity_head() {
+        let mut system = System::new(vec![vec![1], vec![0]]);
+        let face = Face {
+            i: 0,
+            j: 1,
+            ij: 1,
+            ji: 2,
+            gravity: -0.0004903325,
+            trans: 12.,
+            threshold: 0.,
+        };
+        // Water fills the receiver. Its oil mobility vanishes. Hold the
+        // pressure drop halfway between the two possible gravity heads.
+        // Only the denser, undersaturated receiving oil admits inflow.
+        let head = |rho: f64| (714. + rho) * face.gravity;
+        let mut donor = Props::default();
+        donor.pressure[0] = c(320. + (head(681.) + head(714.)) / 2.);
+        donor.rho[0] = c(714.);
+        donor.mob[0] = c(1.);
+        donor.rs = c(128.8);
+        let mut receiver = Props::default();
+        receiver.pressure[0] = c(320.);
+        for (rho, expected) in [(681., 0.), (714., 12. * (head(681.) - head(714.)) / 2.)] {
+            receiver.rho[0] = c(rho);
+            system.rhs.fill(V::default());
+            fluxes::<true>(
+                std::slice::from_ref(&face),
+                &[donor, receiver],
+                &mut system,
+                false,
+            );
+            let q = system.rhs[0].0;
+            assert!((q[0] - expected).abs() < 1e-11);
+            assert_eq!(q[1], 0.);
+            assert_eq!(q[2], q[0] * 128.8);
+            assert_eq!(system.rhs[1].0, q.map(|x| -x));
+        }
     }
 
     #[test]

@@ -237,7 +237,9 @@ impl Properties {
             Hydrocarbon::Gas => x,
             _ => limit(sat_rv, so, law.max_oil, self.vappars[0]),
         };
-        let [bo, mo] = if s.phase != Hydrocarbon::Oil && rs.0 >= sat_rs.0 * (1. - 1e-10) {
+        // Water-only cells retain the gas saturation variable for matrix
+        // rank. Only actual free gas justifies the saturated PVTO table.
+        let [bo, mo] = if sg.0 > 0. && rs.0 >= sat_rs.0 * (1. - 1e-10) {
             f.oil_pvt(p, sat_rs)
         } else {
             undersaturated_oil(f, p, rs)

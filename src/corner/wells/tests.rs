@@ -175,6 +175,32 @@ fn injector_restarts_with_a_fresh_column_after_zero_target() {
 }
 
 #[test]
+fn water_injector_splits_segment_gas_but_uses_surface_ratios_for_pvt() {
+    let mut input = crate::corner::equil::tests::dry_layers();
+    // Bo is 1 at Rs = 0 and 2 at Rs = 100, independent of pressure.
+    let branch = &mut input.keywords.get_mut("PVTO").unwrap()[1];
+    for k in [2, 5] {
+        branch[k] = "2".into();
+    }
+    let tables = Tables::read(&input).unwrap();
+    let f = &tables.pvt[0];
+    let mut w = well(Control::WaterRate);
+    w.bhp = 50.;
+    w.target = 1.;
+    // The lower connection produces 1 Sm³ of oil with 10 Sm³ of
+    // dissolved gas. The upper one returns it and the injected water.
+    w.perf[1].q = [1., 0., 10.];
+    w.perf[0].q = [-1., -1., -10.];
+    w.heads(&[], f);
+    // All gas dissolves. The mass is 810 kg per reservoir m³ based
+    // on the external water supply's zero solution ratios.
+    assert!((w.perf[1].head - 810. * 10. * 9.80665e-5).abs() < 1e-12);
+    // The reservoir voidage control still flashes at the stream GOR.
+    let v = voidage(f, [50., 40., 0.], w.perf[1].q.map(c));
+    assert!((v.0 - 1. / 0.95).abs() < 1e-12);
+}
+
+#[test]
 fn zero_target_gas_column_uses_accepted_pressures_until_recompletion() {
     let mut r = column();
     // Linear 1/Bg and unit surface gas density give rho = 90 + p.

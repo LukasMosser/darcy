@@ -311,7 +311,9 @@ impl Parser {
             "GRIDOPTS" | "ENDSCALE" | "SATOPTS" | "START" | "EQLDIMS" | "EQLOPTS" | "REGDIMS"
             | "TRACERS" | "WELLDIMS" | "TABDIMS" | "VFPIDIMS" | "VFPPDIMS" | "FAULTDIM"
             | "NSTACK" | "GRIDFILE" | "MAPAXES" | "MESSAGES" | "PINCH" | "MINPV" | "SCALECRS"
-            | "EHYSTR" | "RPTPROPS" | "RPTRST" | "RPTSOL" | "RESTART" => rows.push(record(src)?),
+            | "EHYSTR" | "TOLCRIT" | "RPTPROPS" | "RPTRST" | "RPTSOL" | "RESTART" => {
+                rows.push(record(src)?)
+            }
             _ if key.starts_with("TVDPF") => rows.push(record(src)?),
             _ => return Err("unsupported day-zero keyword".into()),
         }

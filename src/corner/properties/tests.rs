@@ -45,6 +45,65 @@ fn setup() -> (Grid, Vec<Initial>, Properties) {
 }
 
 #[test]
+fn water_only_uses_absolute_pressure_pvto_until_free_gas_appears() {
+    let (_, _, props) = setup();
+    let mut state = State {
+        p: 55.,
+        sw: 1.,
+        x: 0.,
+        phase: Hydrocarbon::Both,
+    };
+    let f = props.pvt(1);
+    let p = c(state.p);
+    let rs = f.sat_rs(p);
+    let [b, _] = undersaturated_oil(f, p, rs);
+    let saturated = f.oil_pvt(p, rs)[0];
+    assert!((b.0 - saturated.0).abs() > 1e-5);
+    assert!((props.eval(1, state).b[0].0 - b.0).abs() < 1e-12);
+    state.sw = 0.9;
+    state.x = 0.01;
+    assert!((props.eval(1, state).b[0].0 - saturated.0).abs() < 1e-12);
+}
+
+#[test]
+fn invading_oil_uses_trial_component_ratio_when_dry_gas_disappears() {
+    use crate::corner::{equil::tests::dry_layers, history::update_primary};
+    let input = dry_layers();
+    let grid = Grid::build(&input).unwrap();
+    let init = initialize(&input, &grid).unwrap();
+    let props = Properties::new(&input, &grid, &init, [0.; 2]).unwrap();
+    let water = State {
+        p: 50.,
+        sw: 1.,
+        x: 0.,
+        phase: Hydrocarbon::Both,
+    };
+    let mut s = water;
+    // Trial Sw = .999, Sg = -.0001, So = .0011. At 50 bar,
+    // saturated Rs = 40, 1/Bo = 1 and 1/Bg = 140.
+    update_primary(
+        &props,
+        0,
+        &mut s,
+        V([0., 0.001, 0.0001]),
+        1.,
+        V([0., 1., 0.]),
+    );
+    assert_eq!(s.phase, Hydrocarbon::Oil);
+    assert!((s.x - (40. - 140. / 11.)).abs() < 1e-10);
+    let mut s = water;
+    update_primary(
+        &props,
+        0,
+        &mut s,
+        V([0., 0.001, 0.001]),
+        1.,
+        V([0., 1., 0.]),
+    );
+    assert_eq!(s.x, 0.);
+}
+
+#[test]
 fn initial_pressure_and_component_volumes_survive_primary_conversion() {
     let (grid, a, props) = setup();
     for (i, init) in a.iter().enumerate() {
@@ -159,4 +218,54 @@ fn incompatible_hysteresis_or_inverted_endpoints_are_rejected() {
     assert!(build(&d).is_ok());
     d.arrays.get_mut("SWCR").unwrap()[0] = 0.99;
     assert!(build(&d).is_err());
+}
+
+#[test]
+fn tolcrit_normalizes_source_knots_before_endpoint_scaling() {
+    let mut d = fixture();
+    for (name, pc) in [("SWOF", "1e-8"), ("SGOF", "0")] {
+        let row = format!("0 0 1 {pc} .15 1e-6 .9 {pc} .6 .3 2e-6 0 .8 .6 9e-8 0 1 1 0 0");
+        d.keywords.insert(
+            name.into(),
+            vec![row.split_whitespace().map(str::to_owned).collect()],
+        );
+    }
+    let load = |d: &Input| {
+        let t = Tables::fluid_tables(d).unwrap();
+        Curves::new(&t.swof[0], &t.sgof[0]).unwrap()
+    };
+    let curves = load(&d);
+    assert_eq!(curves.ends.swcr, 0.15);
+    assert_eq!(curves.ends.sgcr, 0.15);
+    assert_eq!(curves.ends.sowcr, 1. - 0.8);
+    assert_eq!(curves.ends.sogcr, 1. - 0.8);
+    assert_eq!(curves.ow.0[1].1, [0., 0.9, 1e-8]);
+    assert_eq!(curves.go.0[2].1[1], 2e-6);
+    assert_eq!(curves.go.0[3].1[1], 0.);
+    // Small interpolated values remain mobile between retained knots.
+    let interpolated = curves.ow.eval(c(0.75), true)[1].0;
+    assert!((interpolated - 5e-7).abs() < 1e-18);
+    for arg in ["*", "1D-6", "5e-7"] {
+        d.keywords.insert("TOLCRIT".into(), vec![vec![arg.into()]]);
+        let selected = load(&d);
+        assert_eq!(selected.ends.sowcr, curves.ends.sowcr);
+        assert_eq!(selected.ends.swcr, if arg == "5e-7" { 0. } else { 0.15 });
+    }
+    d.keywords.insert("TOLCRIT".into(), vec![vec!["0".into()]]);
+    let raw = load(&d);
+    assert_eq!(raw.ends.swcr, 0.);
+    assert_eq!(raw.ends.sowcr, 0.);
+    assert_eq!(raw.ow.0[3].1[1], 9e-8);
+}
+
+#[test]
+fn tolcrit_checks_overrides_before_table_construction() {
+    let mut d = fixture();
+    for bad in ["-1e-6", "NaN", "1e-6 0"] {
+        d.keywords.insert(
+            "TOLCRIT".into(),
+            vec![bad.split_whitespace().map(str::to_owned).collect()],
+        );
+        assert!(Tables::fluid_tables(&d).is_err(), "{bad}");
+    }
 }

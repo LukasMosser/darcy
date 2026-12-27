@@ -156,6 +156,28 @@ pub(in crate::corner) fn dry_layers() -> Input {
 }
 
 #[test]
+fn reversing_j_preserves_upstream_water_mobility_at_the_critical_endpoint() {
+    use crate::corner::properties::{primary, Properties};
+    let mut input = dry_layers();
+    input.arrays.insert("SWCR".into(), vec![0.1; 4]);
+    // A dipping face with all four midpoint samples above the contact.
+    // At SWCR even one ulp determines eligibility for default THPRES.
+    input.arrays.get_mut("ZCORN").unwrap()[..4].copy_from_slice(&[90.1, 90.1, 90., 90.]);
+    let evaluate = |input: &Input| {
+        let grid = Grid::build(input).unwrap();
+        let init = initialize(input, &grid).unwrap();
+        let props = Properties::new(input, &grid, &init, [0.; 2]).unwrap();
+        (init[0].sw, props.eval(0, primary(&init[0])).mob[1].0)
+    };
+    let forward = evaluate(&input);
+    assert!(forward.0 > 0.1 && forward.1 > 0.);
+    // Reverse J in both COORD and ZCORN without moving the physical cell.
+    input.arrays.get_mut("COORD").unwrap().rotate_left(12);
+    input.arrays.get_mut("ZCORN").unwrap()[..4].rotate_left(2);
+    assert_eq!(evaluate(&input), forward);
+}
+
+#[test]
 fn dry_gas_subdivided_water_contact_and_water_datum() {
     let input = dry_layers();
     let grid = Grid::build(&input).unwrap();

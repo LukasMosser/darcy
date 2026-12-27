@@ -65,7 +65,17 @@ __device__ void metric_predict_heads(const Props *props, Fluid f, const MetricWe
             V limits{pressure.v, f.sat_rs(pressure).v, f.sat_rv(pressure).v};
             double mass = dot(q, V{f.fluid[Fluid::RhoO], f.fluid[Fluid::RhoW], f.fluid[Fluid::RhoG]});
             MetricStream stream{c(q.x), c(q.y), c(q.z)};
-            rho = mass / stream.voidage(f, limits).v;
+            if (w.mode == 1) {
+                // Water supply has zero surface GOR. Only the phase split
+                // uses the local crossflow composition (see Well::heads).
+                D rs = c(q.x > 0. ? fmin(q.z / q.x, limits.y) : limits.y);
+                D rv = c(q.z > 0. ? fmin(q.x / q.z, limits.z) : limits.z);
+                rho = mass / stream.volume(metric_undersaturated(f, pressure, c(0.)).b,
+                                           f.water_pvt(pressure).b, f.gas_pvt(pressure, c(0.)).b,
+                                           rs, rv).v;
+            } else {
+                rho = mass / stream.voidage(f, limits).v;
+            }
         }
         p.head = (p.depth - depth) * (9.80665 / 1e5) * rho;
     }

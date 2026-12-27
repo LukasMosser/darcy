@@ -109,6 +109,15 @@ and [material law manager](https://github.com/OPM/opm-common/blob/release%2F2024
   permeability in grid directions.
 - The fluid path requires three phases, `DISGAS`, `PVTO`, dry `PVDG` or wet
   `VAPOIL` with `PVTG`, `PVTW`, `DENSITY`, `ROCK`, `SWOF` and `SGOF`.
+  The METRIC `PROPS` keyword `TOLCRIT` sets the dimensionless relative
+  permeability cutoff (default 1e−6). Darcy sets tabulated relative
+  permeabilities at or below it to zero before finding critical saturations.
+  Saturation coordinates, capillary pressure and interpolated mobilities
+  retain their values. The CPU, Metal and packed CUDA properties share
+  these curves. A deck converter merging family-II curves must apply this
+  cutoff at the original knots, then emit `TOLCRIT 0 /` with the merged
+  `SWOF` and `SGOF` tables. Otherwise new knots can move the endpoints
+  a second time. This path requires nonnegative input permeabilities.
   Wet gas also requires `SWATINIT`.
   Each equilibrium region uses one PVT region. The wet-gas `EQUIL`
   convention places the datum at the gas-oil contact, uses cell-center
@@ -149,8 +158,11 @@ does not require an extrapolated gas column.
 Without `SWATINIT`, capillary pressures must be zero. For a negative
 integer ninth `EQUIL` item −n, with 1 ≤ n ≤ 1,000, Darcy takes 2n
 equally spaced midpoint samples between the mean top and bottom face
-depths. It averages pressure and water saturation before evaluating Rs
-at cell centre. In this example two of four samples in the third layer
+depths. It accumulates pressure and water saturation weighted by slice
+thickness before evaluating Rs at cell centre. Face depths use right-handed
+corner order for either direction of the J axis. This matters at SWCR,
+where a single rounding increment can change the set of mobile upstream
+phases used for a default pressure barrier. In this example two of four samples in the third layer
 are below the contact, giving Sw = (0.1 + 1)/2 = 0.55. Zero requests
 cell-centre evaluation. Darcy rejects positive subdivision counts and
 the combination of subdivisions with `SWATINIT`.
@@ -204,9 +216,18 @@ Component arrays use oil, water, gas order.
   avoid a singular solution-ratio column. History uses reversible,
   nondirectional three-point scaling (`SCALECRS YES`) and supports Carlson
   relative-permeability hysteresis (`SATOPTS HYSTER`, `EHYSTR` model 0, KR).
-  Saturation extrema advance only on accepted steps. When free gas
-  disappears, the next Newton iterate caps the initial Rs guess using
-  the last accepted gas/oil component ratio to reduce repeated switches.
+  Saturation extrema advance only on accepted steps. The saturated oil
+  table requires positive free gas saturation, including when Sg remains
+  the primary variable in a water-filled cell.
+- When a dry-gas Newton trial crosses below Sg = 0, seed the solution
+  ratio with `max(0, Rs_limit + Sg bg / (So bo))`. Here the signed trial
+  saturations precede the switch and b denotes inverse formation volume
+  factor. This is the trial total gas divided by the trial oil in surface
+  units. It gives an incoming oil stream a composition even if the last
+  accepted cell held only water. The seed is internal to Newton. Every
+  accepted solution must still meet the residual criteria. With wet gas,
+  vaporization also enters the oil balance and Darcy retains the cap
+  from the last accepted component ratio.
 - An omitted `THPRES` value is computed once from equilibrium. Take
   the largest absolute gravity-corrected potential difference on the
   region boundary over phases mobile on the upstream side. Near the
@@ -243,7 +264,13 @@ Component arrays use oil, water, gas order.
   Review BHP limits when changing depth. The [C-4H experiment](../results/norne/datum/README.md#explicit-pressure-reference-after-recompletion)
   changes that reference only for the stopped interval.
 - The [well equations](../src/corner/wells.rs) handle `WCONHIST RESV`
-  production and zero-target `ORAT` wells with crossflow. Observed and
+  production and zero-target `ORAT` wells with crossflow. An open history
+  producer with all three observed rates zero under `RESV` also has zero
+  surface flow. It keeps its RESV control code and all open completions.
+  Each segment then uses the adjacent cell's mobility-weighted density
+  `sum(rho * kr / mu) / sum(kr / mu)` with signed depth increments.
+  A nonzero observed water or gas rate restores voidage control even
+  with zero oil production. Observed and
   predicted production convert independently to reservoir volume at
   the previous hydrocarbon-pore-volume-weighted conditions. The solver
   predicts initial hydrostatic heads from inflows, then uses the previous
@@ -253,7 +280,11 @@ Component arrays use oil, water, gas order.
   couples all completed cells in the reservoir matrix.
 - `WCONINJE` in `RATE` mode specifies a gas or water target and a positive
   bottom-hole pressure ceiling. When the ceiling binds, the solver holds
-  pressure fixed and solves for injection rate. With a connected injector
+  pressure fixed and solves for injection rate. For an active water
+  injector, local segment composition sets the phase split but the
+  external supply has zero solution ratios for the segment PVT factors.
+  This distinction affects hydrostatic heads when the initial predicted
+  flows include oil returning through a water injector. With a connected injector
   at zero target the specified phase initially sets the column density.
   Evaluate it at the midpoint of the last accepted pressures bounding each
   segment. With sustained crossflow, flash the signed segment rates from
@@ -460,13 +491,15 @@ correction. Darcy retries that step from the last accepted state.
 The same failure on the initial host assembly is fatal, as are backend
 and validation errors.
 
-With CPU `--endpoints`, the optional `--endpoint-continuation` makes one
+With CPU or Metal `--endpoints`, the optional `--endpoint-continuation` makes one
 extra attempt before halving a failed target. It initializes Newton
-using progressively larger implicit timesteps of 1/8, 1/4, 1/2 and
-finally the full requested step. All four equations use the same
+using progressively larger implicit timesteps of 1/8, 1/4, 1/2, 3/4 and
+finally the full requested step. All five equations use the same
 accepted initial inventory and well heads. The intermediate solutions
 supply guesses only. They never advance tracer, hysteresis or time.
 The entire continuation attempt is bounded by 96 Newton corrections.
+The damping factor may decrease to 0.1 during this retry. The ordinary
+solve retains its 0.4 floor. The acceptance tolerances stay unchanged.
 If it fails, normal cutbacks resume.
 
 The default controller uses the initial step, cap and growth factor in

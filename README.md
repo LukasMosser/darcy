@@ -133,6 +133,11 @@ Darcy had lower median elapsed time on this suite. It often used more iterations
 
 ## Accuracy
 
+The [Volve METRIC replay](results/volve/README.md) follows CPU and Apple Metal
+through 20 matched Flow timesteps. The [oil entry study](results/volve/oil-entry.md)
+documents the remaining water saturation discrepancy, a two-cell gravity test
+and the limitations of an experimental Newton predictor.
+
 [Report-date comparisons](results/accuracy.md) and [per-series errors](results/accuracy.csv) cover rates, totals, pressures and saturation probes. The largest oil and gas production rate RMSEs across reporting decks were **0.102% and 0.228%** of each deck's respective Flow peak. Water injection reached 0.893% on SPE9. Absolute final oil and gas production total errors were below 0.074% wherever Flow reported those totals. The largest relative component inventory error in Darcy was 2.75e-6. Individual pressure differences can be larger than the mean errors suggest. The peak well pressure difference was 120 psi on SPE1CASE2_ACTNUM and 48 psi on SPE9.
 
 Three comparisons need particular care.

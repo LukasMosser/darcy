@@ -176,6 +176,7 @@ int main() {
             // cells, previous gas/oil ratio seeding, and both step limits.
             let trials = [
                 ([0., 0., 0.], 1., 0.),
+                ([0., 0.001, 0.0001], 1., 0.),
                 ([3., -0.3, 0.9], 0.7, 1.),
                 ([-2., 0., 0.3], 1., 0.),
                 ([0., 0., 1.], 1., 1.),
@@ -239,6 +240,29 @@ int main() {
             cases(&props, &states, &mut input, &mut reference);
         }
         compare_header(PROBE, input, reference);
+    }
+
+    #[test]
+    fn tolcrit_matches_explicit_zero_knots_in_the_cuda_buffer() {
+        let mut d = crate::corner::equil::tests::dry_layers();
+        let grid = Grid::build(&d).unwrap();
+        let initial = initialize(&d, &grid).unwrap();
+        let mut pack = |small: &str| {
+            for name in ["SWOF", "SGOF"] {
+                let row = format!("0 0 1 0 .1 {small} .8 0 .8 .7 {small} 0 1 1 0 0");
+                d.keywords.insert(
+                    name.into(),
+                    vec![row.split_whitespace().map(str::to_owned).collect()],
+                );
+            }
+            Properties::new(&d, &grid, &initial, [0.; 2])
+                .unwrap()
+                .pack_metric()
+                .unwrap()
+        };
+        let zero = pack("0");
+        assert_eq!(pack("1e-6"), zero);
+        assert_ne!(pack("1.01e-6"), zero);
     }
 
     #[test]
