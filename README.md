@@ -2,6 +2,8 @@
 
 A fully implicit black-oil simulator in Rust. Darcy models oil, water and gas, including gas dissolving into oil and oil condensing from wet gas. The default build uses only the Rust standard library. Large pressure systems can use multithreaded algebraic multigrid. The optional CUDA backend runs three-phase black oil and has a specialized solver for large waterfloods.
 
+On macOS, the experimental [Metal backend](docs/metal.md) runs the block sparse matrix products for METRIC history on the GPU and checks the linear residual in double precision on the CPU.
+
 The general CPU solver runs 11 unmodified decks from [OPM/opm-tests](https://github.com/OPM/opm-tests/tree/9707edc3cc965f107bd00234b61dd8f4b180f586) covering SPE1, SPE3, SPE9 and SPE10 model 1. The CUDA solver also runs the full [SPE10 model 2 benchmark](results/spe10/README.md). The Cartesian solvers support a [documented subset of OPM Flow keywords](docs/keywords.md) in FIELD units. The METRIC corner-point solver runs [all 3,312 days of Norne ATW 2013](results/norne/full/README.md) with CPU or CUDA reservoir and well equations, Newton updates and seven passive water tracers.
 
 METRIC supports [group rate controls](docs/corner-point.md#norne-history), [native checkpoints](docs/restart.md) and [Eclipse UNRST exchange](docs/restart.md#eclipse-restart-exchange). The FIELD CPU path supports [Fetkovich and prescribed-flux aquifers](docs/aquifers.md). See the [benchmark scorecard](results/scorecard.md), [Egg waterflood](results/egg/README.md) and [SPE10-derived sectors](results/scale/README.md) for case-specific accuracy, memory and speed.

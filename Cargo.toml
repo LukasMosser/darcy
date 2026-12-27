@@ -13,6 +13,7 @@ codegen-units = 1
 [features]
 cuda = []
 amg-bench = []
+metal = []
 
 [[bin]]
 name = "darcy-cuda"

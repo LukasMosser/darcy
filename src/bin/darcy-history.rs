@@ -10,9 +10,9 @@ use std::{
 };
 
 const USAGE: &str = concat!(
-    "darcy-history DECK.DATA [--intervals N | --all] [--gpu | --gpu-host-wells | --gpu-host-tracer | --gpu-assembly | --gpu-linear | --verify-assembly] ",
+    "darcy-history DECK.DATA [--intervals N | --all] [--metal | --gpu | --gpu-host-wells | --gpu-host-tracer | --gpu-assembly | --gpu-linear | --verify-assembly] ",
     "[--restart FILE | --eclipse-restart FILE --restart-report N] [--unrst FILE] [--checkpoint FILE [--checkpoint-every N]] [--checkpoint-at N] [--reports-only] ",
-    "[--max-dt DAYS] [--endpoints FILE | --legacy-steps | --newton-only | --field-tracer | --event-steps] [--tracer-max-dt DAYS] [--cells FILE] [--snapshots DIR] [--verbose] ",
+    "[--max-dt DAYS] [--endpoints FILE | --legacy-steps | --newton-only | --field-tracer | --event-steps] [--tracer-max-dt DAYS] [--cells FILE] [--snapshots DIR | --endpoint-snapshots DIR] [--verbose] ",
     "[--flow-tracers] [--audit-tracer NAME [--audit-tolerance FLOAT]] [--endpoint-continuation] [--completion-history] [--cnv FLOAT] [--balance FLOAT] [--linear-tolerance FLOAT]"
 );
 
@@ -54,6 +54,12 @@ fn summary(result: &Solution, run: &HistoryOptions) -> Result<(), String> {
         r#"{{"active":{},"threshold_faces":{},"accepted":{},"rejected":{},"newton":{},"linear":{},"levels":{levels},"cycles":{cycles},"#,
         s.active, result.threshold_faces, s.accepted, s.rejected, s.newton, s.linear
     );
+    if run.backend == Backend::Metal {
+        println!(
+            r#""metal_products":{},"metal_retries":{},"#,
+            result.metal_products, result.metal_retries
+        );
+    }
     if let Some(name) = &run.audit_tracer {
         if !name
             .chars()
@@ -260,12 +266,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut opt = Options::default();
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--gpu" | "--gpu-host-wells" | "--gpu-host-tracer" | "--gpu-assembly"
+            "--metal" | "--gpu" | "--gpu-host-wells" | "--gpu-host-tracer" | "--gpu-assembly"
             | "--gpu-linear" | "--verify-assembly" => {
                 if run.backend != Backend::Cpu {
                     return Err(USAGE.into());
                 }
                 run.backend = match arg.as_str() {
+                    "--metal" => Backend::Metal,
                     "--gpu" => Backend::Gpu,
                     "--gpu-host-wells" => Backend::GpuHostWells,
                     "--gpu-host-tracer" => Backend::GpuHostTracer,
@@ -292,7 +299,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--checkpoint" => run.checkpoint = Some(PathBuf::from(args.next().ok_or(USAGE)?)),
             "--checkpoint-at" => run.checkpoint_at = Some(args.next().ok_or(USAGE)?.parse()?),
             "--checkpoint-every" => run.checkpoint_every = Some(args.next().ok_or(USAGE)?.parse()?),
-            "--snapshots" => {
+            "--snapshots" | "--endpoint-snapshots" if !run.snapshots => {
+                run.endpoint_snapshots = arg == "--endpoint-snapshots";
                 run.snapshots = true;
                 snapshots = Some(PathBuf::from(args.next().ok_or(USAGE)?));
             }

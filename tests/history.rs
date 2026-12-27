@@ -4,10 +4,8 @@ use darcy::{
     Options,
 };
 
-#[test]
-fn two_days_of_resv_production_with_free_gas() {
-    let path = std::env::temp_dir().join(format!("history-{}.DATA", std::process::id()));
-    let text = include_str!("corner.DATA")
+fn production_deck() -> String {
+    include_str!("corner.DATA")
         .replace("METRIC", "METRIC\nSTART\n 6 NOV 1997 /")
         .replace("PROPS", "PROPS\nSCALECRS\n YES /")
         .replace("50 0 /", "50 0.001 /")
@@ -28,7 +26,13 @@ DATES
 /
 UNSUPPORTED
 ",
-        );
+        )
+}
+
+#[test]
+fn two_days_of_resv_production_with_free_gas() {
+    let path = std::env::temp_dir().join(format!("history-{}.DATA", std::process::id()));
+    let text = production_deck();
     std::fs::write(&path, &text).unwrap();
     let opt = Options {
         max_dt: 0.5,
@@ -688,4 +692,109 @@ fn norne_two_water_injectors_and_second_gas_conversion() {
         .map(|p| p.ijk)
         .collect();
     assert_eq!(c2, [[24, 14, 19], [24, 14, 20], [24, 13, 20]]);
+}
+
+#[test]
+fn endpoint_snapshots_include_requested_times_but_skip_extra_substeps() {
+    let path = std::env::temp_dir().join(format!("darcy-endpoints-{}.DATA", std::process::id()));
+    std::fs::write(&path, production_deck()).unwrap();
+    let opt = Options {
+        max_dt: 0.5,
+        ..Default::default()
+    };
+    let mut run = HistoryOptions {
+        intervals: 1,
+        endpoints: vec![1., 2.],
+        snapshots: true,
+        endpoint_snapshots: true,
+        ..Default::default()
+    };
+    let result = simulate(&path, &opt, &run).unwrap();
+    assert_eq!(result.steps.len(), 4);
+    assert_eq!(
+        result.snapshots.iter().map(|s| s.0).collect::<Vec<_>>(),
+        [1., 2.]
+    );
+    run.endpoint_snapshots = false;
+    let reports = simulate(&path, &opt, &run).unwrap();
+    assert_eq!(reports.snapshots.len(), 1);
+    assert_eq!(reports.snapshots[0].0, 2.);
+    run.endpoint_snapshots = true;
+    run.endpoints.clear();
+    assert!(simulate(&path, &opt, &run)
+        .err()
+        .unwrap()
+        .contains("endpoint snapshots"));
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+#[cfg_attr(
+    all(feature = "metal", target_os = "macos"),
+    ignore = "requires a physical Apple GPU"
+)]
+fn metal_history_checks_products_balances_and_each_replay_snapshot() {
+    use darcy::corner::history::Backend;
+    let path = std::env::temp_dir().join(format!("darcy-metal-{}.DATA", std::process::id()));
+    std::fs::write(&path, production_deck()).unwrap();
+    let opt = Options {
+        max_dt: 0.5,
+        ..Default::default()
+    };
+    let run = HistoryOptions {
+        intervals: 1,
+        backend: Backend::Metal,
+        endpoints: vec![0.5, 1., 1.5, 2.],
+        snapshots: true,
+        endpoint_snapshots: true,
+        completion_history: true,
+        ..Default::default()
+    };
+    let result = simulate(&path, &opt, &run);
+    #[cfg(not(all(feature = "metal", target_os = "macos")))]
+    assert!(result.err().unwrap().contains("requires macOS"));
+    #[cfg(all(feature = "metal", target_os = "macos"))]
+    {
+        let gpu = result.unwrap();
+        let cpu = simulate(
+            &path,
+            &opt,
+            &HistoryOptions {
+                backend: Backend::Cpu,
+                ..run
+            },
+        )
+        .unwrap();
+        assert!(gpu.metal_products > 0);
+        assert_eq!(gpu.metal_retries, 0);
+        assert_eq!(gpu.snapshots.len(), 4);
+        assert_eq!(gpu.steps.len(), cpu.steps.len());
+        for ((d, states), (t, other)) in gpu.snapshots.iter().zip(&cpu.snapshots) {
+            assert_eq!(d, t);
+            assert_eq!(states.len(), 6);
+            for (a, b) in states.iter().zip(other) {
+                assert_eq!(a.global, b.global);
+                assert!((a.pressure - b.pressure).abs() < 1e-8);
+                assert!((a.sw - b.sw).abs() < 1e-10 && (a.sg - b.sg).abs() < 1e-10);
+                assert!((a.rs - b.rs).abs() < 1e-8);
+            }
+        }
+        for (a, b) in gpu.steps.iter().zip(&cpu.steps) {
+            assert_eq!(a.day, b.day);
+            for k in 0..3 {
+                assert!(
+                    (a.inventory[k] + a.produced[k] - a.injected[k] - gpu.initial[k]).abs()
+                        / gpu.initial[k]
+                        < 1e-6
+                );
+                assert!(
+                    (a.completions.as_ref().unwrap()[0].rates[k]
+                        - b.completions.as_ref().unwrap()[0].rates[k])
+                        .abs()
+                        < 1e-8
+                );
+            }
+        }
+    }
+    std::fs::remove_file(path).unwrap();
 }

@@ -5,6 +5,8 @@ pub mod corner;
 pub mod deck;
 mod fluid;
 mod linear;
+#[cfg(all(feature = "metal", target_os = "macos"))]
+mod metal;
 mod model;
 mod well;
 
