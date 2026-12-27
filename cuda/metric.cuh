@@ -74,8 +74,8 @@ __device__ inline Props metric_eval(const double *tables, const double *history,
     D sat_rs = f.sat_rs(p);
     D rs = s.phase == Oil ? x : metric_limit(sat_rs, so, max_oil, tables[2]);
     D rv = s.phase == Gas ? x : metric_limit(f.sat_rv(p), so, max_oil, tables[1]);
-    auto o = s.phase != Oil && rs.v >= sat_rs.v * (1. - 1e-10) ? f.oil_pvt(p, sat_rs)
-                                                               : metric_undersaturated(f, p, rs);
+    auto o = sg.v > 0. && rs.v >= sat_rs.v * (1. - 1e-10) ? f.oil_pvt(p, sat_rs)
+                                                          : metric_undersaturated(f, p, rs);
     auto g = f.gas_pvt(p, rv);
 
     // Original saturation table endpoints are contiguous in each curve header.
@@ -122,7 +122,7 @@ __device__ inline Props metric_eval(const double *tables, const double *history,
             {oil + gas * rv, pv * sw * w.b, gas + oil * rs}};
 }
 
-// The previous component ratio seeds Rs when the last free gas vanishes.
+// Match update_primary() on the host when the last free gas vanishes.
 // VAPPARS scales both saturation limits using the accepted maximum So.
 __device__ inline State metric_update(const double *tables, const double *history, State s, int i,
                                        V dx, double damping, V old) {
@@ -134,8 +134,15 @@ __device__ inline State metric_update(const double *tables, const double *histor
     double rs = metric_limit(f.sat_rs(c(s.p)), so, history[i], tables[2]).v;
     double rv = metric_limit(f.sat_rv(c(s.p)), so, history[i], tables[1]).v;
     s = Fluid::switch_phase(s, rs, rv, true, f.wet());
-    if (was == Both && s.phase == Oil && old.x > 0.)
-        s.x = fmin(s.x, old.z / old.x);
+    if (was == Both && s.phase == Oil) {
+        if (!f.wet() && s.sw < 1.) {
+            const double oil = so.v * metric_undersaturated(f, c(s.p), c(rs)).b.v;
+            const double gas = sg * f.gas_pvt(c(s.p), c(0.)).b.v;
+            s.x = fmax(0., rs + gas / oil);
+        } else if (old.x > 0.) {
+            s.x = fmin(s.x, old.z / old.x);
+        }
+    }
     if (s.sw >= 1.) {
         s.phase = Both;
         s.x = 0.;

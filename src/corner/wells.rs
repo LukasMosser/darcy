@@ -210,10 +210,13 @@ impl Well {
         }
     }
 
-    /// A zero-target injector keeps its identity in the reported schedule
-    /// but shares the zero-net-flow equation with stopped producers.
+    /// Keep the declared control, but balance internal crossflow at zero
+    /// net rate. History RESV is converted to a target only in prepare(),
+    /// after inheritance, so test the observed components directly.
     fn equation(&self) -> Control {
-        if (self.injector() || matches!(self.control, Control::Rate(_))) && self.target == 0. {
+        if (self.control == Control::Voidage && self.observed == [0.; 3])
+            || ((self.injector() || matches!(self.control, Control::Rate(_))) && self.target == 0.)
+        {
             Control::Stopped
         } else {
             self.control
@@ -278,10 +281,12 @@ impl Well {
     pub(super) fn restart_controls(&self) -> (f64, f64, i32) {
         let control = match self.equation() {
             _ if self.bhp_limited => 7,
+            // The history target can be zero with RESV still in force.
+            _ if self.control == Control::Voidage => 5,
             Control::WaterRate | Control::Rate(Production::Water) => 2,
             Control::GasRate | Control::Rate(Production::Gas) => 3,
             Control::Rate(Production::Liquid) => 4,
-            Control::Voidage | Control::Rate(Production::Reservoir) => 5,
+            Control::Rate(Production::Reservoir) => 5,
             _ => 1,
         };
         (self.datum.unwrap(), self.limit, control)
@@ -370,7 +375,22 @@ impl Well {
                 let limits = [p.0, f.sat_rs(p).0, f.sat_rv(p).0];
                 let q = flow.0.map(f64::abs);
                 let mass = (0..3).map(|i| q[i] * f.rho[i]).sum::<f64>();
-                mass / voidage(f, limits, q.map(c)).0
+                let volume = if self.water_injector() && !self.stopped() {
+                    // Segment crossflow can carry dissolved gas while the
+                    // water supply carries neither oil nor gas. Split the
+                    // segment stream locally, but evaluate the formation
+                    // factors at the zero surface solution ratios.
+                    let (rs, rv) = ratios(q.map(c), limits[1], limits[2]);
+                    let b = [
+                        undersaturated_oil(f, p, c(0.))[0],
+                        f.water_pvt(p)[0],
+                        f.gas_pvt(p, c(0.))[0],
+                    ];
+                    volume(q.map(c), b, rs, rv)
+                } else {
+                    voidage(f, limits, q.map(c))
+                };
+                mass / volume.0
             };
             self.perf[j].head = (perf.depth - z) * (9.80665 / 1e5) * rho;
         }

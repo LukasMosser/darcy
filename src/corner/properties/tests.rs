@@ -45,6 +45,65 @@ fn setup() -> (Grid, Vec<Initial>, Properties) {
 }
 
 #[test]
+fn water_only_uses_absolute_pressure_pvto_until_free_gas_appears() {
+    let (_, _, props) = setup();
+    let mut state = State {
+        p: 55.,
+        sw: 1.,
+        x: 0.,
+        phase: Hydrocarbon::Both,
+    };
+    let f = props.pvt(1);
+    let p = c(state.p);
+    let rs = f.sat_rs(p);
+    let [b, _] = undersaturated_oil(f, p, rs);
+    let saturated = f.oil_pvt(p, rs)[0];
+    assert!((b.0 - saturated.0).abs() > 1e-5);
+    assert!((props.eval(1, state).b[0].0 - b.0).abs() < 1e-12);
+    state.sw = 0.9;
+    state.x = 0.01;
+    assert!((props.eval(1, state).b[0].0 - saturated.0).abs() < 1e-12);
+}
+
+#[test]
+fn invading_oil_uses_trial_component_ratio_when_dry_gas_disappears() {
+    use crate::corner::{equil::tests::dry_layers, history::update_primary};
+    let input = dry_layers();
+    let grid = Grid::build(&input).unwrap();
+    let init = initialize(&input, &grid).unwrap();
+    let props = Properties::new(&input, &grid, &init, [0.; 2]).unwrap();
+    let water = State {
+        p: 50.,
+        sw: 1.,
+        x: 0.,
+        phase: Hydrocarbon::Both,
+    };
+    let mut s = water;
+    // Trial Sw = .999, Sg = -.0001, So = .0011. At 50 bar,
+    // saturated Rs = 40, 1/Bo = 1 and 1/Bg = 140.
+    update_primary(
+        &props,
+        0,
+        &mut s,
+        V([0., 0.001, 0.0001]),
+        1.,
+        V([0., 1., 0.]),
+    );
+    assert_eq!(s.phase, Hydrocarbon::Oil);
+    assert!((s.x - (40. - 140. / 11.)).abs() < 1e-10);
+    let mut s = water;
+    update_primary(
+        &props,
+        0,
+        &mut s,
+        V([0., 0.001, 0.001]),
+        1.,
+        V([0., 1., 0.]),
+    );
+    assert_eq!(s.x, 0.);
+}
+
+#[test]
 fn initial_pressure_and_component_volumes_survive_primary_conversion() {
     let (grid, a, props) = setup();
     for (i, init) in a.iter().enumerate() {

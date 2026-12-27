@@ -176,6 +176,7 @@ int main() {
             // cells, previous gas/oil ratio seeding, and both step limits.
             let trials = [
                 ([0., 0., 0.], 1., 0.),
+                ([0., 0.001, 0.0001], 1., 0.),
                 ([3., -0.3, 0.9], 0.7, 1.),
                 ([-2., 0., 0.3], 1., 0.),
                 ([0., 0., 1.], 1., 1.),
