@@ -1,6 +1,6 @@
 # Deck support
 
-For `darcy-init` and `darcy-history`, see [METRIC corner-point initialization and history through day 502](corner-point.md).
+For `darcy-init` and `darcy-history`, see [METRIC corner-point initialization and history through day 3,312](corner-point.md).
 The following coverage applies to time stepping with `darcy` and `darcy-cuda`.
 
 The time-dependent solver reads an uppercase, single-region subset of the OPM Flow input format.
@@ -88,6 +88,9 @@ time are separate checks.
   report intervals. `DATES` specifies increasing Gregorian dates with an optional
   time of day. A new control applies before the next interval. A single
   `DRSDT` with option `ALL` sets the maximum daily increase in solution ratio.
+- **Water aquifers on CPU.** The [analytical aquifer models](aquifers.md)
+  support `AQUANCON`, `AQUFETP`, `AQUFLUX`, scheduled flux changes and
+  `AQUDIMS` metadata. Signed transfers appear separately from well totals.
 - **Timestep and iteration limits.** The reader accepts one `TUNING` keyword
   before the first interval. Record 1 sets the initial, maximum and minimum
   timestep sizes in days. Record 2 must be defaulted. Record 3 sets the
@@ -141,12 +144,13 @@ multigrid preconditioner. It includes the command to reproduce the timings.
 
 Section markers, `TITLE`, `ECHO`, `NOECHO`, `UNIFIN`, `UNIFOUT`, `INIT`,
 `WELLDIMS`, `GRIDFILE`, `MESSAGES`, `RPTSCHED` and `RPTRST` are accepted as
-metadata. Darcy writes CSV and does not produce Eclipse restart files.
+metadata. The FIELD drivers write CSV. The separate METRIC history
+driver supports [Eclipse UNRST exchange](restart.md#eclipse-restart-exchange).
 `EQLDIMS`, `TABDIMS`, `NUMRES`, `REGDIMS` and `GRIDOPTS` accept only the
 single-region or default options needed here. Solver tolerances follow
 Darcy's own settings.
 
 Unsupported simulation keywords outside the summary section produce an error.
 Examples include solvents, thermal models, corner-point
-geometry, aquifers, multiple PVT regions, multisegment wells, group controls
+geometry, numerical aquifers, multiple PVT regions, multisegment wells, group controls
 and well shut-ins. SPE5 is outside this coverage.

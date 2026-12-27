@@ -1,0 +1,112 @@
+{
+  "platform": "macOS-14.2.1-arm64-arm-64bit",
+  "arch": "arm64",
+  "cpu": "Apple M1 Pro",
+  "rustc": "rustc 1.92.0 (ded5c06cf 2025-12-08)",
+  "source_sha256": "fc9229b362a1d25749ec0ba705828c91542e976d9798a9e39a33d0a025b5274d",
+  "base_revision": "6c50447bc4b9241ac909460e5df1296d62ad2711",
+  "binary_sha256": "c99f45ed88a3fb892214a9dad4f49c0ccdeab7c6d83c73d41b363acd37e39808",
+  "amg_threads": "1",
+  "engine": "cpu",
+  "deck": "TARBERT.DATA",
+  "deck_sha256": "bc2716f700cb13284b223aecb0cda92dfcc790a2c6170cc1922efad32a8b9874",
+  "command": [
+    "target/release/darcy",
+    ".data/scale/TARBERT.DATA",
+    "--max-dt",
+    "1",
+    "--cnv",
+    "0.0001",
+    "--balance",
+    "1e-7",
+    "--linear-tol",
+    "0.01"
+  ],
+  "runs": [
+    {
+      "wall_s": 6.7827307500410825,
+      "peak_rss_kib": 162688,
+      "darcy": {
+        "active_cells": 64369,
+        "report_steps": 8,
+        "accepted_steps": 9,
+        "rejected_steps": 0,
+        "newton_iterations": 44,
+        "linear_iterations": 229,
+        "max_cnv": 2.679329678136448e-05,
+        "max_balance": 4.4536407090258054e-08,
+        "inventory_error": [
+          2.3733646091882884e-08,
+          -1.8130090963121066e-12,
+          2.5607714127063275e-08
+        ],
+        "solver_s": 6.742606875,
+        "wall_s": 6.770976958
+      }
+    },
+    {
+      "wall_s": 6.533964041154832,
+      "peak_rss_kib": 163216,
+      "darcy": {
+        "active_cells": 64369,
+        "report_steps": 8,
+        "accepted_steps": 9,
+        "rejected_steps": 0,
+        "newton_iterations": 44,
+        "linear_iterations": 229,
+        "max_cnv": 2.679329678136448e-05,
+        "max_balance": 4.4536407090258054e-08,
+        "inventory_error": [
+          2.3733646091882884e-08,
+          -1.8130090963121066e-12,
+          2.5607714127063275e-08
+        ],
+        "solver_s": 6.489853,
+        "wall_s": 6.521282667
+      }
+    },
+    {
+      "wall_s": 6.399355166126043,
+      "peak_rss_kib": 162400,
+      "darcy": {
+        "active_cells": 64369,
+        "report_steps": 8,
+        "accepted_steps": 9,
+        "rejected_steps": 0,
+        "newton_iterations": 44,
+        "linear_iterations": 229,
+        "max_cnv": 2.679329678136448e-05,
+        "max_balance": 4.4536407090258054e-08,
+        "inventory_error": [
+          2.3733646091882884e-08,
+          -1.8130090963121066e-12,
+          2.5607714127063275e-08
+        ],
+        "solver_s": 6.356820875,
+        "wall_s": 6.389635167
+      }
+    }
+  ],
+  "with_output": {
+    "wall_s": 7.165667957859114,
+    "peak_rss_kib": 164288,
+    "darcy": {
+      "active_cells": 64369,
+      "report_steps": 8,
+      "accepted_steps": 9,
+      "rejected_steps": 0,
+      "newton_iterations": 44,
+      "linear_iterations": 229,
+      "max_cnv": 2.679329678136448e-05,
+      "max_balance": 4.4536407090258054e-08,
+      "inventory_error": [
+        2.3733646091882884e-08,
+        -1.8130090963121066e-12,
+        2.5607714127063275e-08
+      ],
+      "solver_s": 7.090516708,
+      "wall_s": 7.152933791
+    }
+  },
+  "csv_sha256": "0ca819ea24ab4dcc2a5e9c49d9d1c29eb5de2569a51af1dc95f46ac8602661bc"
+}

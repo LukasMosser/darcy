@@ -1,0 +1,90 @@
+{
+  "top_ijk": [
+    11,
+    35,
+    16
+  ],
+  "column_height_m": 132.861083984375,
+  "measurements": [
+    {
+      "day": 417.0,
+      "flow_bhp_bar": 271.714488363315,
+      "flow_top_bar": 284.6695861316629,
+      "flow_head_bar": 12.955097768347912,
+      "flow_equivalent_density_kg_m3": 994.310962919146,
+      "flow_net_completion_gas_sm3_d": -4.79913069284521e-07,
+      "darcy_bhp_bar": 282.1387892423215,
+      "darcy_top_bar": 284.5923486915447,
+      "darcy_head_bar": 2.453559449223235,
+      "darcy_equivalent_density_kg_m3": 188.3120530743499,
+      "darcy_net_completion_gas_sm3_d": 4.551984602585435e-07,
+      "bhp_error_bar": 10.424300879006466,
+      "head_contribution_bar": 10.501538319124677,
+      "top_error_bar": -0.07723744011821054,
+      "darcy_with_flow_head_bar": 271.6372509231968,
+      "max_absolute_connection_error_bar": 0.07723744011821054
+    },
+    {
+      "day": 417.25,
+      "flow_bhp_bar": 270.5800556397985,
+      "flow_top_bar": 283.5364410053892,
+      "flow_head_bar": 12.956385365590677,
+      "flow_equivalent_density_kg_m3": 994.4097867240448,
+      "flow_net_completion_gas_sm3_d": -0.11705142033133598,
+      "darcy_bhp_bar": 281.0169018181853,
+      "darcy_top_bar": 283.4621379083994,
+      "darcy_head_bar": 2.4452360902141095,
+      "darcy_equivalent_density_kg_m3": 187.67323063865163,
+      "darcy_net_completion_gas_sm3_d": 2.1665255189873278e-07,
+      "bhp_error_bar": 10.436846178386816,
+      "head_contribution_bar": 10.511149275376567,
+      "top_error_bar": -0.0743030969897518,
+      "darcy_with_flow_head_bar": 270.50575254280875,
+      "max_absolute_connection_error_bar": 0.0743030969897518
+    },
+    {
+      "day": 417.5,
+      "flow_bhp_bar": 279.9383956614589,
+      "flow_top_bar": 282.4580504851048,
+      "flow_head_bar": 2.519654823645908,
+      "flow_equivalent_density_kg_m3": 193.38490984176667,
+      "flow_net_completion_gas_sm3_d": -0.037431367083627265,
+      "darcy_bhp_bar": 279.9492610147473,
+      "darcy_top_bar": 282.3866094498133,
+      "darcy_head_bar": 2.437348435065985,
+      "darcy_equivalent_density_kg_m3": 187.06784871674384,
+      "darcy_net_completion_gas_sm3_d": 7.800372259225696e-08,
+      "bhp_error_bar": 0.010865353288409096,
+      "head_contribution_bar": 0.0823063885799229,
+      "top_error_bar": -0.0714410352915138,
+      "darcy_with_flow_head_bar": 279.8669546261674,
+      "max_absolute_connection_error_bar": 0.0714410352915138
+    },
+    {
+      "day": 417.75,
+      "flow_bhp_bar": 278.889356450972,
+      "flow_top_bar": 281.41563392684355,
+      "flow_head_bar": 2.5262774758715523,
+      "flow_equivalent_density_kg_m3": 193.8932020854306,
+      "flow_net_completion_gas_sm3_d": 0.014754863212147029,
+      "darcy_bhp_bar": 278.9183955475612,
+      "darcy_top_bar": 281.34823783568913,
+      "darcy_head_bar": 2.4298422881279294,
+      "darcy_equivalent_density_kg_m3": 186.4917477622589,
+      "darcy_net_completion_gas_sm3_d": 2.6700945454649627e-08,
+      "bhp_error_bar": 0.029039096589201563,
+      "head_contribution_bar": 0.09643518774362292,
+      "top_error_bar": -0.06739609115442136,
+      "darcy_with_flow_head_bar": 278.8219603598176,
+      "max_absolute_connection_error_bar": 0.06739609115442136
+    }
+  ],
+  "change_417_25_to_417_50_bar": {
+    "flow_bhp": 9.35834002166041,
+    "flow_head": -10.436730541944769,
+    "flow_top": -1.0783905202843584,
+    "darcy_bhp": -1.067640803437996,
+    "darcy_head": -0.007887655148124395,
+    "darcy_top": -1.0755284585861205
+  }
+}

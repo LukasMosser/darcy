@@ -12,6 +12,10 @@ pub fn csv(mut out: impl Write, rows: &[Report]) -> io::Result<()> {
     for (name, _) in &rows[0].bhp {
         write!(out, ",WBHP_{name}")?;
     }
+    for a in &rows[0].aquifers {
+        let id = a.id;
+        write!(out, ",AAQP_{id},AAQR_{id},AAQT_{id}")?;
+    }
     for (g, ..) in &rows[0].blocks {
         write!(
             out,
@@ -30,6 +34,9 @@ pub fn csv(mut out: impl Write, rows: &[Report]) -> io::Result<()> {
         )?;
         for (_, p) in &row.bhp {
             write!(out, ",{p:.10}")?;
+        }
+        for a in &row.aquifers {
+            write!(out, ",{:.10},{:.10},{:.10}", a.pressure, a.rate, a.total)?;
         }
         for (_, p, w, g, rs, rv) in &row.blocks {
             write!(

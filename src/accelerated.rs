@@ -124,9 +124,11 @@ impl Graph {
         let (mut p, m) = self.pair();
         let (middle, _) = self.merge(&p, m);
         let (q, n) = middle.pair();
+        drop(middle);
         for i in &mut p {
             *i = q[*i as usize];
         }
+        drop(q);
         let (next, map) = self.merge(&p, n);
         (next, p, map)
     }
@@ -201,6 +203,9 @@ impl Drop for Device {
 
 fn validate(d: &Deck) -> Result<usize, String> {
     let bad = |msg: &str| Err(format!("unsupported CUDA deck: {msg}"));
+    if !d.aquifers.is_empty() {
+        return bad("analytical aquifers require the FIELD CPU solver");
+    }
     if !d.pvto.is_empty()
         || !d.pvtg.is_empty()
         || d.pvtw.len() != 5
@@ -244,8 +249,10 @@ fn validate(d: &Deck) -> Result<usize, String> {
     }
     Ok(d.wells.iter().position(|w| w.injector).unwrap())
 }
-fn device(d: &Deck, f: &Fluid, injector: usize) -> Result<(Device, f64), String> {
-    let (mut cells, mut initial) = (vec![], vec![]);
+fn device(d: &Deck, f: &Fluid, injector: usize, active: usize) -> Result<(Device, f64), String> {
+    // Reserve one extra row for the injector pressure.
+    let mut cells = Vec::with_capacity(active + 1);
+    let mut initial = Vec::with_capacity(active + 1);
     let mut local = vec![usize::MAX; d.actnum.len()];
     let mut volume = 0.;
     let (dx, dy, dz) = (d.dx[0], d.dy[0], d.dz[0]);
@@ -334,6 +341,7 @@ fn device(d: &Deck, f: &Fluid, injector: usize) -> Result<(Device, f64), String>
         graph.edge(i, cells[i].wi);
     }
     graph.end();
+    drop(local);
     // Upload copies every slice before returning. The owning handle never
     // escapes this thread and is released on all early returns.
     let mut ptr = std::ptr::null_mut();
@@ -347,6 +355,9 @@ fn device(d: &Deck, f: &Fluid, injector: usize) -> Result<(Device, f64), String>
         ))?;
     }
     let handle = Device(ptr);
+    // Avoid retaining the fine-grid upload buffers while building AMG.
+    drop(cells);
+    drop(initial);
     eprint!("active={n} volume={volume:.3} AMG:");
     loop {
         let (next, p, map) = graph.coarsen();
@@ -380,9 +391,9 @@ pub fn run(d: &Deck, until: f64, verbose: bool, start: Instant) -> Result<(), St
     }
     let injector = validate(d)?;
     let f = Fluid::new(d);
-    let (gpu, volume) = device(d, &f, injector)?;
-    let ptr = gpu.0;
     let initial_cells = d.actnum.iter().filter(|x| **x > 0.).count();
+    let (gpu, volume) = device(d, &f, injector, initial_cells)?;
+    let ptr = gpu.0;
     let w = &d.wells[injector];
     let t = d.tuning.unwrap_or_default();
     let mut dt = t.initial_dt;

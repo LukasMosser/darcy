@@ -4,7 +4,7 @@ use crate::{
     deck::{Deck, DeckWell},
     fluid::Fluid,
     gpu_fluid::{pack, State},
-    model::Grid,
+    model::{gas_startup, newton_dt, Grid},
     well::connection_index,
     Options, Report, Stats,
 };
@@ -181,6 +181,8 @@ fn coloring(graph: &[Vec<usize>]) -> (Vec<i32>, Vec<i32>, Vec<i32>) {
     (color, order, offsets)
 }
 impl Device {
+    // Consume the host grid's staging buffers as soon as each has been
+    // packed. The caller still uses pore volumes for field accounting.
     fn new(
         grid: &mut Grid,
         d: &Deck,
@@ -188,6 +190,9 @@ impl Device {
         pc: Preconditioner,
         verbose: bool,
     ) -> Result<(Self, Option<CprStats>), String> {
+        if !d.aquifers.is_empty() {
+            return Err("analytical aquifers require the FIELD CPU solver".into());
+        }
         let n = idx(grid.pv.len())?;
         let mut row = vec![0];
         let mut col = vec![];
@@ -209,7 +214,7 @@ impl Device {
         }
         let mut trans = vec![0.; col.len()];
         let mut gravity = vec![0.; col.len()];
-        for f in &grid.faces {
+        for f in std::mem::take(&mut grid.faces) {
             let (a, b) = (edge(f.i, f.j), edge(f.j, f.i));
             trans[a] = f.trans;
             trans[b] = f.trans;
@@ -233,6 +238,7 @@ impl Device {
             }
             probe.push(idx(grid.local[g - 1])?);
         }
+        grid.local = Vec::new();
         let width = grid
             .graph
             .iter()
@@ -248,12 +254,6 @@ impl Device {
         } else {
             0
         };
-        let symbolic = if cpr && band == 0 {
-            crate::gpu_aggregation::hierarchy(&row, &col, &trans)?
-        } else {
-            vec![]
-        };
-        let levels = host_levels(&symbolic)?;
         if cpr {
             // Keep the full well clique in the pressure stage and SpMV.
             // Color the physical graph only. In DILU we omit intra-color
@@ -269,6 +269,15 @@ impl Device {
             }
         }
         let (color, order, offsets) = coloring(&grid.graph);
+        grid.graph = Vec::new();
+        // The pressure hierarchy uses the original CSR, including well
+        // couplings. It does not need the adjacency lists used for DILU.
+        let symbolic = if cpr && band == 0 {
+            crate::gpu_aggregation::hierarchy(&row, &col, &trans)?
+        } else {
+            vec![]
+        };
+        let levels = host_levels(&symbolic)?;
         let count = if band > 0 {
             ((n - 1) / band + 1).ilog2() as usize + 1
         } else {
@@ -293,7 +302,10 @@ impl Device {
             );
         }
         let table = pack(d);
-        let state: Vec<State> = grid.state.iter().copied().map(Into::into).collect();
+        let state: Vec<State> = std::mem::take(&mut grid.state)
+            .into_iter()
+            .map(Into::into)
+            .collect();
         let mesh = Mesh {
             n,
             nnz: idx(col.len())?,
@@ -446,15 +458,15 @@ pub fn simulate_with(
         let mut retry = false;
         while end - day > 1e-9 {
             let left = end - day;
-            let trial = if dt + 1e-9 < left && dt * 1.25 > left {
+            let requested = if dt + 1e-9 < left && dt * 1.25 > left {
                 left * 0.5
             } else {
                 left.min(dt)
             };
-            if day + trial <= day {
+            if day + requested <= day {
                 return Err("timestep too small".into());
             }
-            let increase = d.drsdt * trial;
+            let startup = gas_startup(d, &stats);
             if resv && !retry && initial.is_some() {
                 gpu.controls(d, controls, pressure)?;
             }
@@ -463,6 +475,8 @@ pub fn simulate_with(
             let mut damping = 1_f64;
             let mut success = false;
             for iter in 0..=t.max_newton {
+                let trial = newton_dt(requested, iter, startup);
+                let increase = d.drsdt * trial;
                 unsafe {
                     check(bo_residual(gpu.0, trial, increase, &mut out))?;
                 }
@@ -494,7 +508,11 @@ pub fn simulate_with(
                 if out.bad != 0 || !mb.is_finite() || !out.cnv.is_finite() {
                     break;
                 }
-                if iter >= t.min_newton && mb <= opt.balance && out.cnv <= opt.cnv {
+                if trial == requested
+                    && iter >= t.min_newton
+                    && mb <= opt.balance
+                    && out.cnv <= opt.cnv
+                {
                     unsafe {
                         check(bo_report(gpu.0, wells.as_mut_ptr(), samples.as_mut_ptr()))?;
                     }
@@ -547,7 +565,7 @@ pub fn simulate_with(
             if !success {
                 retry = true;
                 stats.rejected += 1;
-                dt = trial * 0.35;
+                dt = requested * 0.35;
                 if dt < t.min_dt.min(max_dt) {
                     return Err(format!(
                         "failed to converge on day {day} (report {})",
@@ -564,6 +582,7 @@ pub fn simulate_with(
             injection: rates[1],
             produced: totals[0],
             injected: totals[1],
+            aquifers: vec![],
             bhp: controls
                 .iter()
                 .zip(&wells)

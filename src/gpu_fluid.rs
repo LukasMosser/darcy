@@ -120,6 +120,8 @@ int main() {
             double limit;
             if (!(std::cin >> s.p >> s.sw >> s.x >> s.phase >> limit >> dx.x >> dx.y >> dx.z))
                 return 1;
+            // The text stream uses a finite sentinel for unconstrained Rs.
+            if (limit == 1e30) limit = INFINITY;
             Props a = f.evaluate(s, limit);
             auto emit = [](D x) {
                 std::cout << x.v << ' ' << x.d[0] << ' ' << x.d[1] << ' ' << x.d[2] << ' ';
@@ -129,7 +131,7 @@ int main() {
             emit(a.rs);
             emit(a.rv);
             std::cout << f.mixture_density({7., 3., 22.}, s.p) << ' ' << f.water_b(s.p) << ' ';
-            State r = f.update(s, dx, 0.5, limit);
+            State r = f.update(s, dx, 0.5, limit, a);
             std::cout << r.p << ' ' << r.sw << ' ' << r.x << ' ' << r.phase << '\n';
         }
     }
@@ -187,11 +189,28 @@ int main() {
             ),
         ];
         if f.live() {
+            let start = state(Oil, 0.2, rs * 0.5);
+            let props = f.eval(start, full);
+            let gas = |excess: f64| {
+                if f.wet() {
+                    0.
+                } else {
+                    let ratio = excess * props.b[0].0 / props.b[2].0;
+                    (0.8 * ratio / (1. + ratio)).min(0.2)
+                }
+            };
+            cases.push((start, [0., 0., -rs - 0.02], limit, state(Both, 0.2, 0.)));
+            cases.push((
+                start,
+                [0., 0., -rs - 0.02],
+                full,
+                state(Both, 0.2, gas(0.01)),
+            ));
             cases.push((
                 state(Oil, 0.2, rs * 0.5),
                 [0., 0., -2. * rs - 1.],
                 full,
-                state(Both, 0.2, 0.),
+                state(Both, 0.2, gas(0.5 * rs + 0.5)),
             ));
         }
         if f.wet() {

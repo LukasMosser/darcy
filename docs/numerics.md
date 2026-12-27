@@ -31,6 +31,15 @@ Each cell has oil pressure, water saturation and a third variable that changes w
 
 Saturated Rs and Rv come from PVTO and PVTG. For DRSDT, the upper bound on Rs is the smaller of saturated Rs and the **last accepted** Rs plus the allowed increase during the trial step. A rejected trial cannot change this history. Dead oil uses PVDO and keeps Sg as the third variable. Water remains an inert equation in oil–gas-only decks.
 
+When unrestricted live oil crosses its bubble point in a dry-gas model,
+Darcy uses the excess trial solution ratio to estimate free gas. With
+inverse formation volume factors `bo` and `bg` frozen at the old Newton
+iterate, `r = (Rs_trial - Rs_sat) * bo / bg` estimates `Sg / So`.
+The next guess is `Sg = (1 - Sw) * r / (1 + r)`, bounded to limit both
+gas and oil saturation changes to 0.2. Wet gas and rate-limited dissolution
+keep the previous phase-switch rule. Only the fully converged component
+equations determine accepted mass.
+
 The PVT code interpolates inverse formation volume factor and inverse formation volume factor divided by viscosity. PVTO interpolation follows pressure above bubble point, PVTG follows the fraction of saturated Rv. Short branches inherit relative changes in volume factor and viscosity from the next complete branch. Water and rock compressibility use quadratic pressure corrections. Oil relative permeability blends the two oil curves weighted by mobile water saturation above the connate value and gas saturation. The code clamps the saturation curves at their endpoints and extrapolates PVT lines. Stay within the calibrated pressure range.
 
 EQUIL uses midpoint integration of the hydrostatic pressure gradients. It inverts the oil–water capillary curve at the cell center. The supported wet-gas initialization puts all hydrocarbons in gas, with water below the common contact. See [keyword limits](keywords.md) for the exact input assumptions.
@@ -48,6 +57,15 @@ Small forward derivatives propagate through each local property calculation. The
 The matrix uses 3×3 block compressed rows. The code orders short grid directions first and computes the ILU(0) pattern and update locations once. Right-preconditioned BiCGSTAB reuses workspace across Newton updates. For a block half-bandwidth of 1–48, a constrained pressure residual stage sums the volume rows, factors the scalar pressure band without pivoting and applies block ILU to the remaining residual. Wider systems default to block ILU alone. A positive `DARCY_AMG_THREADS` selects a [threaded aggregation AMG pressure correction](../results/spe10/amg.md) on wide systems. Numeric coefficients refresh at each linearization. If pressure setup fails, the solver falls back to block ILU. The [three-phase CUDA solver](blackoil-cuda.md) uses graph-colored block DILU alone or after a GPU CPR stage with reduction or aggregation AMG. The [waterflood specialization](cuda.md) uses a two-equation system and its own pressure hierarchy.
 
 Newton limits saturation changes and pressure decreases, switches phases and damps oscillating updates. An unsuccessful solve rolls back the state and retries at 35% of the trial step. Accepted steps grow or shrink according to Newton work and stop at every report boundary. The default limits can be overridden by the supported TUNING records.
+
+For an initial dry-gas injector in unrestricted live oil, the first
+attempt uses two continuation iterations when at least four Newton
+corrections are allowed. These iterations increase the accumulation
+coefficient by factors of 16 and 4, using the same initial masses and
+well controls. They count toward the iteration budget. Neither can
+advance time or commit a transfer. The solver then uses the requested
+step size and the regular convergence tests. Retries use the ordinary
+step equations. See the [sector validation](../results/scale/startup/README.md).
 
 ## Diagnostics
 

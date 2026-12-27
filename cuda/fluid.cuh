@@ -252,10 +252,20 @@ struct Fluid {
     }
 
     // FIELD limit includes the current step's DRSDT allowance.
-    __device__ inline State update(State s, V dx, double damping, double limit) {
+    __device__ inline State update(State s, V dx, double damping, double limit, const Props &v) {
+        double old_sw = s.sw;
         s = damped(s, dx, damping);
         double max_rs = fmin(sat_rs(c(s.p)).v, limit), max_rv = sat_rv(c(s.p)).v;
-        return switch_phase(s, max_rs, max_rv, live(), wet());
+        // Match released_gas in the Rust FIELD solver. METRIC and wet
+        // gas use their own phase boundaries.
+        double excess = s.x - max_rs;
+        State next = switch_phase(s, max_rs, max_rv, live(), wet());
+        if (s.phase == Oil && next.phase == Both && !wet() && isinf(limit)) {
+            double ratio = excess * v.b[0].v / v.b[2].v;
+            double cap = fmax(0., 0.2 - fmax(0., s.sw - old_sw));
+            next.x = fmin((1. - s.sw) * ratio / (1. + ratio), cap);
+        }
+        return next;
     }
 
     __device__ inline double mixture_density(V q, double pressure) {

@@ -1,0 +1,659 @@
+{
+  "sources": {
+    "cpu": "fc9229b362a1d25749ec0ba705828c91542e976d9798a9e39a33d0a025b5274d",
+    "gpu": "78969592a981413cee37ca10da04e0923647e7213cfd5c89e47f70e49e5db15c"
+  },
+  "cases": {
+    "TARBERT": {
+      "flow_day_one_oil": 31.4683762,
+      "fine_flow_day_one_oil": 27.8992443,
+      "flow_resolution_effect": {
+        "FOPT": 0.005911363959469895,
+        "FGPT": 0.005911423159462803,
+        "FGIT": 1.4500021026098153e-06,
+        "FOPR": 0.03353961343303276,
+        "FOPR_worst_day": 1.0,
+        "FOPR_daily_average": 0.007240190143051618,
+        "FGPR": 0.033537559241334544,
+        "FGPR_worst_day": 1.0,
+        "FGPR_daily_average": 0.007240167229959798,
+        "FPR": 0.26294000000007145,
+        "FPR_location": [
+          "FPR",
+          7.99998856
+        ],
+        "BPR": 1.1962899999998626,
+        "BPR_location": [
+          "BPR_38822",
+          0.999988437
+        ],
+        "WBHP": 0.5537100000001374,
+        "WBHP_location": [
+          "WBHP_G1",
+          0.999988437
+        ],
+        "BGSAT": 0.08156806299999997,
+        "BGSAT_location": [
+          "BGSAT_33451",
+          0.999988437
+        ],
+        "BRS": 0.00024295000000007505,
+        "BRS_location": [
+          "BRS_33451",
+          0.999988437
+        ],
+        "FWPT": 1.2165000000017526e-08,
+        "FWPT_location": [
+          "FWPT",
+          0.999988437
+        ],
+        "outside_limits": []
+      },
+      "cpu": {
+        "csv_sha256": "0ca819ea24ab4dcc2a5e9c49d9d1c29eb5de2569a51af1dc95f46ac8602661bc",
+        "median_process_s": 6.533964041154832,
+        "median_peak_rss_kib": 162688,
+        "FOPT": 269.4945309752,
+        "FGPT": 342.2580543385,
+        "FPR": 4061.9922441052,
+        "day_one_oil": 31.4700723756,
+        "vs_flow": {
+          "FOPT": 0.00023704419627623707,
+          "FGPT": 0.000237854729989051,
+          "FGIT": 1.1248779685502086e-12,
+          "FOPR": 0.0002074536166827535,
+          "FOPR_worst_day": 8.0,
+          "FOPR_daily_average": 0.00023641806390075097,
+          "FGPR": 0.0002076085494155606,
+          "FGPR_worst_day": 8.0,
+          "FGPR_daily_average": 0.00023656278628127333,
+          "FPR": 0.010064105199944606,
+          "FPR_location": [
+            "FPR",
+            8.0
+          ],
+          "BPR": 0.06644238749959186,
+          "BPR_location": [
+            "BPR_27064",
+            1.0
+          ],
+          "WBHP": 0.012099461800062272,
+          "WBHP_location": [
+            "WBHP_G1",
+            4.0
+          ],
+          "BGSAT": 0.0001122255000000072,
+          "BGSAT_location": [
+            "BGSAT_33451",
+            2.0
+          ],
+          "BRS": 4.2711999999056616e-06,
+          "BRS_location": [
+            "BRS_33451",
+            4.0
+          ],
+          "FWPT": 0.00038925239000000005,
+          "FWPT_location": [
+            "FWPT",
+            2.0
+          ],
+          "outside_limits": []
+        },
+        "vs_fine_flow": {
+          "FOPT": 0.006149809410264773,
+          "FGPT": 0.0061506839494114285,
+          "FGIT": 1.4500032274877839e-06,
+          "FOPR": 0.03353072012845509,
+          "FOPR_worst_day": 1.0,
+          "FOPR_daily_average": 0.007420976322536572,
+          "FGPR": 0.03353071117469131,
+          "FGPR_worst_day": 1.0,
+          "FGPR_daily_average": 0.007421694224977576,
+          "FPR": 0.2532847313000275,
+          "FPR_location": [
+            "FPR",
+            5.99998856
+          ],
+          "BPR": 1.164391774899741,
+          "BPR_location": [
+            "BPR_38822",
+            0.999988437
+          ],
+          "WBHP": 0.5505315041000358,
+          "WBHP_location": [
+            "WBHP_G1",
+            0.999988437
+          ],
+          "BGSAT": 0.08156777510000002,
+          "BGSAT_location": [
+            "BGSAT_33451",
+            0.999988437
+          ],
+          "BRS": 0.00024179139999991328,
+          "BRS_location": [
+            "BRS_33451",
+            0.999988437
+          ],
+          "FWPT": 0.00038925403,
+          "FWPT_location": [
+            "FWPT",
+            0.999988437
+          ],
+          "outside_limits": []
+        }
+      },
+      "refined_cpu": {
+        "reports": 22,
+        "actual_steps": 22,
+        "flow_steps": 22,
+        "all": {
+          "FOPT": -1.2996528346853609e-05,
+          "FGPT": -1.2127345770052145e-05,
+          "FGIT": 1.450002227620928e-06,
+          "FOPR": 5.391870059592994e-05,
+          "FOPR_worst_day": 0.175,
+          "FOPR_daily_average": 5.388135333965596e-05,
+          "FGPR": 5.1681047261237264e-05,
+          "FGPR_worst_day": 4.5,
+          "FGPR_daily_average": 5.168231947167216e-05,
+          "FPR": 0.004045150799811381,
+          "FPR_location": [
+            "FPR",
+            4.49998856
+          ],
+          "BPR": 0.063500140799988,
+          "BPR_location": [
+            "BPR_27064",
+            0.174988419
+          ],
+          "WBHP": 0.00632786500000293,
+          "WBHP_location": [
+            "WBHP_G1",
+            2.49998832
+          ],
+          "BGSAT": 7.805799999982543e-06,
+          "BGSAT_location": [
+            "BGSAT_33451",
+            0.174988419
+          ],
+          "BRS": 2.1554999998230073e-06,
+          "BRS_location": [
+            "BRS_33451",
+            2.49998832
+          ],
+          "FWPT": 0.00038925463000000004,
+          "FWPT_location": [
+            "FWPT",
+            0.349988431
+          ],
+          "outside_limits": []
+        },
+        "daily": {
+          "FOPT": -1.2996528346853609e-05,
+          "FGPT": -1.2127345770052145e-05,
+          "FGIT": 1.450002227620928e-06,
+          "FOPR": 4.446059053126626e-05,
+          "FOPR_worst_day": 5.0,
+          "FOPR_daily_average": 4.786676326570352e-05,
+          "FGPR": 4.4460409621876225e-05,
+          "FGPR_worst_day": 5.0,
+          "FGPR_daily_average": 4.8629842945744305e-05,
+          "FPR": 0.003354134899836936,
+          "FPR_location": [
+            "FPR",
+            4.99998856
+          ],
+          "BPR": 0.0061290389003261225,
+          "BPR_location": [
+            "BPR_38822",
+            0.999988437
+          ],
+          "WBHP": 0.0038726986999790824,
+          "WBHP_location": [
+            "WBHP_G1",
+            4.99998856
+          ],
+          "BGSAT": 1.4262999999958836e-06,
+          "BGSAT_location": [
+            "BGSAT_33451",
+            0.999988437
+          ],
+          "BRS": 1.3455999998690515e-06,
+          "BRS_location": [
+            "BRS_33451",
+            4.99998856
+          ],
+          "FWPT": 0.00038925403,
+          "FWPT_location": [
+            "FWPT",
+            0.999988437
+          ],
+          "outside_limits": []
+        }
+      },
+      "gpu": {
+        "csv_sha256": "0dcda8656e599284fbbc21d41f061dfab83e63ff39df086dba7a079e2334e5c7",
+        "median_process_s": 0.5957059409999994,
+        "median_peak_rss_kib": 1183272,
+        "FOPT": 269.4983969851,
+        "FGPT": 342.262964171,
+        "FPR": 4061.9905200336,
+        "day_one_oil": 31.4698671871,
+        "vs_flow": {
+          "FOPT": 0.0002513930081098348,
+          "FGPT": 0.00025220355323707366,
+          "FGIT": -2.62501131942372e-12,
+          "FOPR": 0.00022368857016181445,
+          "FOPR_worst_day": 2.0,
+          "FOPR_daily_average": 0.0002553154602934317,
+          "FGPR": 0.00022381400219867003,
+          "FGPR_worst_day": 2.0,
+          "FGPR_daily_average": 0.00025543444469475814,
+          "FPR": 0.008340033600234165,
+          "FPR_location": [
+            "FPR",
+            8.0
+          ],
+          "BPR": 0.06648564729994177,
+          "BPR_location": [
+            "BPR_27064",
+            1.0
+          ],
+          "WBHP": 0.012187494000045263,
+          "WBHP_location": [
+            "WBHP_G1",
+            4.0
+          ],
+          "BGSAT": 0.00011223139999999576,
+          "BGSAT_location": [
+            "BGSAT_33451",
+            2.0
+          ],
+          "BRS": 4.3019000000033e-06,
+          "BRS_location": [
+            "BRS_33451",
+            4.0
+          ],
+          "FWPT": 0.00038925239000000005,
+          "FWPT_location": [
+            "FWPT",
+            2.0
+          ],
+          "outside_limits": []
+        },
+        "vs_fine_flow": {
+          "FOPT": 0.006164243043147666,
+          "FGPT": 0.006165117594625347,
+          "FGIT": 1.449999477598496e-06,
+          "FOPR": 0.03352927502932769,
+          "FOPR_worst_day": 1.0,
+          "FOPR_daily_average": 0.007446846693688462,
+          "FGPR": 0.033529266087694944,
+          "FGPR_worst_day": 1.0,
+          "FGPR_daily_average": 0.00744756144060493,
+          "FPR": 0.2545999663998373,
+          "FPR_location": [
+            "FPR",
+            7.99998856
+          ],
+          "BPR": 1.1643461351000042,
+          "BPR_location": [
+            "BPR_38822",
+            0.999988437
+          ],
+          "WBHP": 0.5504855280000811,
+          "WBHP_location": [
+            "WBHP_G1",
+            0.999988437
+          ],
+          "BGSAT": 0.08156778250000002,
+          "BGSAT_location": [
+            "BGSAT_33451",
+            0.999988437
+          ],
+          "BRS": 0.00024177509999989688,
+          "BRS_location": [
+            "BRS_33451",
+            0.999988437
+          ],
+          "FWPT": 0.00038925403,
+          "FWPT_location": [
+            "FWPT",
+            0.999988437
+          ],
+          "outside_limits": []
+        }
+      }
+    },
+    "NESS": {
+      "flow_day_one_oil": 108.466423,
+      "fine_flow_day_one_oil": 75.9662247,
+      "flow_resolution_effect": {
+        "FOPT": -0.002097649780852584,
+        "FGPT": -0.002097718093994061,
+        "FGIT": 1.4500021026098153e-06,
+        "FOPR": 0.15319349829073878,
+        "FOPR_worst_day": 1.0,
+        "FOPR_daily_average": 0.03213716605564703,
+        "FGPR": 0.1531935299570415,
+        "FGPR_worst_day": 1.0,
+        "FGPR_daily_average": 0.03213708730436615,
+        "FPR": 1.0593199999998433,
+        "FPR_location": [
+          "FPR",
+          0.999988437
+        ],
+        "BPR": 1.2202199999996992,
+        "BPR_location": [
+          "BPR_32673",
+          1.99998844
+        ],
+        "WBHP": 1.2512199999996483,
+        "WBHP_location": [
+          "WBHP_G1",
+          1.99998844
+        ],
+        "BGSAT": 0.0038973539999999987,
+        "BGSAT_location": [
+          "BGSAT_32673",
+          0.999988437
+        ],
+        "BRS": 0.0004246199999999867,
+        "BRS_location": [
+          "BRS_32673",
+          1.99998844
+        ],
+        "FWPT": 4.7454199134e-09,
+        "FWPT_location": [
+          "FWPT",
+          0.999988437
+        ],
+        "outside_limits": [
+          "FGPR",
+          "FOPR"
+        ]
+      },
+      "cpu": {
+        "csv_sha256": "042a79a01ad78b989802346f8fd82793dc30ac885880d57fb57be203c1435df5",
+        "median_process_s": 6.461873208172619,
+        "median_peak_rss_kib": 163440,
+        "FOPT": 484.467576366,
+        "FGPT": 615.2738219848,
+        "FPR": 4036.0979535368,
+        "day_one_oil": 108.4708139943,
+        "vs_flow": {
+          "FOPT": -0.000292036682761454,
+          "FGPT": -0.0002920285610765738,
+          "FGIT": 3.750333377183779e-13,
+          "FOPR": 0.010495040636824137,
+          "FOPR_worst_day": 2.0,
+          "FOPR_daily_average": 0.007538304208290263,
+          "FGPR": 0.010495045340985798,
+          "FGPR_worst_day": 2.0,
+          "FGPR_daily_average": 0.00753826577940818,
+          "FPR": 0.2139610702997743,
+          "FPR_location": [
+            "FPR",
+            2.0
+          ],
+          "BPR": 0.33427884229968186,
+          "BPR_location": [
+            "BPR_32673",
+            3.0
+          ],
+          "WBHP": 0.3303943737996633,
+          "WBHP_location": [
+            "WBHP_G1",
+            3.0
+          ],
+          "BGSAT": 0.0007961419000000018,
+          "BGSAT_location": [
+            "BGSAT_32673",
+            2.0
+          ],
+          "BRS": 0.00011632820000007094,
+          "BRS_location": [
+            "BRS_32673",
+            3.0
+          ],
+          "FWPT": 1.78357285993e-08,
+          "FWPT_location": [
+            "FWPT",
+            8.0
+          ],
+          "outside_limits": []
+        },
+        "vs_fine_flow": {
+          "FOPT": -0.002389073872930414,
+          "FGPT": -0.0023891340614740075,
+          "FGIT": 1.450002477643153e-06,
+          "FOPR": 0.15618432653875308,
+          "FOPR_worst_day": 1.0,
+          "FOPR_daily_average": 0.030428203399538268,
+          "FGPR": 0.15618433105787355,
+          "FGPR_worst_day": 1.0,
+          "FGPR_daily_average": 0.030428162627757414,
+          "FPR": 1.0611179911998079,
+          "FPR_location": [
+            "FPR",
+            0.999988437
+          ],
+          "BPR": 1.529776297799799,
+          "BPR_location": [
+            "BPR_32673",
+            1.99998844
+          ],
+          "WBHP": 1.5801468462996127,
+          "WBHP_location": [
+            "WBHP_G1",
+            1.99998844
+          ],
+          "BGSAT": 0.004613249400000002,
+          "BGSAT_location": [
+            "BGSAT_32673",
+            1.99998844
+          ],
+          "BRS": 0.0005323148000000444,
+          "BRS_location": [
+            "BRS_32673",
+            1.99998844
+          ],
+          "FWPT": 1.3090309130000002e-08,
+          "FWPT_location": [
+            "FWPT",
+            7.99998856
+          ],
+          "outside_limits": [
+            "FGPR",
+            "FOPR"
+          ]
+        }
+      },
+      "refined_cpu": {
+        "reports": 24,
+        "actual_steps": 24,
+        "flow_steps": 25,
+        "all": {
+          "FOPT": 5.957696031866355e-05,
+          "FGPT": 5.951662417791326e-05,
+          "FGIT": 1.4500019773766581e-06,
+          "FOPR": 0.0023804345838233307,
+          "FOPR_worst_day": 0.36443749999999997,
+          "FOPR_daily_average": 0.0023776394472224903,
+          "FGPR": 0.0023804340984167464,
+          "FGPR_worst_day": 0.36443749999999997,
+          "FGPR_daily_average": 0.0023776381465037046,
+          "FPR": 0.10550393449966577,
+          "FPR_location": [
+            "FPR",
+            0.364432871
+          ],
+          "BPR": 0.32101236739981687,
+          "BPR_location": [
+            "BPR_32673",
+            0.364432871
+          ],
+          "WBHP": 0.3078297560000465,
+          "WBHP_location": [
+            "WBHP_G1",
+            0.364432871
+          ],
+          "BGSAT": 0.0017615222999999985,
+          "BGSAT_location": [
+            "BGSAT_32673",
+            0.364432871
+          ],
+          "BRS": 0.00011175740000002321,
+          "BRS_location": [
+            "BRS_32673",
+            0.364432871
+          ],
+          "FWPT": 1.2990309130000001e-08,
+          "FWPT_location": [
+            "FWPT",
+            7.99998856
+          ],
+          "outside_limits": []
+        },
+        "daily": {
+          "FOPT": 5.957696031866355e-05,
+          "FGPT": 5.951662417791326e-05,
+          "FGIT": 1.4500019773766581e-06,
+          "FOPR": 0.0021774166936202894,
+          "FOPR_worst_day": 1.0,
+          "FOPR_daily_average": 0.0008200095497853387,
+          "FGPR": 0.0021774196268238197,
+          "FGPR_worst_day": 1.0,
+          "FGPR_daily_average": 0.0008199557053722263,
+          "FPR": 0.028621951899822307,
+          "FPR_location": [
+            "FPR",
+            0.999988437
+          ],
+          "BPR": 0.06990166439982204,
+          "BPR_location": [
+            "BPR_32673",
+            0.999988437
+          ],
+          "WBHP": 0.07537267609995979,
+          "WBHP_location": [
+            "WBHP_G1",
+            7.99998856
+          ],
+          "BGSAT": 9.469660000000282e-05,
+          "BGSAT_location": [
+            "BGSAT_32673",
+            1.99998844
+          ],
+          "BRS": 2.4307499999931537e-05,
+          "BRS_location": [
+            "BRS_32673",
+            0.999988437
+          ],
+          "FWPT": 1.2990309130000001e-08,
+          "FWPT_location": [
+            "FWPT",
+            7.99998856
+          ],
+          "outside_limits": []
+        }
+      },
+      "gpu": {
+        "csv_sha256": "2c5efda2ece11482514318288ce1879d16ab215238791659f75f402892c75ecb",
+        "median_process_s": 0.6321966950000011,
+        "median_peak_rss_kib": 1183648,
+        "FOPT": 484.4581333046,
+        "FGPT": 615.2618292969,
+        "FPR": 4036.0974352491,
+        "day_one_oil": 108.4644886014,
+        "vs_flow": {
+          "FOPT": -0.0003115226177140551,
+          "FGPT": -0.0003115144960604832,
+          "FGIT": 8.748557434046234e-13,
+          "FOPR": 0.010505859155692476,
+          "FOPR_worst_day": 2.0,
+          "FOPR_daily_average": 0.007531774225898101,
+          "FGPR": 0.010505863934954028,
+          "FGPR_worst_day": 2.0,
+          "FGPR_daily_average": 0.007531736695318716,
+          "FPR": 0.21460119030007263,
+          "FPR_location": [
+            "FPR",
+            2.0
+          ],
+          "BPR": 0.3347588305996396,
+          "BPR_location": [
+            "BPR_32673",
+            3.0
+          ],
+          "WBHP": 0.3308666094999353,
+          "WBHP_location": [
+            "WBHP_G1",
+            3.0
+          ],
+          "BGSAT": 0.0007949183000000026,
+          "BGSAT_location": [
+            "BGSAT_32673",
+            2.0
+          ],
+          "BRS": 0.00011649529999990804,
+          "BRS_location": [
+            "BRS_32673",
+            3.0
+          ],
+          "FWPT": 1.78357285993e-08,
+          "FWPT_location": [
+            "FWPT",
+            8.0
+          ],
+          "outside_limits": []
+        },
+        "vs_fine_flow": {
+          "FOPT": -0.0024085189332158086,
+          "FGPT": -0.002408579120459553,
+          "FGIT": 1.4500029774655587e-06,
+          "FOPR": 0.1561592535447264,
+          "FOPR_worst_day": 1.0,
+          "FOPR_daily_average": 0.030448527632305912,
+          "FGPR": 0.1561592580568212,
+          "FGPR_worst_day": 1.0,
+          "FGPR_daily_average": 0.03044848680866394,
+          "FPR": 1.0621169301998634,
+          "FPR_location": [
+            "FPR",
+            0.999988437
+          ],
+          "BPR": 1.5306454988999576,
+          "BPR_location": [
+            "BPR_32673",
+            1.99998844
+          ],
+          "WBHP": 1.5810128411999358,
+          "WBHP_location": [
+            "WBHP_G1",
+            1.99998844
+          ],
+          "BGSAT": 0.0046120258000000025,
+          "BGSAT_location": [
+            "BGSAT_32673",
+            1.99998844
+          ],
+          "BRS": 0.000532617199999974,
+          "BRS_location": [
+            "BRS_32673",
+            1.99998844
+          ],
+          "FWPT": 1.3090309130000002e-08,
+          "FWPT_location": [
+            "FWPT",
+            7.99998856
+          ],
+          "outside_limits": [
+            "FGPR",
+            "FOPR"
+          ]
+        }
+      }
+    }
+  }
+}

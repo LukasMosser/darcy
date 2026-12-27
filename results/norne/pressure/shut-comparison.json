@@ -1,0 +1,90 @@
+{
+  "original": {
+    "count": 30,
+    "rmse_bar": 10.56147016030107,
+    "max_abs_bar": 27.12457275390625,
+    "worst": {
+      "well": "C-1H",
+      "day": 3037,
+      "actual_bar": 361.7269592285156,
+      "reference_bar": 334.6023864746094
+    }
+  },
+  "gpu_flow": {
+    "count": 30,
+    "rmse_bar": 10.246288078151228,
+    "max_abs_bar": 25.576812744140625,
+    "worst": {
+      "well": "C-1H",
+      "day": 3037,
+      "actual_bar": 360.17919921875,
+      "reference_bar": 334.6023864746094
+    }
+  },
+  "jutul_bhp_only": {
+    "count": 30,
+    "rmse_bar": 101.65056442441904,
+    "max_abs_bar": 274.05133056640625,
+    "worst": {
+      "well": "C-1H",
+      "day": 3098,
+      "actual_bar": 600.0,
+      "reference_bar": 325.94866943359375
+    }
+  },
+  "adaptive": {
+    "count": 30,
+    "rmse_bar": 1.8832058741292026,
+    "max_abs_bar": 3.7282917159116664,
+    "worst": {
+      "well": "C-1H",
+      "day": 3098,
+      "actual_bar": 329.6769611495054,
+      "reference_bar": 325.94866943359375
+    }
+  },
+  "fast": {
+    "count": 30,
+    "rmse_bar": 6.1845207159691675,
+    "max_abs_bar": 17.7830023707279,
+    "worst": {
+      "well": "C-1H",
+      "day": 2828,
+      "actual_bar": 416.2089972437748,
+      "reference_bar": 398.4259948730469
+    }
+  },
+  "baseline_replay": {
+    "count": 30,
+    "rmse_bar": 10.345092968554898,
+    "max_abs_bar": 25.6555160811792,
+    "worst": {
+      "well": "C-1H",
+      "day": 3037,
+      "actual_bar": 360.2579025557886,
+      "reference_bar": 334.6023864746094
+    }
+  },
+  "refined_replay": {
+    "count": 30,
+    "rmse_bar": 1.6194707213031996,
+    "max_abs_bar": 3.576091092181258,
+    "worst": {
+      "well": "C-4H",
+      "day": 1364,
+      "actual_bar": 250.85297707850938,
+      "reference_bar": 247.27688598632812
+    }
+  },
+  "replay_substeps": {
+    "count": 496,
+    "rmse_bar": 2.4075785194086654,
+    "max_abs_bar": 10.437784717271313,
+    "worst": {
+      "well": "C-4H",
+      "day": 417.25,
+      "actual_bar": 281.01679472703694,
+      "reference_bar": 270.5790100097656
+    }
+  }
+}

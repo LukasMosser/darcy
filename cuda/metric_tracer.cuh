@@ -45,12 +45,12 @@ __global__ void tracer_cells(System a, const double *threshold, MetricTracer t) 
     t.diag[i] = diagonal;
 }
 
-__global__ void tracer_wells(MetricTracer t) {
+__global__ void tracer_wells(MetricTracer t, bool gross) {
     CELL;
     if (i >= t.nodes - t.n)
         return;
     const MetricWell &w = t.wells[i];
-    double diagonal = fmax(0., w.q.y) * t.dt;
+    double diagonal = gross ? 0. : fmax(0., w.q.y) * t.dt;
     for (int p = w.begin; p < w.end; ++p) {
         int cell = t.perfs[p].cell;
         double q = t.perfs[p].q.y * t.dt;
@@ -65,17 +65,18 @@ __global__ void tracer_wells(MetricTracer t) {
     t.diag[t.n + i] = diagonal;
 }
 
-__global__ void tracer_start(MetricTracer t) {
+__global__ void tracer_start(MetricTracer t, bool reuse) {
     CELL;
     double mass = 0.;
     if (i < t.nodes) {
         double d = t.diag[i];
         mass = t.mass[i];
-        if (!isfinite(d) || d < 0. || mass < 0.)
+        if ((!reuse && !isfinite(d)) || d < 0. || mass < 0.)
             mass = NAN;
         // A dry cell or idle well has zero concentration. Any nonzero
         // tracer arriving at such a node will fail the finite check.
-        t.diag[i] = d > 0. ? 1. / d : INFINITY;
+        if (!reuse)
+            t.diag[i] = d > 0. ? 1. / d : INFINITY;
         t.even[i] = mass == 0. ? 0. : mass * t.diag[i];
         t.x[i] = 0.;
     }
@@ -85,7 +86,7 @@ __global__ void tracer_start(MetricTracer t) {
 // Jacobi in residual form. Each correction sends a nonnegative quantity
 // downstream. Its sum is the tracer amount still absent from the solution.
 template <bool measure>
-__global__ void tracer_sweep(MetricTracer t, const double *previous, double *next) {
+__global__ void tracer_sweep(MetricTracer t, const double *previous, double *next, bool gross) {
     CELL;
     double residual = 0.;
     if (i < t.nodes) {
@@ -94,7 +95,7 @@ __global__ void tracer_sweep(MetricTracer t, const double *previous, double *nex
                 residual += t.inflow[e] * previous[t.col[e]];
             for (int p = t.head[i]; p >= 0; p = t.next[p])
                 residual += (-t.perfs[p].q.y * t.dt) * previous[t.owner[p]];
-        } else {
+        } else if (!gross) {
             const MetricWell &w = t.wells[i - t.n];
             for (int p = w.begin; p < w.end; ++p) {
                 const MetricPerf &perf = t.perfs[p];
@@ -140,9 +141,20 @@ static MetricTracer tracer_storage(Solver *s, double dt) {
             k + 2 * n + nnz + s->max_np};
 }
 
-// sources contains standard water volume times concentration injected from
-// the surface this step, one entry per well. out is cells followed by wells.
-extern "C" int bo_metric_tracer(Solver *s, double dt, const double *sources, int nw,
+// A newly constructed solver has no accepted tracer masses on the device.
+// Only the cell segment persists. The next step supplies well sources.
+extern "C" int bo_metric_restore_tracer(Solver *s, const double *mass, int n) {
+    return guard([&] {
+        if (n != s->a.n || !s->metric_damping || !mass)
+            throw std::runtime_error("invalid METRIC tracer restart");
+        auto t = tracer_storage(s, 0.);
+        check(cudaMemcpy(t.mass, mass, n * sizeof(double), cudaMemcpyHostToDevice));
+    });
+}
+
+// Gross mode fixes inflow concentration at WTRACER. Fluid returning to
+// the well still contributes a cell sink but cannot change that source.
+extern "C" int bo_metric_tracer(Solver *s, double dt, bool reuse, bool gross, const double *sources, int nw,
                                 double *out, int n) {
     return guard([&] {
         if (n != s->a.n || nw != s->metric_nw || !s->metric_damping || !isfinite(dt) || dt <= 0.)
@@ -151,18 +163,22 @@ extern "C" int bo_metric_tracer(Solver *s, double dt, const double *sources, int
         if (nw)
             check(cudaMemcpy(t.mass + n, sources, nw * sizeof(double), cudaMemcpyHostToDevice));
         check(cudaMemsetAsync(t.sum, 0, 2 * sizeof(double)));
-        tracer_cells<<<blocks(n), width>>>(s->a, s->threshold, t);
-        if (nw)
-            tracer_wells<<<blocks(nw), width>>>(t);
+        // Within one accepted step every tracer shares the same graph,
+        // inverse diagonal and mixing nodes, including stopped wells.
+        if (!reuse) {
+            tracer_cells<<<blocks(n), width>>>(s->a, s->threshold, t);
+            if (nw)
+                tracer_wells<<<blocks(nw), width>>>(t, gross);
+        }
         int grid = blocks(t.nodes);
-        tracer_start<<<grid, width>>>(t);
+        tracer_start<<<grid, width>>>(t, reuse);
         for (int iter = 0; iter < 2048; iter += 16) {
             for (int k = 0; k < 16; k += 2) {
-                tracer_sweep<false><<<grid, width>>>(t, t.even, t.odd);
+                tracer_sweep<false><<<grid, width>>>(t, t.even, t.odd, gross);
                 if (k == 14)
-                    tracer_sweep<true><<<grid, width>>>(t, t.odd, t.even);
+                    tracer_sweep<true><<<grid, width>>>(t, t.odd, t.even, gross);
                 else
-                    tracer_sweep<false><<<grid, width>>>(t, t.odd, t.even);
+                    tracer_sweep<false><<<grid, width>>>(t, t.odd, t.even, gross);
             }
             double sum[2];
             check(cudaMemcpy(sum, t.sum, sizeof(sum), cudaMemcpyDeviceToHost));

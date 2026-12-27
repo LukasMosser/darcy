@@ -649,7 +649,8 @@ __global__ void large_system(System a, int limit, double tol) {
 __global__ void correct(System a, double damping, double increase) {
     CELL;
     if (i < a.n && !a.out->bad)
-        a.state[i] = a.fluid.update(a.state[i], a.x[i], damping, a.limit[i] + increase);
+        a.state[i] =
+            a.fluid.update(a.state[i], a.x[i], damping, a.limit[i] + increase, a.props[i]);
 }
 
 static thread_local std::string error;

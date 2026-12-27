@@ -1,0 +1,38 @@
+{
+  "command": [
+    "target/release/darcy",
+    "TARBERT.DATA",
+    "--max-dt",
+    "1",
+    "--cnv",
+    "0.0001",
+    "--balance",
+    "1e-7",
+    "--linear-tol",
+    "0.01"
+  ],
+  "binary_sha256": "c99f45ed88a3fb892214a9dad4f49c0ccdeab7c6d83c73d41b363acd37e39808",
+  "deck_sha256": "434c30094f22bf7dc73665d74a5807c4a3fbf23c96ec565c2a96df5ad1aaf165",
+  "csv_sha256": "b660b1b734c56b36c7aa44e5a1165fb7be00415071030dcb298cca6a32872651",
+  "with_output": {
+    "wall_s": 12.884636041009799,
+    "peak_rss_kib": 163744,
+    "darcy": {
+      "active_cells": 64369,
+      "report_steps": 22,
+      "accepted_steps": 22,
+      "rejected_steps": 0,
+      "newton_iterations": 71,
+      "linear_iterations": 435,
+      "max_cnv": 8.233290209055858e-05,
+      "max_balance": 5.4388136866527166e-08,
+      "inventory_error": [
+        -1.276904609128188e-07,
+        -1.1602362506244252e-12,
+        -1.3618963377958355e-07
+      ],
+      "solver_s": 12.841843375,
+      "wall_s": 12.871226209
+    }
+  }
+}

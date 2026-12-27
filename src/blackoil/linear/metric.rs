@@ -62,9 +62,12 @@ extern "C" {
         perfs: *mut MetricPerf,
         np: i32,
     ) -> i32;
+    fn bo_metric_restore_tracer(handle: Ptr, mass: *const f64, n: i32) -> i32;
     fn bo_metric_tracer(
         handle: Ptr,
         dt: f64,
+        reuse: bool,
+        gross: bool,
         sources: *const f64,
         nw: i32,
         out: *mut f64,
@@ -245,7 +248,27 @@ impl Solver {
         Ok(())
     }
 
-    pub fn transport(&self, dt: f64, sources: &[f64]) -> Result<Vec<f64>, String> {
+    pub fn restore_tracer(&self, mass: &[f64]) -> Result<(), String> {
+        if mass.len() != self.n {
+            return Err("invalid tracer restart length".into());
+        }
+        // The synchronous copy consumes the entire cell slice before returning.
+        unsafe {
+            check(bo_metric_restore_tracer(
+                self.device.0,
+                mass.as_ptr(),
+                idx(self.n)?,
+            ))
+        }
+    }
+
+    pub fn transport(
+        &self,
+        dt: f64,
+        sources: &[f64],
+        reuse: bool,
+        gross: bool,
+    ) -> Result<Vec<f64>, String> {
         let count = self
             .n
             .checked_add(sources.len())
@@ -257,6 +280,8 @@ impl Solver {
             check(bo_metric_tracer(
                 self.device.0,
                 dt,
+                reuse,
+                gross,
                 sources.as_ptr(),
                 idx(sources.len())?,
                 result.as_mut_ptr(),

@@ -1,7 +1,8 @@
 //! History controls on a METRIC, live-oil/wet-gas grid. The Jacobian
 //! graph includes the union of scheduled well connections. A trial
 //! substep cannot change accepted mass, hysteresis history or well heads.
-pub use super::tracer::SeaReport;
+use super::tracer::audit::Audit;
+pub use super::tracer::{audit::AuditReport, SeaReport};
 use super::{
     properties::{primary, Properties},
     tracer::Tracer,
@@ -16,9 +17,11 @@ use crate::{
 };
 use std::{
     collections::HashMap,
-    path::Path,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
+mod eclipse;
+mod restart;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Backend {
@@ -40,11 +43,27 @@ pub enum Backend {
 
 #[derive(Clone, Debug)]
 pub struct HistoryOptions {
-    /// Stop at this one-based DATES entry. Do not parse later controls.
+    /// Stop at this one-based DATES entry, or usize::MAX for the entire deck.
     pub intervals: usize,
+    /// Resume after a previous accepted report. The DATES index stays absolute.
+    pub restart: Option<PathBuf>,
+    /// Resume from a positive report number in an unformatted unified Eclipse file.
+    pub eclipse_restart: Option<(PathBuf, usize)>,
+    /// Write the last accepted report in unformatted unified Eclipse format.
+    pub unrst: Option<PathBuf>,
+    /// Write the final accepted state to this native METRIC checkpoint.
+    pub checkpoint: Option<PathBuf>,
+    /// Optionally stop early, retaining the matrix graph for the full schedule.
+    pub checkpoint_at: Option<usize>,
+    /// Also refresh the checkpoint every N report dates.
+    pub checkpoint_every: Option<usize>,
     pub backend: Backend,
     /// Retain cell samples at each schedule date for accuracy studies.
     pub snapshots: bool,
+    /// Include completion pressures and rates at every retained step.
+    pub completion_history: bool,
+    /// Keep only report rows. Solver work counters still cover every step.
+    pub reports_only: bool,
     /// Optional ordered substep end times, including every schedule date.
     pub endpoints: Vec<f64>,
     /// For comparisons, restart at the deck's initial dt after every date.
@@ -55,26 +74,59 @@ pub struct HistoryOptions {
     pub field_tracer: bool,
     /// Upper bound in days while tracking a mobile SEA plume.
     pub tracer_max_dt: f64,
+    /// Apply scheduled tracer concentrations to gross connection inflows.
+    pub flow_tracers: bool,
+    /// Independently audit one passive tracer with the serial Flow linear tolerance.
+    pub audit_tracer: Option<String>,
+    /// Relative residual threshold for the independent tracer audit only.
+    pub audit_tolerance: Option<f64>,
+    /// On CPU, retry a failed replay step by continuation in dt.
+    pub endpoint_continuation: bool,
+    /// Refine the first report interval after a flowing injector stops.
+    /// Uses the tracer timestep cap there and Newton feedback elsewhere.
+    pub event_steps: bool,
+}
+
+impl HistoryOptions {
+    /// Default to the Flow 2024.10 serial solve setting.
+    pub fn audit_reduction_target(&self) -> f64 {
+        self.audit_tolerance.unwrap_or(1e-2)
+    }
 }
 
 impl Default for HistoryOptions {
     fn default() -> Self {
         Self {
             intervals: 1,
+            restart: None,
+            eclipse_restart: None,
+            unrst: None,
+            checkpoint: None,
+            checkpoint_at: None,
+            checkpoint_every: None,
             backend: Backend::Cpu,
             snapshots: false,
+            completion_history: false,
+            reports_only: false,
             endpoints: vec![],
             legacy_steps: false,
             newton_only: false,
             field_tracer: false,
             tracer_max_dt: 0.25,
+            flow_tracers: false,
+            audit_tracer: None,
+            audit_tolerance: None,
+            endpoint_continuation: false,
+            event_steps: false,
         }
     }
 }
 
 /// All phase vectors use oil, water, gas order in standard m³ or m³/day.
 pub struct Step {
+    pub completions: Option<Vec<Completion>>,
     pub sea: SeaReport,
+    pub audit: Option<AuditReport>,
     pub day: f64,
     pub report: bool,
     pub pressure: f64,
@@ -133,6 +185,8 @@ pub struct Solution {
     pub steps: Vec<Step>,
     pub cells: Vec<Sample>,
     pub initial: [f64; 3],
+    /// The material-balance basis came from a restart ledger without EQUIL.
+    pub reconstructed_initial: bool,
     pub setup: Duration,
     pub simulation: Duration,
     pub linear: Duration,
@@ -169,7 +223,7 @@ fn thresholds(input: &Input) -> Result<HashMap<(usize, usize), f64>, String> {
 }
 
 fn system(
-    r: &Reservoir,
+    r: Reservoir,
     schedule: &[wells::Interval],
     gpu: bool,
 ) -> Result<(System, Vec<Face>), String> {
@@ -194,6 +248,10 @@ fn system(
             threshold,
         });
     }
+    // The faces now own all connection data needed by either backend.
+    // Release the logical arrays and corner geometry before allocating
+    // the matrix, AMG hierarchy and CUDA context.
+    drop(r);
     // Eliminating a common well pressure couples every open completion.
     for w in schedule.iter().flat_map(|s| &s.wells) {
         for i in w.cells() {
@@ -209,6 +267,36 @@ fn system(
         f.ji = sys.index(f.j, f.i);
     }
     Ok((sys, faces))
+}
+
+// A reservoir Newton correction can put a pressure-limited well on a
+// nonphysical trial state with no bracketed rate. Only this failure is
+// recoverable. Backend, input and verification errors remain fatal.
+enum AssemblyError {
+    Well(String),
+    Fatal(String),
+}
+
+impl AssemblyError {
+    fn retry(self, correction: usize, verbose: bool) -> Result<(), String> {
+        // At iteration zero the well sees the accepted reservoir state.
+        // A smaller dt cannot change its initial constraint.
+        match self {
+            Self::Well(message) if correction > 0 => {
+                if verbose {
+                    eprintln!("Newton {correction} rejecting well trial: {message}");
+                }
+                Ok(())
+            }
+            Self::Well(message) | Self::Fatal(message) => Err(message),
+        }
+    }
+}
+
+impl From<String> for AssemblyError {
+    fn from(error: String) -> Self {
+        Self::Fatal(error)
+    }
 }
 
 struct Model {
@@ -415,7 +503,7 @@ impl Model {
         }
     }
 
-    fn assemble(&mut self, dt: f64, old: &[V]) -> Result<(f64, f64), String> {
+    fn assemble(&mut self, dt: f64, old: &[V]) -> Result<(f64, f64), AssemblyError> {
         #[cfg(feature = "cuda")]
         if let Some(metric) = self.device.as_ref().and_then(|d| d.metric.as_ref()) {
             let audit = metric.verifying();
@@ -442,15 +530,19 @@ impl Model {
         self.host_system(dt, old)
     }
 
-    fn add_wells(&mut self) -> Result<(), String> {
+    fn add_wells(&mut self) -> Result<(), AssemblyError> {
         for w in &mut self.wells {
-            let first = w.cells().next().ok_or("well has no active connections")?;
-            w.assemble(&self.props, self.laws.pvt(first), &mut self.sys)?;
+            let first = w
+                .cells()
+                .next()
+                .ok_or_else(|| "well has no active connections".to_owned())?;
+            w.assemble(&self.props, self.laws.pvt(first), &mut self.sys)
+                .map_err(AssemblyError::Well)?;
         }
         Ok(())
     }
 
-    fn host_system(&mut self, dt: f64, old: &[V]) -> Result<(f64, f64), String> {
+    fn host_system(&mut self, dt: f64, old: &[V]) -> Result<(f64, f64), AssemblyError> {
         let sys = &mut self.sys;
         sys.a.fill(Block::default());
         for (i, v) in self.props.iter_mut().enumerate() {
@@ -480,7 +572,13 @@ impl Model {
         }
         Ok(self.sys.solve(tol, LIMIT).is_some())
     }
-    fn step(&mut self, dt: f64, old: &[V], opt: &Options) -> Result<bool, String> {
+    fn step(
+        &mut self,
+        target: f64,
+        old: &[V],
+        opt: &Options,
+        predict: bool,
+    ) -> Result<bool, String> {
         #[cfg(feature = "cuda")]
         let host_damping = if let Some(device) = &mut self.device {
             device.start_attempt(&self.wells)?;
@@ -496,16 +594,34 @@ impl Model {
         let mut last = f64::INFINITY;
         let mut previous = f64::INFINITY;
         let mut damping: f64 = 1.;
-        const MAX_NEWTON: usize = 18;
-        for it in 0..=MAX_NEWTON {
+        // In continuation every intermediate equation uses the same
+        // accepted accumulation. Advance neither time nor tracer until
+        // the original target equation has converged.
+        let mut dt = if predict { target / 8. } else { target };
+        let max_newton = if predict { 96 } else { 18 };
+        for it in 0..=max_newton {
             let start = Instant::now();
-            let (cnv, mb) = self.assemble(dt, old)?;
+            let norms = self.assemble(dt, old);
             self.assembly += start.elapsed();
             self.assemblies += 1;
+            let (cnv, mb) = match norms {
+                Ok(values) => values,
+                Err(failure) => {
+                    failure.retry(it, opt.verbose)?;
+                    break;
+                }
+            };
             if opt.verbose {
                 eprintln!("dt {dt:.6} Newton {it} cnv {cnv:.3e} mb {mb:.3e}");
             }
             if cnv <= opt.cnv && mb <= opt.balance {
+                if dt < target {
+                    dt = (dt * 2.).min(target);
+                    damping = 1.;
+                    last = f64::INFINITY;
+                    previous = last;
+                    continue;
+                }
                 #[cfg(feature = "cuda")]
                 if let Some(device) = &mut self.device {
                     device.accepted(&mut self.props, &mut self.state)?;
@@ -518,7 +634,7 @@ impl Model {
                 self.stats.accepted += 1;
                 return Ok(true);
             }
-            if !cnv.is_finite() || it == MAX_NEWTON {
+            if !cnv.is_finite() || it == max_newton {
                 break;
             }
             if host_damping {
@@ -562,12 +678,12 @@ impl Model {
         }
         Ok(false)
     }
-    fn samples(&self, r: &Reservoir) -> Vec<Sample> {
+    fn samples(&self, globals: &[usize]) -> Vec<Sample> {
         self.state
             .iter()
             .enumerate()
             .map(|(i, s)| Sample {
-                global: r.grid.cells[i].global,
+                global: globals[i],
                 sea: self.tracer.concentration[i],
                 pressure: s.p,
                 sw: s.sw,
@@ -601,50 +717,68 @@ impl Model {
         schedule: Vec<wells::Interval>,
         opt: &Options,
         run: &HistoryOptions,
-        mut emit: impl FnMut(&Self, f64),
+        mut progress: restart::Progress,
+        mut emit: impl FnMut(&Self, f64, bool) -> Option<Vec<Completion>>,
     ) -> Result<Vec<Step>, String> {
-        let mut day = 0.;
+        let mut day = progress.day;
+        self.tracer.flow_tracers = run.flow_tracers;
+        let mut audit = run.audit_tracer.as_deref().map(|name| {
+            Audit::new(
+                name,
+                self.pv.len(),
+                &self.faces,
+                run.audit_reduction_target(),
+            )
+        });
         let mut reports = Vec::new();
-        let mut produced = V::default();
-        let mut injected = V::default();
         let mut old = vec![V::default(); self.props.len()];
-        let (initial, mut average) = self.accepted_totals(&mut old);
-        let mut ends = run.endpoints.iter().copied().peekable();
-        let mut proposal = None;
-        let mut plume = Breakthrough::default();
+        let (_, mut average) = self.accepted_totals(&mut old);
+        let next = run.endpoints.partition_point(|&t| t <= day);
+        let mut ends = run.endpoints[next..].iter().copied().peekable();
         // A long sequence of sub-day solves can accumulate material-balance
         // error even when every individual step passes the deck tolerance.
         // Keep the user's tolerance if it is already tighter.
         let mut transport_options = opt.clone();
         transport_options.balance = opt.balance.min(1e-9);
-        for mut interval in schedule {
+        for (i, mut interval) in schedule
+            .into_iter()
+            .take(progress.stop)
+            .enumerate()
+            .skip(progress.completed)
+        {
             // Transfer only accepted completion state. Use the freshly parsed
             // control and target even if a well keeps the same name.
+            let mut injector_stop = false;
             for w in &mut interval.wells {
                 if let Some(old) = self.wells.iter().find(|prev| prev.name == w.name) {
+                    injector_stop |= w.starts_injector_stop(old);
                     w.inherit(old);
                 }
             }
-            self.wells = interval.wells;
+            self.wells = std::mem::take(&mut interval.wells);
             let injecting = self
                 .wells
                 .iter()
                 .any(|w| w.target > 0. && w.sea_concentration() > 0.);
-            let max_dt = opt.max_dt.min(interval.max_dt);
-            let mut planned = proposal.unwrap_or(interval.initial_dt).min(max_dt);
+            let mut max_dt = opt.max_dt.min(interval.max_dt);
+            if run.event_steps && injector_stop {
+                max_dt = max_dt.min(run.tracer_max_dt);
+            }
+            let mut planned = progress.proposal.unwrap_or(interval.initial_dt).min(max_dt);
             let mut dt = interval.initial_dt;
             while day < interval.days {
                 let stop = ends.peek().copied().unwrap_or(interval.days);
                 let tracking = run.endpoints.is_empty()
                     && !run.legacy_steps
                     && !run.newton_only
-                    && (injecting || plume.dt.is_some());
+                    && !run.event_steps
+                    && (injecting || progress.plume.dt.is_some());
                 dt = if run.endpoints.is_empty() {
                     if run.legacy_steps {
                         dt.min(max_dt).min(stop - day)
                     } else {
                         let cap = if tracking {
-                            max_dt.min(plume.bound(run.tracer_max_dt, injecting))
+                            max_dt.min(progress.plume.bound(run.tracer_max_dt, injecting))
                         } else {
                             max_dt
                         };
@@ -671,12 +805,21 @@ impl Model {
                     let first = w.cells().next().ok_or("well has no active connections")?;
                     w.prepare(&self.props, self.laws.pvt(first), pressure, rs, rv);
                 }
+                interval.rebalance(&mut self.wells, &self.props, &self.laws)?;
                 let previous = self.state.clone();
                 let wells = self.wells.clone();
                 let mut start_newton = self.stats.newton;
                 let mut cut = false;
                 let tolerances = if tracking { &transport_options } else { opt };
-                while !self.step(dt, &old, tolerances)? {
+                while !self.step(dt, &old, tolerances, false)? {
+                    if !cut && run.endpoint_continuation {
+                        self.stats.rejected += 1;
+                        self.state.copy_from_slice(&previous);
+                        self.wells.clone_from(&wells);
+                        if self.step(dt, &old, tolerances, true)? {
+                            break;
+                        }
+                    }
                     cut = true;
                     start_newton = self.stats.newton;
                     self.stats.rejected += 1;
@@ -696,6 +839,11 @@ impl Model {
                 // the accepted water fluxes before advancing hysteresis.
                 let start = Instant::now();
                 let sea = self.transport_sea(dt, run.backend)?;
+                let diagnostic = audit
+                    .as_mut()
+                    .map(|a| a.advance(dt, &self.pv, &self.props, &self.faces, &self.wells))
+                    .transpose()
+                    .map_err(|e| format!("{e} at day {day}"))?;
                 self.transport += start.elapsed();
                 for (i, &s) in self.state.iter().enumerate() {
                     self.laws.accept(i, s);
@@ -709,53 +857,61 @@ impl Model {
                         rates = rates + V(w.q);
                     }
                 }
-                produced = produced + rates * dt;
-                injected = injected + injection * dt;
+                progress.produced = progress.produced + rates * dt;
+                progress.injected = progress.injected + injection * dt;
+                if let Some(exchange) = &mut progress.exchange {
+                    exchange.accept(&self.wells, &sea, dt);
+                }
                 let (inventory, current_average) = self.accepted_totals(&mut old);
                 average = current_average;
-                let error = inventory + produced - injected - initial;
+                let error = inventory + progress.produced - progress.injected - progress.initial;
                 for k in 0..3 {
-                    self.stats.inventory_error[k] =
-                        self.stats.inventory_error[k].max(error.0[k].abs() / initial.0[k].max(1.));
+                    self.stats.inventory_error[k] = self.stats.inventory_error[k]
+                        .max(error.0[k].abs() / progress.initial.0[k].max(1.));
                 }
                 let report = day == interval.days;
                 if tracking {
                     if run.field_tracer {
-                        plume.accept(dt, &sea, rates.0[1], run.tracer_max_dt);
+                        progress
+                            .plume
+                            .accept(dt, &sea, rates.0[1], run.tracer_max_dt);
                     } else {
-                        plume.accept_wells(dt, &sea, &self.wells, run.tracer_max_dt);
+                        progress
+                            .plume
+                            .accept_wells(dt, &sea, &self.wells, run.tracer_max_dt);
                     }
                 }
                 if opt.verbose {
                     eprintln!("accepted day {day:.8} dt {dt:.8} report {report}");
                 }
-                if report {
-                    emit(self, day);
+                if report || !run.reports_only {
+                    reports.push(Step {
+                        completions: emit(self, day, report),
+                        sea,
+                        audit: diagnostic,
+                        day,
+                        report,
+                        pressure: average[0],
+                        rates: rates.0,
+                        produced: progress.produced.0,
+                        injection: injection.0,
+                        injected: progress.injected.0,
+                        inventory: inventory.0,
+                        shut_wells: interval.shut_wells.clone(),
+                        wells: self
+                            .wells
+                            .iter()
+                            .map(|w| WellReport {
+                                name: w.name.clone(),
+                                bhp: w.bhp,
+                                injector: w.injector(),
+                                water_injector: w.water_injector(),
+                                sea_concentration: w.sea_concentration(),
+                                rates: w.q,
+                            })
+                            .collect(),
+                    });
                 }
-                reports.push(Step {
-                    sea,
-                    day,
-                    report,
-                    pressure: average[0],
-                    rates: rates.0,
-                    produced: produced.0,
-                    injection: injection.0,
-                    injected: injected.0,
-                    inventory: inventory.0,
-                    shut_wells: interval.shut_wells.clone(),
-                    wells: self
-                        .wells
-                        .iter()
-                        .map(|w| WellReport {
-                            name: w.name.clone(),
-                            bhp: w.bhp,
-                            injector: w.injector(),
-                            water_injector: w.water_injector(),
-                            sea_concentration: w.sea_concentration(),
-                            rates: w.q,
-                        })
-                        .collect(),
-                });
                 planned = next_dt(
                     planned,
                     dt,
@@ -766,7 +922,10 @@ impl Model {
                 .min(max_dt);
                 dt *= interval.growth;
             }
-            proposal = Some(planned);
+            progress.proposal = Some(planned);
+            progress.completed = i + 1;
+            progress.day = day;
+            progress.checkpoint(self, run)?;
         }
         Ok(reports)
     }
@@ -812,9 +971,43 @@ pub fn simulate(
     }
     let path = path.as_ref();
     let r = Reservoir::read(path)?;
-    let init = r.initialize()?;
-    let schedule = wells::read_schedule(path, &r, run.intervals)?;
+    let init = if r.input.keywords.contains_key("EQUIL") {
+        Some(r.initialize()?)
+    } else {
+        None
+    };
+    let mut order = wells::DeclarationOrder::default();
+    let schedule = if run.unrst.is_some() {
+        order.stop = run.checkpoint_at.unwrap_or(run.intervals);
+        wells::read_with_order(path, &r, run.intervals, &mut order)?
+    } else {
+        wells::read_schedule(path, &r, run.intervals)?
+    };
     let first = schedule.first().ok_or("no dates requested")?;
+    if run.endpoint_continuation && (run.backend != Backend::Cpu || run.endpoints.is_empty()) {
+        return Err("endpoint continuation requires CPU and replay endpoints".into());
+    }
+    if let Some(tol) = run.audit_tolerance {
+        if run.audit_tracer.is_none() || !(0. < tol && tol < 1.) {
+            return Err(
+                "audit tolerance requires --audit-tracer and a value strictly between 0 and 1"
+                    .into(),
+            );
+        }
+    }
+    if let Some(name) = &run.audit_tracer {
+        if !run.flow_tracers
+            || run.backend != Backend::Cpu
+            || run.restart.is_some()
+            || run.eclipse_restart.is_some()
+            || !first.tracer_names().any(|n| n == name)
+        {
+            return Err(
+                "tracer audit requires a declared species, CPU, --flow-tracers and a fresh history"
+                    .into(),
+            );
+        }
+    }
     if schedule.iter().any(|entry| entry.vappars != first.vappars) {
         return Err("changing VAPPARS between intervals is unsupported".into());
     }
@@ -825,6 +1018,7 @@ pub fn simulate(
         run.legacy_steps,
         run.newton_only,
         run.field_tracer,
+        run.event_steps,
         !run.endpoints.is_empty(),
     ]
     .into_iter()
@@ -833,7 +1027,7 @@ pub fn simulate(
         > 1
     {
         return Err(
-            "choose only one of legacy steps, Newton-only, field tracer or prescribed endpoints"
+            "choose only one of legacy steps, Newton-only, field tracer, event steps or prescribed endpoints"
                 .into(),
         );
     }
@@ -850,16 +1044,38 @@ pub fn simulate(
                 .into(),
         );
     }
-    let laws = Properties::new(&r.input, &r.grid, &init, first.vappars)?;
-    let state: Vec<_> = init.iter().map(primary).collect();
-    let props = state
-        .iter()
-        .enumerate()
-        .map(|(i, &s)| laws.eval(i, s))
-        .collect();
-    let (sys, faces) = system(&r, &schedule, gpu)?;
-    let threshold_faces = faces.iter().filter(|f| f.threshold > 0.).count();
+    let ids = restart::fingerprints(&r.input, &schedule, run);
+    let [nx, ny, _] = r.grid.dims;
+    let globals: Vec<_> = r.grid.cells.iter().map(|c| c.global).collect();
+    let eclipse = eclipse::Exchange::new(
+        path,
+        &r.input,
+        &globals,
+        &schedule,
+        run,
+        order,
+        init.as_deref(),
+    )?;
+    let (laws, state) = if let Some(init) = init {
+        (
+            Properties::new(&r.input, &r.grid, &init, first.vappars)?,
+            init.iter().map(primary).collect(),
+        )
+    } else {
+        let (state, pcow) = eclipse
+            .as_ref()
+            .ok_or("need EQUIL or an Eclipse restart")?
+            .initial_state()?;
+        (
+            Properties::from_restart(&r.input, &r.grid, &state, pcow, first.vappars)?,
+            state,
+        )
+    };
+    let reconstructed_initial = eclipse.as_ref().is_some_and(|e| e.from_solution);
+    let active = state.len();
     let pv: Vec<_> = r.grid.cells.iter().map(|c| c.pv).collect();
+    let (sys, faces) = system(r, &schedule, gpu)?;
+    let threshold_faces = faces.iter().filter(|f| f.threshold > 0.).count();
     #[cfg(feature = "cuda")]
     let device = if gpu {
         let mut d = crate::blackoil::linear::Solver::new(&sys, &faces)?;
@@ -870,8 +1086,13 @@ pub fn simulate(
     } else {
         None
     };
+    let props = state
+        .iter()
+        .enumerate()
+        .map(|(i, &s)| laws.eval(i, s))
+        .collect();
     let mut model = Model {
-        tracer: Tracer::new(init.len()),
+        tracer: Tracer::new(active),
         transport: Duration::ZERO,
         sys,
         faces,
@@ -882,7 +1103,7 @@ pub fn simulate(
         props,
         wells: vec![],
         stats: Stats {
-            active: init.len(),
+            active,
             ..Stats::default()
         },
         linear: Duration::ZERO,
@@ -892,30 +1113,35 @@ pub fn simulate(
         #[cfg(feature = "cuda")]
         device,
     };
-    let initial = model.inventory().0;
+    let progress = restart::Progress::new(&mut model, ids, &schedule, run, eclipse)?;
+    let initial = progress.initial.0;
     let setup = start.elapsed();
     let start = Instant::now();
     let mut snapshots = vec![];
-    let steps = model.advance(schedule, opt, run, |m, day| {
-        if run.snapshots {
-            snapshots.push((day, m.samples(&r)))
+    let collect = |model: &Model| {
+        let mut completions = Vec::new();
+        for w in &model.wells {
+            for (i, pressure, rates) in w.perforations() {
+                let g = globals[i];
+                completions.push(Completion {
+                    well: w.name.clone(),
+                    ijk: [g % nx + 1, g / nx % ny + 1, g / (nx * ny) + 1],
+                    pressure,
+                    rates,
+                });
+            }
         }
+        completions
+    };
+    let steps = model.advance(schedule, opt, run, progress, |m, day, report| {
+        if report && run.snapshots {
+            snapshots.push((day, m.samples(&globals)))
+        }
+        run.completion_history.then(|| collect(m))
     })?;
     let simulation = start.elapsed();
-    let cells = model.samples(&r);
-    let [nx, ny, _] = r.grid.dims;
-    let mut completions = Vec::new();
-    for w in &model.wells {
-        for (i, pressure, rates) in w.perforations() {
-            let g = r.grid.cells[i].global;
-            completions.push(Completion {
-                well: w.name.clone(),
-                ijk: [g % nx + 1, g / nx % ny + 1, g / (nx * ny) + 1],
-                pressure,
-                rates,
-            });
-        }
-    }
+    let cells = model.samples(&globals);
+    let completions = collect(&model);
     #[cfg(feature = "cuda")]
     let (
         gpu_assemblies,
@@ -979,6 +1205,7 @@ pub fn simulate(
         steps,
         cells,
         initial,
+        reconstructed_initial,
         setup,
         simulation,
         linear: model.linear,
@@ -990,6 +1217,24 @@ pub fn simulate(
 mod tests {
     use super::*;
     use crate::fluid::{c, D};
+
+    #[test]
+    fn only_intermediate_well_failures_allow_a_new_timestep() {
+        let well = || AssemblyError::Well("no bracket at the pressure limit".into());
+        assert!(well().retry(1, false).is_ok());
+        assert_eq!(
+            well().retry(0, false).unwrap_err(),
+            "no bracket at the pressure limit"
+        );
+        for it in [0, 1, 18] {
+            assert_eq!(
+                AssemblyError::from("backend failed".to_owned())
+                    .retry(it, false)
+                    .unwrap_err(),
+                "backend failed"
+            );
+        }
+    }
 
     #[test]
     fn producer_feedback_sees_opposing_fronts_and_resets_after_shut_in() {

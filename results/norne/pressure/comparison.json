@@ -1,0 +1,307 @@
+{
+  "targets": 351,
+  "actual": 390,
+  "rejected": 89,
+  "cpu_replay": {
+    "connected": {
+      "count": 3968,
+      "rmse_bar": 5.151572155666127,
+      "max_abs_bar": 317.1708625488281,
+      "worst": {
+        "well": "E-3CH",
+        "day": 2764.0,
+        "actual_bar": 1.01325,
+        "reference_bar": 318.1841125488281
+      }
+    },
+    "connected_zero_rate": {
+      "count": 576,
+      "rmse_bar": 13.23467098903386,
+      "max_abs_bar": 317.1708625488281,
+      "worst": {
+        "well": "E-3CH",
+        "day": 2764.0,
+        "actual_bar": 1.01325,
+        "reference_bar": 318.1841125488281
+      }
+    },
+    "missing_connected": 0,
+    "flow_zero_either_nonzero": {
+      "count": 0
+    },
+    "both_zero_rate": {
+      "count": 575,
+      "rmse_bar": 0.7135913753447829,
+      "max_abs_bar": 4.15325483249751,
+      "worst": {
+        "well": "C-3H",
+        "day": 1803.0,
+        "actual_bar": 277.279109324685,
+        "reference_bar": 273.1258544921875
+      }
+    },
+    "only_one_zero_rate": {
+      "count": 1,
+      "rmse_bar": 317.1708625488281,
+      "max_abs_bar": 317.1708625488281,
+      "worst": {
+        "well": "E-3CH",
+        "day": 2764.0,
+        "actual_bar": 1.01325,
+        "reference_bar": 318.1841125488281
+      }
+    }
+  },
+  "darcy-adaptive": {
+    "connected": {
+      "count": 3968,
+      "rmse_bar": 5.678352678219814,
+      "max_abs_bar": 317.1708625488281,
+      "worst": {
+        "well": "E-3CH",
+        "day": 2764.0,
+        "actual_bar": 1.01325,
+        "reference_bar": 318.1841125488281
+      }
+    },
+    "connected_zero_rate": {
+      "count": 576,
+      "rmse_bar": 13.505231916111088,
+      "max_abs_bar": 317.1708625488281,
+      "worst": {
+        "well": "E-3CH",
+        "day": 2764.0,
+        "actual_bar": 1.01325,
+        "reference_bar": 318.1841125488281
+      }
+    },
+    "missing_connected": 0,
+    "flow_zero_either_nonzero": {
+      "count": 0
+    },
+    "both_zero_rate": {
+      "count": 575,
+      "rmse_bar": 2.785061540560887,
+      "max_abs_bar": 24.454986339546394,
+      "worst": {
+        "well": "C-1H",
+        "day": 3037.0,
+        "actual_bar": 337.27197288896923,
+        "reference_bar": 361.7269592285156
+      }
+    },
+    "only_one_zero_rate": {
+      "count": 1,
+      "rmse_bar": 317.1708625488281,
+      "max_abs_bar": 317.1708625488281,
+      "worst": {
+        "well": "E-3CH",
+        "day": 2764.0,
+        "actual_bar": 1.01325,
+        "reference_bar": 318.1841125488281
+      }
+    }
+  },
+  "darcy-before": {
+    "connected": {
+      "count": 3968,
+      "rmse_bar": 5.681167110403667,
+      "max_abs_bar": 317.1708625488281,
+      "worst": {
+        "well": "E-3CH",
+        "day": 2764.0,
+        "actual_bar": 1.01325,
+        "reference_bar": 318.1841125488281
+      }
+    },
+    "connected_zero_rate": {
+      "count": 576,
+      "rmse_bar": 13.51345428925572,
+      "max_abs_bar": 317.1708625488281,
+      "worst": {
+        "well": "E-3CH",
+        "day": 2764.0,
+        "actual_bar": 1.01325,
+        "reference_bar": 318.1841125488281
+      }
+    },
+    "missing_connected": 0,
+    "flow_zero_either_nonzero": {
+      "count": 0
+    },
+    "both_zero_rate": {
+      "count": 575,
+      "rmse_bar": 2.8247321759454507,
+      "max_abs_bar": 24.4549865025769,
+      "worst": {
+        "well": "C-1H",
+        "day": 3037.0,
+        "actual_bar": 337.2719727259387,
+        "reference_bar": 361.7269592285156
+      }
+    },
+    "only_one_zero_rate": {
+      "count": 1,
+      "rmse_bar": 317.1708625488281,
+      "max_abs_bar": 317.1708625488281,
+      "worst": {
+        "well": "E-3CH",
+        "day": 2764.0,
+        "actual_bar": 1.01325,
+        "reference_bar": 318.1841125488281
+      }
+    }
+  },
+  "darcy-fast": {
+    "connected": {
+      "count": 3968,
+      "rmse_bar": 5.446478392983724,
+      "max_abs_bar": 317.1708625488281,
+      "worst": {
+        "well": "E-3CH",
+        "day": 2764.0,
+        "actual_bar": 1.01325,
+        "reference_bar": 318.1841125488281
+      }
+    },
+    "connected_zero_rate": {
+      "count": 576,
+      "rmse_bar": 13.352202971493588,
+      "max_abs_bar": 317.1708625488281,
+      "worst": {
+        "well": "E-3CH",
+        "day": 2764.0,
+        "actual_bar": 1.01325,
+        "reference_bar": 318.1841125488281
+      }
+    },
+    "missing_connected": 0,
+    "flow_zero_either_nonzero": {
+      "count": 0
+    },
+    "both_zero_rate": {
+      "count": 575,
+      "rmse_bar": 1.9077355958456879,
+      "max_abs_bar": 13.60657197077984,
+      "worst": {
+        "well": "C-1H",
+        "day": 733.0,
+        "actual_bar": 261.98849028507954,
+        "reference_bar": 275.5950622558594
+      }
+    },
+    "only_one_zero_rate": {
+      "count": 1,
+      "rmse_bar": 317.1708625488281,
+      "max_abs_bar": 317.1708625488281,
+      "worst": {
+        "well": "E-3CH",
+        "day": 2764.0,
+        "actual_bar": 1.01325,
+        "reference_bar": 318.1841125488281
+      }
+    }
+  },
+  "darcy-pilot": {
+    "connected": {
+      "count": 3968,
+      "rmse_bar": 5.448892536356717,
+      "max_abs_bar": 317.1708625488281,
+      "worst": {
+        "well": "E-3CH",
+        "day": 2764.0,
+        "actual_bar": 1.01325,
+        "reference_bar": 318.1841125488281
+      }
+    },
+    "connected_zero_rate": {
+      "count": 576,
+      "rmse_bar": 13.35898668282544,
+      "max_abs_bar": 317.1708625488281,
+      "worst": {
+        "well": "E-3CH",
+        "day": 2764.0,
+        "actual_bar": 1.01325,
+        "reference_bar": 318.1841125488281
+      }
+    },
+    "missing_connected": 0,
+    "flow_zero_either_nonzero": {
+      "count": 0
+    },
+    "both_zero_rate": {
+      "count": 575,
+      "rmse_bar": 1.9547304765045785,
+      "max_abs_bar": 13.606571970780294,
+      "worst": {
+        "well": "C-1H",
+        "day": 733.0,
+        "actual_bar": 261.9884902850791,
+        "reference_bar": 275.5950622558594
+      }
+    },
+    "only_one_zero_rate": {
+      "count": 1,
+      "rmse_bar": 317.1708625488281,
+      "max_abs_bar": 317.1708625488281,
+      "worst": {
+        "well": "E-3CH",
+        "day": 2764.0,
+        "actual_bar": 1.01325,
+        "reference_bar": 318.1841125488281
+      }
+    }
+  },
+  "events": [
+    {
+      "day": 2521,
+      "well": "C-1H",
+      "flow": 653.4192504882812,
+      "gpu_flow": 600.0,
+      "cpu_replay": 600,
+      "darcy-adaptive": 600,
+      "darcy-before": 600,
+      "darcy-fast": 600,
+      "darcy-pilot": 600,
+      "daily_flow": 600.0
+    },
+    {
+      "day": 2764,
+      "well": "E-3CH",
+      "flow": 318.1841125488281,
+      "gpu_flow": 1.0132499933242798,
+      "cpu_replay": 1.01325,
+      "darcy-adaptive": 1.01325,
+      "darcy-before": 1.01325,
+      "darcy-fast": 1.01325,
+      "darcy-pilot": 1.01325,
+      "daily_flow": 1.0132499933242798
+    }
+  ],
+  "winter": [
+    {
+      "well": "C-1H",
+      "day": 345,
+      "quarter_day_flow": 246.1776123046875,
+      "flow": 261.1288146972656,
+      "winter_adaptive": 251.2342629245158,
+      "cpu_replay": 261.1324307271032,
+      "darcy-adaptive": 245.6874467723067,
+      "darcy-before": 245.6874467723067,
+      "darcy-fast": 250.65328969633956,
+      "darcy-pilot": 250.65328969633956
+    },
+    {
+      "well": "C-4H",
+      "day": 421,
+      "quarter_day_flow": 268.8078308105469,
+      "flow": 276.9091796875,
+      "winter_adaptive": 269.18462681826855,
+      "cpu_replay": 276.91557441720954,
+      "darcy-adaptive": 269.1701111362698,
+      "darcy-before": 263.2031375424105,
+      "darcy-fast": 271.6166381876979,
+      "darcy-pilot": 265.4033832728743
+    }
+  ]
+}

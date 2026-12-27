@@ -5,6 +5,7 @@ the two-point transmissibility graph, and computes initial pressure, saturation,
 composition and component volumes. It stops at `SUMMARY`, `SCHEDULE` or `END`.
 The [Norne comparison](../results/norne/README.md) covers this static path.
 The [first history interval](#first-history-interval) uses the same METRIC grid. The [Cartesian solvers](keywords.md) retain their FIELD input.
+The history driver supports [native checkpoints and Eclipse UNRST exchange](restart.md).
 
 ```sh
 cargo build --locked --release --bin darcy-init
@@ -116,8 +117,12 @@ and [material law manager](https://github.com/OPM/opm-common/blob/release%2F2024
 
 The [history solver](../src/corner/history.rs) initializes directly from
 the original deck. The default stops after the first `DATES` record on
-14 November 1997. Use `--intervals 40` to advance through 23 March 1999.
-See the [winter tracer study](../results/norne/winter/README.md).
+14 November 1997. Use `--intervals 40` to reproduce the
+[winter tracer study](../results/norne/winter/README.md) through 23 March
+1999. Use `--all` to simulate the [247 reports through 1 December 2006](../results/norne/full/README.md).
+The full schedule spans 3,312 days and declares 36 wells.
+The [full-schedule test](../src/corner/wells/tests/full_schedule.rs)
+checks the control changes without running the flow solver.
 
 ```sh
 python3 bench/norne/fetch.py
@@ -167,6 +172,16 @@ Component arrays use oil, water, gas order.
   of reservoir and well matrix entries once. Controls change at interval
   boundaries and compatible wells retain their accepted pressure and
   segment flows across target changes.
+- The default `TRACK` order follows the closest grid column in I and J
+  from the wellhead, then from each preceding completion. Vertical distance
+  breaks ties. This includes closed connections when determining the path.
+  `WELOPEN` selectors retain the input ordinals. A workover can insert a
+  new heel before the original toe without changing the pressure datum.
+  A repeated `WELSPECS` can explicitly set the reference depth in metres
+  with all other specification fields unchanged. It reuses the well and
+  restart slot. A datum change invalidates the previous pressure column.
+  Review BHP limits when changing depth. The [C-4H experiment](../results/norne/datum/README.md#explicit-pressure-reference-after-recompletion)
+  changes that reference only for the stopped interval.
 - The [well equations](../src/corner/wells.rs) handle `WCONHIST RESV`
   production and zero-target `ORAT` wells with crossflow. Observed and
   predicted production convert independently to reservoir volume at
@@ -179,12 +194,31 @@ Component arrays use oil, water, gas order.
 - `WCONINJE` in `RATE` mode specifies a gas or water target and a positive
   bottom-hole pressure ceiling. When the ceiling binds, the solver holds
   pressure fixed and solves for injection rate. With a connected injector
-  at zero target the specified phase sets the column density. Evaluate it
-  at the midpoint of the last accepted pressures bounding each segment.
+  at zero target the specified phase initially sets the column density.
+  Evaluate it at the midpoint of the last accepted pressures bounding each
+  segment. With sustained crossflow, flash the signed segment rates from
+  the previous accepted step. Above the uppermost connection of a
+  stopped water injector, the stagnant column retains the water density.
+  For a stopped gas injector with established circulation, use the
+  adjacent cell's in-situ density. The common datum
+  offset shifts reported BHP without driving flow between completions.
+  A change of top completion replaces the adjacent layer. During that
+  workover interval the stagnant top column retains the injection phase.
+  Subsequent dates use the new path's accepted history. The
+  [shut-in study](../results/norne/pressure/README.md) measures the
+  remaining sensitivity to reference timestep and well controls.
+  The [C-4H reconstruction](../results/norne/datum/README.md#why-the-original-flow-pressure-jumps)
+  shows how residual component rates can switch the inferred column
+  composition even when opposing completion flows almost cancel.
   After a change of connections, retain the datum pressure and initialize
   each connection pressure from its reservoir cell. C-4H converts to gas
   injection after day 8. B-2H changes from zero ORAT to RESV after day 25.
   D-2H starts producing after day 41 with nine Y-direction connections.
+- A pressure limit can preclude any delivery in the specified direction.
+  On that Newton iterate the well has zero source and zero Jacobian.
+  Re-evaluate the constraint on the next assembly. The change from water
+  to gas at C-1H on day 1,883 exercises this case. A pressure-constrained
+  well remains distinct from a scheduled shut-in.
 - `WCONPROD SHUT` removes a well from the equations while preserving its
   connections. A shut well has zero reported rates, a zero BHP placeholder
   and a `SHUT_<name>` flag. A zero-target `ORAT` well can sustain
@@ -208,6 +242,57 @@ Component arrays use oil, water, gas order.
   The schedule keeps its original connection numbers for later edits.
   `WRFTPLT` requests are parsed without generating RFT files.
 
+### Group targets and later schedule records
+
+The [METRIC target allocator](../src/corner/wells/schedule/groups.rs)
+uses the direct group from `WELSPECS` and the hierarchy from `GRUPTREE`.
+Groups without an explicit parent belong to `FIELD`. Cycles are rejected.
+Group limits persist through subsequent dates until changed or removed with
+`NONE`. These controls are separate from the Cartesian FIELD solver.
+
+* `GCONINJE` in `RATE` mode sets independent water and gas limits in
+  standard m³/day. The Norne water limit is 42,000 m³/day from the interval
+  ending on day 2,947. The next interval requests 43,809.1 m³/day before
+  allocation. The solver applies the cap to the individual water targets.
+* `WCONPROD` and `GCONPROD` accept one of `ORAT`, `WRAT`, `GRAT`, `LRAT`
+  and `RESV`. Liquid is surface oil plus water. The reservoir target uses
+  the predicted stream's voidage in reservoir m³/day. A producer can
+  specify a minimum BHP in bar absolute. If that limit binds, the well
+  delivers its available rate at fixed pressure. The CPU and CUDA
+  assemblies use the corresponding constant-pressure derivative.
+* The parser creates provisional targets from the requested rates and
+  shares any remaining capacity equally among `GRUP` wells. Before each
+  timestep, the solver estimates individual well potentials at the BHP
+  limits using the last accepted mobilities and lagged pressure heads.
+  For a binding group ceiling, it reserves estimated pressure-limited
+  rates first. Other wells receive shares proportional to potential, up
+  to their requested rates. Wells under `GRUP` control share the remaining
+  capacity by potential. Child groups are evaluated before their parents.
+  Local pressure constraints can further reduce rates during Newton.
+  The allocation stays fixed during retries, so later BHP shortfalls
+  are reconsidered at the next timestep. Explicit guide-rate formulas,
+  mixed production bases, reinjection and voidage replacement controls
+  remain unsupported. The [six-cell regression](../tests/groups.rs)
+  exercises both allocation directions, five production modes and a
+  producer pressure limit. CUDA builds also compare the assembled systems.
+* `STOP` keeps the well connected with zero surface rate and preserves
+  its original target for a later `WELOPEN`. A stopped injector retains
+  its phase. A VFP injection table number is checked against the loaded
+  tables. Active tubing-head pressure control remains unsupported.
+* `WTEST` records for physical or economic closures are retained on the
+  well. This solver has no automatic economic or physical closure model.
+  Explicit stops and shut-ins stay in force until a schedule change.
+  Numeric `RPTRST` modes 0 and 2 set `Interval::restart_requested()`.
+  [Native and Eclipse output](restart.md) require explicit output options.
+
+The public Rust function `darcy::corner::read_all_schedule(path, &reservoir)`
+returns the dated snapshots. The keyword layouts follow OPM's
+[production group](https://github.com/OPM/opm-common/blob/master/opm/input/eclipse/share/keywords/000_Eclipse100/G/GCONPROD),
+[injection group](https://github.com/OPM/opm-common/blob/master/opm/input/eclipse/share/keywords/000_Eclipse100/G/GCONINJE),
+[production well](https://github.com/OPM/opm-common/blob/master/opm/input/eclipse/share/keywords/000_Eclipse100/W/WCONPROD)
+and [well test](https://github.com/OPM/opm-common/blob/master/opm/input/eclipse/share/keywords/000_Eclipse100/W/WTEST)
+definitions.
+
 ### Passive water tracer
 
 The parser checks `TRACERS`, `TRACER` and zero-valued `TVDPF*` depth
@@ -216,9 +301,11 @@ The value persists across target changes and applies only to the water
 stream. Norne declares seven water tracers. Only SEA is injected through
 day 502. C-1H returns to water injection on days 424–439, C-2H starts
 after day 441, and C-4H injects water alongside C-2H on days 475–484.
-The other species stay at zero. Nonzero initial profiles, active
-species other than SEA, diffusion, decay and adsorption are outside this
-implementation.
+Additional slugs activate HTO, 4FB and S36 on the interval ending on
+day 685, S36, 2FB and DFB on the one ending on day 1,025, and TFB on the
+one ending on day 1,560. Resetting a source to zero leaves the existing
+tracer in the reservoir. Nonzero initial profiles, diffusion, decay and
+adsorption are outside this implementation.
 
 The reservoir and tracer use the same gravity correction on each face.
 Both backends subtract phase pressures before applying the average-density
@@ -252,7 +339,75 @@ The JSON includes tracer injection and production rates (`FTIRSEA`,
 the injected concentration is one, so tracer amount represents standard m³
 of seawater. Early arrival at producers is sensitive to timestep size.
 
+### Flow tracer comparisons
+
+`--flow-tracers` selects the connection boundary convention in OPM
+Flow's [TracerModel](https://github.com/OPM/opm-simulators/blob/release%2F2024.10%2Ffinal/opm/simulators/flow/TracerModel.hpp#L483-L526).
+Every connection injecting water into the reservoir takes its scheduled
+concentration, even if the well has zero net water injection. Returning
+connections remove tracer. For a producing well only the portion of
+that mixture corresponding to net surface water production counts toward
+tracer production. Darcy records the remainder in `*_crossflow_loss`.
+This convention can remove substantial amounts of tracer at the well.
+It leaves the black-oil water balance unchanged.
+
+The check for each species is the absolute value of inventory plus
+production plus crossflow loss minus injection minus opening balance,
+divided by the greater of one and cumulative injection. An imported
+restart may have a nonzero opening balance. For a fresh run it is zero.
+The default well treatment recirculates the mixture and has no crossflow
+loss. The [study](../results/norne/crossflow/README.md) compares both.
+
+For a diagnostic comparison, add `--audit-tracer HTO` to a fresh CPU
+run with `--flow-tracers`. Replace HTO with any declared water tracer.
+Darcy solves a second transport equation on the same accepted water
+fluxes using the serial Flow 2024.10
+[ILU(0) and BiCGSTAB settings](https://github.com/OPM/opm-simulators/blob/release%2F2024.10%2Ffinal/opm/simulators/flow/GenericTracerModel_impl.hpp#L440-L492).
+The default relative residual target for the **concentration increment**
+is 0.01. Use `--audit-tolerance 1e-9` for a tighter diagnostic solve.
+The value must be finite and strictly between zero and one. If BiCGSTAB
+breaks down or reaches 100 iterations, Darcy discards the partial update
+and restarts from the original increment equation. It tries at most 256
+ILU(0) refinements at the same tolerance, then returns an error with
+the simulation day. The audit sets negative concentrations to zero, as in
+[Flow's update](https://github.com/OPM/opm-simulators/blob/release%2F2024.10%2Ffinal/opm/simulators/flow/TracerModel.hpp#L711-L746).
+It requires positive water storage in the audited grid. It does not
+model phase extinction or dissolved tracers.
+
+The `audit_*` JSON fields record the auxiliary solution separately.
+`audit_clipped` is the cumulative increase in cell inventory caused by
+clipping. `audit_reduction` is the final relative residual for the step.
+`audit_refinements` counts fallback passes on this step.
+`audit_linear_defect` sums the signed, pre-clipping mass residual over
+all accepted steps. Positive values mean the linear solve created tracer.
+`audit_rate_<well>` is the produced tracer rate at a well. Compute the
+signed total defect as `audit_inventory + audit_produced + audit_lost
+- audit_injected`. This includes linear solution error and clipping.
+The audit cannot affect the main tracer balance, completion rates,
+timesteps or restart state. Its work is included in transport time.
+See the [Norne HTO comparison](../results/norne/transport/README.md).
+
+For an accepted-step audit, `--completion-history` includes the same
+completion vectors as the final output at every retained step. Combine
+it with `--reports-only` to keep only schedule dates. Each vector uses
+one-based IJK and absolute pressure in bar. The [C-4H comparison](../results/norne/datum/README.md)
+shows why checking completion pressure in addition to BHP matters.
+
 ### Timestep selection
+
+A well constraint can become infeasible during a reservoir Newton
+correction. Darcy retries that step from the last accepted state.
+The same failure on the initial host assembly is fatal, as are backend
+and validation errors.
+
+With CPU `--endpoints`, the optional `--endpoint-continuation` makes one
+extra attempt before halving a failed target. It initializes Newton
+using progressively larger implicit timesteps of 1/8, 1/4, 1/2 and
+finally the full requested step. All four equations use the same
+accepted initial inventory and well heads. The intermediate solutions
+supply guesses only. They never advance tracer, hysteresis or time.
+The entire continuation attempt is bounded by 96 Newton corrections.
+If it fails, normal cutbacks resume.
 
 The default controller uses the initial step, cap and growth factor in
 `TUNING`. It carries its proposal across dates. A short report interval
@@ -294,6 +449,13 @@ the inverse square root of the larger change, limiting the factor to
 0.5–1.5. The transport proposal has a 0.125-day floor, subject to the
 user cap, Newton restrictions, retries and report boundaries.
 
+`--event-steps` uses the transport cap throughout the first schedule
+interval when a previously flowing injector changes to zero target
+with open completions. This avoids skipping the transient on a multi-day
+step. It uses Newton feedback elsewhere. A closed well, an already
+stopped injector or a variable group allocation does not trigger it.
+The deck limits, `--max-dt` and retry cuts still apply.
+
 Use `--tracer-max-dt DAYS` to change the transport cap.
 `--field-tracer --tracer-max-dt 0.5` reproduces the day-360 controller
 with field-average feedback, a retained shutdown sample and 0.04 and
@@ -304,7 +466,7 @@ from the Flow reference. The ordered list must include every requested
 date and end at the last one. It replaces the deck's step sizes, including
 the cap, while `--max-dt` and convergence failures can still split a step.
 The list contains no solution values. It cannot be combined with
-`--legacy-steps`, `--newton-only`, `--field-tracer` or `--tracer-max-dt`.
+`--legacy-steps`, `--newton-only`, `--field-tracer`, `--event-steps` or `--tracer-max-dt`.
 
 ### CPU and CUDA options
 
@@ -338,6 +500,9 @@ BHP limits, heads, completion rates, damping, primaries, phase flags and
 tracer concentrations. The JSON exposes execution counts and maximum
 scaled errors. The normal timing runs omit the independent CPU evaluation.
 
-The 40-date benchmark ends on 23 March 1999. Later history remains
-unvalidated. VFP tables, network settings and group definitions are consumed
-without activating THP, network or group equations. Restart output remains open.
+The [full-history comparison](../results/norne/full/README.md) includes
+unfiltered pressure differences and operating-status mismatches. A scheduled
+shut-in, a connected well with a zero target and an automatic stop in a
+reference solver have different pressure semantics. The group allocation
+described above does not implement a surface network, VFP-based THP controls
+or automatic well testing.

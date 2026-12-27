@@ -5,6 +5,8 @@ use crate::corner::{
 };
 use crate::fluid::{Hydrocarbon, State};
 
+mod full_schedule;
+
 fn column() -> Reservoir {
     let mut input = layers();
     input.keywords.insert(
@@ -248,6 +250,12 @@ fn crossflow_conservation_and_voidage_jacobian() {
     for (mode, rate, limit) in [
         (Control::Stopped, 0., 0.),
         (Control::Voidage, 0., 0.),
+        (Control::Rate(Production::Oil), 0.2, 5.),
+        (Control::Rate(Production::Oil), 100., 42.),
+        (Control::Rate(Production::Water), 0.25, 5.),
+        (Control::Rate(Production::Gas), 2., 5.),
+        (Control::Rate(Production::Liquid), 5., 5.),
+        (Control::Rate(Production::Reservoir), 5., 5.),
         (Control::GasRate, 10., 100.),
         (Control::GasRate, 1000., 100.),
         (Control::GasRate, 1e4, 55.),
@@ -283,6 +291,21 @@ fn crossflow_conservation_and_voidage_jacobian() {
             if (rate == 10. && k == 2) || rate == 1. {
                 assert!(w.perf[0].q[0] > 0. && w.perf[1].q[0] < 0.);
             }
+        } else if let Control::Rate(basis) = mode {
+            let actual = match basis {
+                Production::Oil => w.q[0],
+                Production::Water => w.q[1],
+                Production::Gas => w.q[2],
+                Production::Liquid => w.q[0] + w.q[1],
+                Production::Reservoir => voidage(f, w.field, w.q.map(c)).0,
+            };
+            if rate == 100. {
+                assert!(w.bhp_limited && actual > 0. && actual < rate);
+                assert_eq!(w.bhp, limit);
+            } else {
+                assert!(!w.bhp_limited);
+                assert!((actual - rate).abs() < 1e-8);
+            }
         } else {
             // Observed GOR=40 has free gas. Produced GOR<20 has none.
             let target = 1. + (5. - 0.001 * 200. + 0.01 * 100.) / 0.98;
@@ -317,8 +340,17 @@ fn crossflow_conservation_and_voidage_jacobian() {
     }
     let mut w = well(Control::Voidage);
     w.observed[1] = 1e7;
+    w.limit = 1.01325;
     w.prepare(&props, f, 50., 20., 0.001);
-    assert!(w.assemble(&props, f, &mut system()).is_err());
+    w.assemble(&props, f, &mut system()).unwrap();
+    assert!(w.bhp_limited);
+    assert_eq!(w.bhp, 1.01325);
+    assert!(w.q[1] > 0. && w.q[1] < w.observed[1]);
+    // A lower target must release the pressure constraint.
+    w.observed = [1., 0., 0.];
+    w.prepare(&props, f, 50., 20., 0.001);
+    w.assemble(&props, f, &mut system()).unwrap();
+    assert!(!w.bhp_limited && w.bhp > w.limit);
 
     // A low pressure ceiling cannot turn the water injector into a producer
     // even when neither connection supplies water to the well.
@@ -327,7 +359,22 @@ fn crossflow_conservation_and_voidage_jacobian() {
     injector.limit = 40.;
     let dry = eval(states.map(|s| State { sw: 0., ..s }));
     injector.prepare(&dry, f, 50., 20., 0.001);
-    assert!(injector.assemble(&dry, f, &mut system()).is_err());
+    let mut sys = system();
+    injector.assemble(&dry, f, &mut sys).unwrap();
+    assert_eq!(injector.bhp, 40.);
+    assert_eq!(injector.q, [0.; 3]);
+    assert!(sys.rhs.iter().all(|r| r.norm() == 0.));
+    assert!(sys.a.iter().all(|b| b.0.iter().all(|v| v.norm() == 0.)));
+    // This is an active constraint, not a schedule change. A decrease
+    // in cell pressures at the next iterate must restore injection.
+    let relaxed = eval(states.map(|s| State {
+        p: s.p - 20.,
+        sw: 0.,
+        ..s
+    }));
+    injector.assemble(&relaxed, f, &mut sys).unwrap();
+    assert!(injector.q[1] < 0.);
+    assert!(injector.bhp <= injector.limit);
 }
 
 #[test]
@@ -426,7 +473,7 @@ fn norne_workovers() {
 fn norne_gas_water_cycles() {
     let path = ".data/norne/NORNE_ATW2013.DATA";
     let r = Reservoir::read(path).unwrap();
-    let schedule = read_schedule(path, &r, 40).unwrap();
+    let schedule = read_schedule(path, &r, 60).unwrap();
     let well_at = |day: u32, name: &str| {
         schedule
             .iter()
@@ -436,6 +483,17 @@ fn norne_gas_water_cycles() {
             .iter()
             .find(|w| w.name == name)
     };
+    // The new heel must precede the original toe. The two completions
+    // in (18,49) follow the closest depth from (18,48,15), deep first.
+    let producer = well_at(685, "B-1H").unwrap();
+    assert_eq!(
+        producer.perf.iter().map(|p| p.wi).collect::<Vec<_>>(),
+        [
+            25.620, 65.351, 206.584, 139.254, 134.824, 99.806, 34.720, 19.976, 51.570, 146.533,
+            80.994, 101.426, 305.155, 425.169
+        ]
+    );
+    assert_eq!(producer.datum, Some(producer.perf[6].depth));
     let before = well_at(414, "C-4H").unwrap();
     let stop = well_at(421, "C-4H").unwrap();
     assert_eq!(stop.datum, before.datum);
@@ -632,4 +690,238 @@ END";
     assert_eq!(reopened.perf[0].wi, 2.5);
     assert_eq!(reopened.datum, Some(95.));
     assert_eq!(steps[0].wells[0].perf[1].wi, 1.5);
+}
+
+#[test]
+fn new_stagnant_leg_does_not_inherit_the_replacement_cells_mixture() {
+    let r = column();
+    let tables = Tables::read(&r.input).unwrap();
+    let f = &tables.pvt[0];
+    let state = State {
+        p: 50.,
+        sw: 0.2,
+        x: 10.,
+        phase: Hydrocarbon::Oil,
+    };
+    let props = vec![f.eval(state, f64::INFINITY); 3];
+    let mut old = well(Control::GasRate);
+    old.datum = Some(85.);
+    old.bhp = 50.;
+    old.target = 10.;
+    let mut stopped = well(Control::GasRate);
+    stopped.datum = old.datum;
+    stopped.perf[0].cell = 2;
+    stopped.inherit(&old);
+    stopped.prepare(&props, f, 50., 20., 0.001);
+    stopped.perf[0].q = [-1., -2., -3.];
+    stopped.perf[1].q = [1., 2., 3.];
+    let p = c(stopped.bhp + 0.5 * stopped.perf[0].head);
+    let gas_head = 10. * 9.80665e-5 * f.rho[2] * f.gas_pvt(p, c(0.))[0].0;
+    // Small signed imbalances from the well solve must not change the
+    // stagnant column. Includes both sides of the C-4H head jump.
+    for residual in [[3.28e-9, 4.68e-7, -4.80e-7], [-5.87e-8, -5.87e-6, -0.117]] {
+        let mut perturbed = stopped.clone();
+        perturbed.perf[0].q = [-0.5, -50., -1.5e6];
+        perturbed.perf[1].q = [0.5 + residual[0], 50. + residual[1], 1.5e6 + residual[2]];
+        perturbed.prepare(&props, f, 50., 20., 0.001);
+        assert!((perturbed.perf[0].head - gas_head).abs() < 1e-12);
+    }
+    stopped.prepare(&props, f, 50., 20., 0.001);
+    assert!((stopped.perf[0].head - gas_head).abs() < 1e-12);
+    let mut next = well(Control::GasRate);
+    next.datum = old.datum;
+    next.perf[0].cell = 2;
+    next.inherit(&stopped);
+    next.prepare(&props, f, 50., 20., 0.001);
+    let v = &props[2];
+    let mass = (0..3).map(|k| v.mass[k].0 * f.rho[k]).sum::<f64>();
+    let holdup = 10. * 9.80665e-5 * mass / volume(v.mass, v.b, v.rs, v.rv).0;
+    assert!((holdup - gas_head).abs() > 1e-3);
+    assert!((next.perf[0].head - holdup).abs() < 1e-12);
+}
+
+#[test]
+fn only_a_connected_injector_transition_starts_the_short_step_window() {
+    let mut previous = well(Control::WaterRate);
+    previous.target = 2.;
+    previous.q[1] = -2.;
+    let mut next = well(Control::WaterRate);
+    assert!(next.starts_injector_stop(&previous));
+    assert!(!next.starts_injector_stop(&next));
+    next.target = 1.;
+    assert!(!next.starts_injector_stop(&previous));
+    next.target = 0.;
+    next.group_rate = true;
+    assert!(!next.starts_injector_stop(&previous));
+    previous.q = [0.; 3];
+    assert!(!well(Control::GasRate).starts_injector_stop(&previous));
+    previous.control = Control::GasRate;
+    previous.q[2] = -10.;
+    assert!(well(Control::GasRate).starts_injector_stop(&previous));
+    assert!(!well(Control::Stopped).starts_injector_stop(&previous));
+}
+
+#[test]
+fn stopped_well_flow_tracer_boundary_has_separate_source_and_return() {
+    use crate::corner::tracer::Tracer;
+    let mut w = well(Control::WaterRate);
+    w.sea = 1.;
+    w.tracers.insert("DYE".into(), 2.);
+    w.perf[0].q[1] = 1.;
+    w.perf[1].q[1] = -1.;
+    let mut props = vec![Props::default(); 2];
+    for p in &mut props {
+        p.mass[1] = c(1.);
+    }
+    // Net well rate is zero. Before the transfer, two water units in
+    // cell 0 carry one unit of tracer and cell 1 has no tracer.
+    for gross in [false, true] {
+        let mut t = Tracer::new(2);
+        t.flow_tracers = gross;
+        t.mass[0] = 1.;
+        t.injected = 1.;
+        let r = t.advance(1., &[1., 2.], &props, &[], &[w.clone()]).unwrap();
+        assert_eq!(r.produced, 0.);
+        assert_eq!(r.balance_error, 0.);
+        if gross {
+            assert_eq!(r.well_injection_rates, [1.]);
+            assert_eq!(t.concentration, [0.5, 0.5]);
+            assert_eq!(r.crossflow_loss, 0.5);
+            assert_eq!(r.injected, 2.);
+            assert_eq!(r.inventory, 1.5);
+            assert_eq!(r.others["DYE"].inventory, 2.);
+            assert_eq!(r.others["DYE"].balance_error, 0.);
+        } else {
+            assert!(r.others.is_empty());
+            assert_eq!(t.concentration, [0.5, 0.25]);
+            assert_eq!(r.crossflow_loss, 0.);
+            assert_eq!(r.inventory, 1.);
+        }
+    }
+}
+
+#[test]
+fn producer_tracer_return_scales_to_the_net_water_stream() {
+    let mut w = well(Control::Voidage);
+    w.perf[0].q[1] = 5.;
+    w.perf[1].q[1] = -3.;
+    w.q[1] = 2.;
+    assert_eq!(w.tracer_return(&[0.25, 1.]), (0.25, 0.75));
+    w.q[1] = 0.005;
+    w.perf[1].q[1] = -4.995;
+    assert_eq!(w.tracer_return(&[0.25, 1.]), (0., 1.25));
+    w.perf[0].q[1] = 0.005;
+    w.perf[1].q[1] = 0.;
+    assert_eq!(w.tracer_return(&[0.25, 1.]), (0.25, 0.));
+}
+
+#[test]
+fn stopped_water_injector_retains_liquid_above_circulating_gas() {
+    let r = column();
+    let tables = Tables::read(&r.input).unwrap();
+    let f = &tables.pvt[0];
+    let state = State {
+        p: 50.,
+        sw: 0.2,
+        x: 0.6,
+        phase: Hydrocarbon::Both,
+    };
+    let props = vec![f.eval(state, f64::INFINITY); 2];
+    let mut w = well(Control::WaterRate);
+    w.datum = Some(85.);
+    w.bhp = 50.;
+    w.perf[0].head = 2.;
+    w.perf[1].head = 3.;
+    w.perf[0].q = [0., -0.2, -100.];
+    w.perf[1].q = [0., 0.2, 100.];
+    let mut other = w.clone();
+    other.datum = Some(95.);
+    w.prepare(&props, f, 50., 10., 0.);
+    other.prepare(&props, f, 50., 10., 0.);
+    let head = 10. * 9.80665e-5 * f.rho[1] * f.water_pvt(c(51.))[0].0;
+    for (a, b) in w.perf.iter().zip(&other.perf) {
+        assert!((a.head - b.head - head).abs() < 1e-12);
+    }
+    // The common head affects the reported datum pressure alone.
+    let mut q = [[c(0.); 3]; 2];
+    w.solve(&props, f, &mut q).unwrap();
+    other.solve(&props, f, &mut q).unwrap();
+    assert!((other.bhp - w.bhp - head).abs() < 1e-9);
+    for (a, b) in w.perf.iter().zip(&other.perf) {
+        for k in 0..3 {
+            assert!((a.q[k] - b.q[k]).abs() < 1e-8);
+        }
+    }
+}
+
+#[test]
+fn track_follows_a_new_heel_and_breaks_horizontal_ties_from_previous_depth() {
+    // Workover adds two heel connections after three older toe connections.
+    // At the toe the deeper block is closer to the previous perforation.
+    let ij = [[5, 1], [5, 1], [6, 1], [2, 1], [3, 1]];
+    let mut perf: Vec<_> = [90., 108., 87., 100., 110.]
+        .into_iter()
+        .enumerate()
+        .map(|(cell, depth)| Perf {
+            cell,
+            depth,
+            ..Default::default()
+        })
+        .collect();
+    schedule::track(&mut perf, [1, 1], |i| ij[i]);
+    assert_eq!(
+        perf.iter().map(|p| p.cell).collect::<Vec<_>>(),
+        [3, 4, 1, 0, 2]
+    );
+}
+
+#[test]
+fn pressure_reference_change_keeps_control_and_restart_slot() {
+    let r = column();
+    let path = std::env::temp_dir().join(format!("darcy-reference-{}.DATA", std::process::id()));
+    let schedule = "
+SCHEDULE
+WELSPECS
+ W FIELD 1 1 1* OIL 7* /
+/
+COMPDAT
+ W 1 1 1 2 OPEN 1* 1 /
+/
+WCONINJE
+ W GAS OPEN RATE 0 1* 600 /
+/
+DATES
+ 1 MAR 2000 /
+/
+WELOPEN
+ W SHUT 1 1 1 /
+/
+WELSPECS
+ W FIELD 1 1 105 OIL /
+/
+DATES
+ 2 MAR 2000 /
+/
+";
+    let mut order = DeclarationOrder::default();
+    order.stop = 2;
+    std::fs::write(&path, schedule).unwrap();
+    let steps = read_with_order(&path, &r, 2, &mut order).unwrap();
+    assert_eq!(order.wells, [("W".to_owned(), "FIELD".to_owned())]);
+    assert_eq!(steps[0].wells[0].datum, Some(95.));
+    let w = &steps[1].wells[0];
+    assert_eq!(w.datum, Some(105.));
+    assert_eq!(w.cells().collect::<Vec<_>>(), [1]);
+    assert!(w.injector() && w.stopped());
+    assert_eq!(w.limit, 600.);
+    for changed in [
+        "G 1 1 105 OIL",
+        "FIELD 1 1 1* OIL",
+        "FIELD 1 1 105 GAS",
+        "FIELD 1 1 NaN OIL",
+    ] {
+        std::fs::write(&path, schedule.replace("FIELD 1 1 105 OIL", changed)).unwrap();
+        assert!(read_schedule(&path, &r, 2).is_err());
+    }
+    std::fs::remove_file(path).unwrap();
 }

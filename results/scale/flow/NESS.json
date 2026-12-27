@@ -1,0 +1,67 @@
+{
+  "cpu": "AuthenticAMD family 25 model 1",
+  "arch": "x86_64",
+  "deck": "NESS.DATA",
+  "deck_sha256": "6c557af8a6db40362897edbd3252925f1d5208ef841fc070b545b1c287185a17",
+  "version": "flow 2024.10",
+  "runs": [
+    {
+      "wall_s": 24.793687,
+      "user_s": 23.72,
+      "kernel_s": 0.49,
+      "peak_rss_kib": 804060,
+      "threads": 1,
+      "steps": 9,
+      "newton": 48,
+      "linear": 149,
+      "simulation_s": 22.69,
+      "io_s": 0.01,
+      "assembly_s": 8.82,
+      "linear_s": 9.66
+    },
+    {
+      "wall_s": 22.104389,
+      "user_s": 21.15,
+      "kernel_s": 0.48,
+      "peak_rss_kib": 803960,
+      "threads": 1,
+      "steps": 9,
+      "newton": 48,
+      "linear": 149,
+      "simulation_s": 19.93,
+      "io_s": 0.01,
+      "assembly_s": 6.79,
+      "linear_s": 8.97
+    },
+    {
+      "wall_s": 23.130001,
+      "user_s": 22.17,
+      "kernel_s": 0.47,
+      "peak_rss_kib": 805944,
+      "threads": 1,
+      "steps": 9,
+      "newton": 48,
+      "linear": 149,
+      "simulation_s": 21.0,
+      "io_s": 0.02,
+      "assembly_s": 7.5,
+      "linear_s": 9.24
+    }
+  ],
+  "with_output": {
+    "wall_s": 26.470968,
+    "user_s": 25.52,
+    "kernel_s": 0.37,
+    "peak_rss_kib": 803904,
+    "threads": 1,
+    "steps": 9,
+    "newton": 48,
+    "linear": 149,
+    "simulation_s": 24.28,
+    "io_s": 0.09,
+    "assembly_s": 9.11,
+    "linear_s": 10.32
+  },
+  "median_wall_s": 23.130001,
+  "median_peak_rss_kib": 804060
+}

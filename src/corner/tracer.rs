@@ -1,15 +1,25 @@
-//! Passive seawater transport on the accepted black-oil water fluxes.
+//! Passive water-tracer transport on the accepted black-oil water fluxes.
 //! The tracer has no effect on the pressure or saturation equations.
+pub(super) mod audit;
 use super::wells::Well;
 use crate::{fluid::Props, model::Face};
+use std::collections::BTreeMap;
 
 /// Tracer quantities use the injected concentration unit times standard
 /// cubic metres of water. Rates are per day.
 #[derive(Clone, Debug, Default)]
 pub struct SeaReport {
+    /// Non-SEA tracers with a nonzero injected history, indexed by deck name.
+    /// Reports for individual secondary tracers always have an empty map.
+    pub others: BTreeMap<String, SeaReport>,
     pub inventory: f64,
     pub injected: f64,
     pub produced: f64,
+    /// Tracer leaving the reservoir through connections but not reported
+    /// as surface production under Flow's gross completion convention.
+    pub crossflow_loss: f64,
+    pub opening_balance: f64,
+    pub well_injection_rates: Vec<f64>,
     pub injection_rate: f64,
     pub production_rate: f64,
     pub max_concentration: f64,
@@ -27,9 +37,15 @@ pub(super) struct Tracer {
     pub max_difference: f64,
     // Store the *accepted tracer amount*, since the cell's water volume
     // changes with saturation, pressure, rock compression and PVT.
-    mass: Vec<f64>,
-    injected: f64,
-    produced: f64,
+    pub(super) mass: Vec<f64>,
+    pub(super) injected: f64,
+    pub(super) produced: f64,
+    /// Inventory + production - injection already present on external restart.
+    /// Preserve the source totals, then audit only newly accumulated error.
+    pub(super) opening_balance: f64,
+    pub(super) crossflow_loss: f64,
+    pub(super) flow_tracers: bool,
+    pub(super) others: BTreeMap<String, Tracer>,
 }
 
 // Cache just the four scalar water quantities used repeatedly on faces.
@@ -102,7 +118,7 @@ impl Transport {
             return Ok(());
         }
         if !volume.is_finite() {
-            return Err("nonfinite water flux in SEA transport".into());
+            return Err("nonfinite water flux in tracer transport".into());
         }
         let (from, to) = if volume > 0. { (i, j) } else { (j, i) };
         self.diagonal[from] += volume.abs();
@@ -115,7 +131,7 @@ impl Transport {
         Ok(())
     }
 
-    fn solve(mut self) -> Result<Vec<f64>, String> {
+    fn solve(&mut self) -> Result<Vec<f64>, String> {
         // Gauss-Seidel in residual form, starting from zero. Every local
         // correction transfers a nonnegative amount downstream. The sum
         // left on the right hand side bounds the missing tracer inventory.
@@ -132,7 +148,7 @@ impl Transport {
                 }
                 let dc = self.rhs[i] / self.diagonal[i];
                 if !dc.is_finite() || dc < 0. {
-                    return Err(format!("invalid SEA water balance at node {i}"));
+                    return Err(format!("invalid tracer water balance at node {i}"));
                 }
                 *xi += dc;
                 self.rhs[i] = 0.;
@@ -147,7 +163,7 @@ impl Transport {
                 return Ok(x);
             }
         }
-        Err("implicit SEA transport failed to converge".into())
+        Err("implicit tracer transport failed to converge".into())
     }
 }
 
@@ -155,11 +171,15 @@ impl Tracer {
     pub fn new(n: usize) -> Self {
         Self {
             concentration: vec![0.; n],
+            others: BTreeMap::new(),
             gpu_steps: 0,
             max_difference: 0.,
             mass: vec![0.; n],
             injected: 0.,
             produced: 0.,
+            opening_balance: 0.,
+            crossflow_loss: 0.,
+            flow_tracers: false,
         }
     }
 
@@ -173,8 +193,15 @@ impl Tracer {
         faces: &[Face],
         wells: &[Well],
     ) -> Result<SeaReport, String> {
-        self.advance_using(dt, pv, props, wells, |tracer, sources| {
-            tracer.solve(dt, pv, props, faces, wells, sources)
+        // The accepted water fluxes and pore volumes are common to every
+        // species. Build the implicit matrix once, then change only the RHS.
+        let gross = self.flow_tracers;
+        let mut system = None;
+        self.advance_all(dt, pv, props, wells, |tracer, sources, _| {
+            if system.is_none() {
+                system = Some(Self::assemble(dt, pv, props, faces, wells, gross)?);
+            }
+            tracer.solve(system.as_mut().unwrap(), sources)
         })
     }
 
@@ -188,57 +215,121 @@ impl Tracer {
         wells: &[Well],
         device: &crate::blackoil::linear::Solver,
     ) -> Result<SeaReport, String> {
-        self.advance_using(dt, pv, props, wells, |tracer, sources| {
-            let values = device.transport(dt, sources)?;
+        let mut system = None;
+        let mut assembled = false;
+        let mut displaced = false;
+        let gross = self.flow_tracers;
+        let report = self.advance_all(dt, pv, props, wells, |tracer, sources, secondary| {
+            // SEA normally stays resident. Swap the accepted mass only for
+            // species that have reached the reservoir, sharing CUDA scratch.
+            if secondary {
+                device.restore_tracer(&tracer.mass)?;
+                displaced = true;
+            }
+            let values = device.transport(dt, sources, assembled, gross)?;
+            assembled = true;
             tracer.gpu_steps += 1;
             if device.metric.as_ref().is_some_and(|m| m.verifying()) {
                 // Use the same accepted masses and fluxes in two independent solves.
-                let reference = tracer.solve(dt, pv, props, faces, wells, sources)?;
+                if system.is_none() {
+                    system = Some(Self::assemble(dt, pv, props, faces, wells, gross)?);
+                }
+                let reference = tracer.solve(system.as_mut().unwrap(), sources)?;
                 for (i, (&a, b)) in values.iter().zip(reference).enumerate() {
                     let err = (a - b).abs() / b.abs().max(1.);
                     if !err.is_finite() || err > 1e-9 {
-                        return Err(format!("SEA mismatch at node {i}, GPU {a:e} CPU {b:e}"));
+                        return Err(format!("tracer mismatch at node {i}, GPU {a:e} CPU {b:e}"));
                     }
                     tracer.max_difference = tracer.max_difference.max(err);
                 }
             }
             Ok(values)
-        })
+        })?;
+        if displaced {
+            device.restore_tracer(&self.mass)?;
+        }
+        Ok(report)
     }
 
-    fn solve(
-        &self,
+    fn assemble(
         dt: f64,
         pv: &[f64],
         props: &[Props],
         faces: &[Face],
         wells: &[Well],
-        sources: &[f64],
-    ) -> Result<Vec<f64>, String> {
+        gross: bool,
+    ) -> Result<Transport, String> {
         let n = pv.len();
         let mut system = Transport::new(n + wells.len());
         let mut water = Vec::with_capacity(n);
         for (i, (v, &volume)) in props.iter().zip(pv).enumerate() {
             let w = Water::new(v, volume);
             if !w.stock.is_finite() || w.stock < 0. {
-                return Err(format!("invalid water volume in SEA transport at cell {i}"));
+                return Err(format!(
+                    "invalid water volume in tracer transport at cell {i}"
+                ));
             }
             system.diagonal[i] = w.stock;
             water.push(w);
         }
-        system.rhs[..n].copy_from_slice(&self.mass);
         for f in faces {
             system.transfer(f.i, f.j, dt * water_flux(f, &water))?;
         }
         for (j, well) in wells.iter().enumerate() {
             let node = n + j;
-            system.rhs[node] = sources[j];
-            system.diagonal[node] = well.q[1].max(0.) * dt;
+            if !gross {
+                system.diagonal[node] = well.q[1].max(0.) * dt;
+            }
             for (i, _, q) in well.perforations() {
-                system.transfer(i, node, q[1] * dt)?;
+                // In Flow a returning connection is a sink. Its contents
+                // are never re-injected through a different perforation.
+                if gross && q[1] > 0. {
+                    system.diagonal[i] += q[1] * dt;
+                } else {
+                    system.transfer(i, node, q[1] * dt)?;
+                }
             }
         }
+        Ok(system)
+    }
+
+    fn solve(&self, system: &mut Transport, sources: &[f64]) -> Result<Vec<f64>, String> {
+        let (cells, wells) = system.rhs.split_at_mut(self.mass.len());
+        cells.copy_from_slice(&self.mass);
+        wells.copy_from_slice(sources);
         system.solve()
+    }
+
+    fn advance_all(
+        &mut self,
+        dt: f64,
+        pv: &[f64],
+        props: &[Props],
+        wells: &[Well],
+        mut solve: impl FnMut(&mut Self, &[f64], bool) -> Result<Vec<f64>, String>,
+    ) -> Result<SeaReport, String> {
+        let mut report =
+            self.advance_using(dt, pv, props, wells, "SEA", |t, s| solve(t, s, false))?;
+        for well in wells {
+            for name in well.tracers.keys() {
+                if well.tracer_source(name, self.flow_tracers) > 0.
+                    && !self.others.contains_key(name)
+                {
+                    self.others.insert(name.clone(), Self::new(pv.len()));
+                }
+            }
+        }
+        // Removing a pulse or closing its injector only cuts off the source.
+        // Previously injected mass continues to advect and leave at producers.
+        for (name, tracer) in &mut self.others {
+            tracer.flow_tracers = self.flow_tracers;
+            let r = tracer
+                .advance_using(dt, pv, props, wells, name, |t, s| solve(t, s, true))
+                .map_err(|e| format!("water tracer {name}: {e}"))?;
+            self.max_difference = self.max_difference.max(tracer.max_difference);
+            report.others.insert(name.clone(), r);
+        }
+        Ok(report)
     }
 
     fn advance_using(
@@ -247,16 +338,19 @@ impl Tracer {
         pv: &[f64],
         props: &[Props],
         wells: &[Well],
+        name: &str,
         solve: impl FnOnce(&mut Self, &[f64]) -> Result<Vec<f64>, String>,
     ) -> Result<SeaReport, String> {
-        let sources: Vec<_> = wells
+        let well_injection_rates: Vec<_> = wells
             .iter()
-            .map(|w| (-w.q[1]).max(0.) * w.sea_concentration() * dt)
+            .map(|w| w.tracer_source(name, self.flow_tracers))
             .collect();
+        let sources: Vec<_> = well_injection_rates.iter().map(|rate| rate * dt).collect();
         let amount = sources.iter().sum::<f64>();
-        if self.injected == 0. && amount == 0. {
+        if self.injected == 0. && amount == 0. && self.opening_balance == 0. {
             return Ok(SeaReport {
                 well_concentrations: vec![0.; wells.len()],
+                well_injection_rates,
                 ..SeaReport::default()
             });
         }
@@ -266,9 +360,18 @@ impl Tracer {
         if concentration.len() != n + wells.len()
             || concentration.iter().any(|&x| !x.is_finite() || x < 0.)
         {
-            return Err("invalid SEA concentration".into());
+            return Err("invalid water tracer concentration".into());
         }
-        let well_concentrations = concentration.split_off(n);
+        let mut well_concentrations = concentration.split_off(n);
+        if self.flow_tracers {
+            // Only the net water stream reaches the surface. Account for
+            // the rest separately so the mass audit still covers every sink.
+            for (w, c) in wells.iter().zip(&mut well_concentrations) {
+                let (mixed, lost) = w.tracer_return(&concentration);
+                *c = mixed;
+                self.crossflow_loss += dt * lost;
+            }
+        }
         let production_rate = wells
             .iter()
             .zip(&well_concentrations)
@@ -286,15 +389,22 @@ impl Tracer {
         self.concentration = concentration;
         self.produced += production_rate * dt;
         self.injected += amount;
-        let balance_error =
-            (inventory + self.produced - self.injected).abs() / self.injected.max(1.);
+        let balance_error = (inventory + self.produced + self.crossflow_loss
+            - self.injected
+            - self.opening_balance)
+            .abs()
+            / self.injected.max(1.);
         if !balance_error.is_finite() || balance_error > 1e-9 {
-            return Err(format!("SEA component imbalance {balance_error:e}"));
+            return Err(format!("tracer component imbalance {balance_error:e}"));
         }
         Ok(SeaReport {
+            others: BTreeMap::new(),
             inventory,
             injected: self.injected,
             produced: self.produced,
+            crossflow_loss: self.crossflow_loss,
+            opening_balance: self.opening_balance,
+            well_injection_rates,
             injection_rate,
             production_rate,
             max_concentration,

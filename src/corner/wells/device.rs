@@ -3,7 +3,8 @@
 use super::{Control, Well};
 
 // Layout shared with cuda/metric_wells.cuh. Positive mode is the injected
-// component index, zero is stopped crossflow, -1 is a RESV producer.
+// component index, zero is stopped crossflow, -1 is a RESV history
+// producer, and -2 through -6 are direct production targets.
 #[repr(C)]
 pub(crate) struct MetricWell {
     begin: i32,
@@ -51,10 +52,13 @@ impl Packed {
         for w in wells {
             let mode = match w.equation() {
                 Control::Voidage => -1,
+                Control::Rate(basis) => basis as i32,
                 Control::Stopped => 0,
                 Control::WaterRate => 1,
                 Control::GasRate => 2,
-                Control::Unspecified => return Err(format!("missing control for {}", w.name)),
+                Control::Unspecified | Control::GroupProducer => {
+                    return Err(format!("missing control for {}", w.name))
+                }
             };
             if w.shut || w.perf.is_empty() {
                 return Err(format!("expected flowing completions for {}", w.name));
