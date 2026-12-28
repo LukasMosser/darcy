@@ -230,3 +230,6 @@ impl Well {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
