@@ -10,7 +10,7 @@ The [METRIC dry-gas example](docs/corner-point.md#dry-gas-example) models a wate
 
 The [regression audit](docs/regressions.md) links recorded failures to tests. See the [Upper Ness rate correction](results/scale/startup/README.md), [Norne pressure and tracer study](results/norne/crossflow/README.md) and [bidirectional Flow restart checks](results/norne/restart/README.md).
 
-See [development, CI and releases](CONTRIBUTING.md) for local checks, supported packages and release verification.
+Compare Darcy with OPM Flow and JutulDarcy on [GPU](#gpu-comparisons) and [CPU](#general-cpu-solver-performance). See [development, CI and releases](CONTRIBUTING.md) for local checks, supported packages and release verification.
 
 ## Run a case
 
@@ -115,6 +115,55 @@ target/release/darcy-cuda .data/spe10/SPE10-MOD02-01.DATA > model2.csv
 Set `CUDA_HOME` for a nonstandard toolkit path. `CUDA_ARCH` defaults to `native`. Use `sm_90` for cross-compilation to H100. An optional end day and `--verbose` follow the deck name. See the [full timings and accuracy comparison](results/spe10/README.md) and [CUDA method](docs/cuda.md).
 
 For the general CPU solver, set `DARCY_AMG_THREADS=4` to enable a threaded algebraic multigrid pressure stage when the block half-bandwidth exceeds 48. [The CPU pressure benchmark](results/spe10/amg.md) includes the serial and four-thread measurements.
+
+## GPU comparisons
+
+These are archived measurements. The linked reports identify the solver revisions, hardware, tolerances and trial counts. Run `python3 bench/scorecard.py` to check the [benchmark scorecard](results/scorecard.md) offline.
+
+### SPE decks on NVIDIA H100
+
+On **SPE9**, Darcy took **0.786 s** per fresh process against **9.416 s** for OPM Flow GPU. After warm-up, Darcy took **0.438 s** per call against **10.058 s** for JutulDarcy CUDA. On the smaller SPE1 and SPE3 decks, all three simulators ran faster on CPU.
+
+Times are medians of three full runs in seconds. **Fresh** measures launch through exit. **Warm** skips the first run and Julia compilation, then rereads the deck and rebuilds the model on every call. Each ratio divides the reference time by the matching Darcy time using unrounded medians.
+
+| FIELD deck | Darcy fresh | Flow fresh | Flow / Darcy | Darcy warm | JutulDarcy warm | JutulDarcy / Darcy |
+|---|---:|---:|---:|---:|---:|---:|
+| SPE1CASE1 | 0.562 | 2.727 | 4.85× | 0.198 | 6.232 | 31.52× |
+| SPE1CASE2 | 0.569 | 2.877 | 5.06× | 0.240 | 7.666 | 31.99× |
+| SPE3CASE1 | 0.505 | 3.225 | 6.38× | 0.163 | 3.390 | 20.74× |
+| SPE3CASE2 | 0.492 | 3.184 | 6.47× | 0.158 | 3.762 | 23.88× |
+| SPE9 | 0.786 | 9.416 | 11.98× | 0.438 | 10.058 | 22.98× |
+| SPE10-MOD01-01 | 3.065 | 239.343 | 78.08× | 2.714 | 29.057 | 10.71× |
+
+The solvers ran on separate workers and chose their own timesteps. OPM Flow 2026.10 assembled on CPU and accelerated the linear solve with DILU on [SPE1, SPE3 and SPE9](results/blackoil/README.md). On [SPE10 model 1](results/model1/README.md), Flow's build lacked GPU AMG and used cuSPARSE ILU0, while Darcy used CPR-AMG. JutulDarcy 0.4.2 ran reservoir assembly and solves on GPU, kept wells on CPU and retained more output.
+
+Across these six decks, Darcy's [final cumulative oil](results/scorecard.md#three-phase-h100-runs) differed from Flow GPU by at most **0.059%**. Differences from JutulDarcy CUDA reached **10.93%** on SPE1CASE1 and **9.52%** on SPE9. The models differ in gas redissolution and grid geometry, respectively.
+
+### Norne on NVIDIA H100
+
+These METRIC runs use each solver's **internal simulation time in seconds** with independent timesteps. The timers cover different work, and solver revisions vary across studies. Each row links to the work counts and accuracy checks.
+
+| History through day | Darcy CUDA, adaptive | OPM Flow GPU | JutulDarcy CUDA |
+|---|---:|---:|---:|
+| [252](results/norne/events/README.md) | 0.830 | 28.15 | 33.786 and 33.390 |
+| [341](results/norne/sea/README.md) | 1.217 | 43.27 | 49.503 |
+| [360](results/norne/reopen/README.md) | 3.936 | 71.00 | 53.296 |
+| [502](results/norne/winter/README.md) | 11.700 | 71.36 | 91.022 |
+| [3,312 (full history)](results/norne/full/README.md) | 160.659 | 504.69 | — |
+
+Through day 502, times are medians of three trials except for the two JutulDarcy calls shown at day 252. The third call timed out. JutulDarcy's GPU runs omitted tracer results.
+
+The full-history row uses single runs. JutulDarcy completed the full history only on CPU (918.778 s). With a three-day cap and Newton-only feedback, Darcy's median over three runs was 26.876 s. Timestep choice affects tracer production and [shut-in pressures](results/norne/pressure/README.md).
+
+### Cases with CPU references only
+
+| FIELD case | Darcy H100 (s) | OPM Flow CPU (s) | JutulDarcy CPU (s) |
+|---|---:|---:|---:|
+| [SPE10 model 2](results/spe10/README.md) | 35.557 | 809.615 | 1,143.583 |
+| [Tarbert sector](results/scale/startup/README.md) | 0.596 | 20.102 | — |
+| [Upper Ness sector](results/scale/startup/README.md) | 0.632 | 23.130 | — |
+
+These are fresh process times, with three-trial medians except for the model 2 CPU references. On model 2, Darcy and 16-rank Flow used a five-day cap. Adaptive Flow took 369.169 s. The 16-thread JutulDarcy run included compilation. The eight-day sectors have no JutulDarcy measurements.
 
 ## General CPU solver performance
 
