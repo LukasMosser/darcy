@@ -487,6 +487,72 @@ mod tests {
     }
 
     #[test]
+    fn complementary_tracers_follow_reversing_water_flux() {
+        for swap_species in [false, true] {
+            for cells in [[0, 1], [1, 0]] {
+                reversal(swap_species, cells);
+            }
+        }
+    }
+
+    fn reversal(swap_species: bool, cells: [usize; 2]) {
+        let mut f = face();
+        f.trans = 1.;
+        f.gravity = 0.;
+        f.threshold = 0.;
+
+        // Keep the independent balances in physical left/right order.
+        let mut mass = [[4., 0.], [0., 4.]];
+        if swap_species {
+            mass.swap(0, 1);
+        }
+        let seed = |initial: [f64; 2]| {
+            let mut t = Tracer::new(2);
+            t.injected = 4.;
+            for (i, cell) in cells.into_iter().enumerate() {
+                t.mass[cell] = initial[i];
+                t.concentration[cell] = initial[i] / 4.;
+            }
+            t
+        };
+        let mut sea = seed(mass[0]);
+        sea.others.insert("DYE".into(), seed(mass[1]));
+        for (up, pressure, stock) in [(0, [11., 10.], [3., 5.]), (1, [10., 11.], [4., 4.])] {
+            // Either two-cell permutation is its own inverse. Leave the face
+            // orientation fixed so that renumbering also reverses its sign.
+            let props = cells.map(|i| water(pressure[i], 1.));
+            let pv = cells.map(|i| 2. * stock[i]);
+            let report = sea
+                .advance(1., &pv, &props, std::slice::from_ref(&f), &[])
+                .unwrap();
+            let down = 1 - up;
+            for ((t, r), m) in [(&sea, &report), (&sea.others["DYE"], &report.others["DYE"])]
+                .into_iter()
+                .zip(&mut mass)
+            {
+                // One m³ leaves the upstream cell at its end concentration.
+                // The receiving cell retains all incoming tracer.
+                let outgoing = m[up] / (stock[up] + 1.);
+                m[up] -= outgoing;
+                m[down] += outgoing;
+                for (i, cell) in cells.into_iter().enumerate() {
+                    let c = t.concentration[cell];
+                    assert!(c >= 0. && (c - m[i] / stock[i]).abs() < 1e-12);
+                    assert!((t.mass[cell] - m[i]).abs() < 1e-12);
+                }
+                assert!((r.inventory - 4.).abs() < 1e-12);
+                assert_eq!((r.injected, r.produced), (4., 0.));
+                assert_eq!((r.injection_rate, r.production_rate), (0., 0.));
+                assert!(r.balance_error.abs() < 1e-12);
+            }
+            for cell in cells {
+                let sum = sea.concentration[cell] + sea.others["DYE"].concentration[cell];
+                assert!((sum - 1.).abs() < 1e-12);
+            }
+        }
+    }
+
+    #[test]
     fn injection_mixes_with_crossflow_and_production() {
         // Two cells, an injector and a producer. Inject 3 with C=1.
         // The injector draws 1 from cell 0 and returns 4 to cell 1.
