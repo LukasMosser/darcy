@@ -180,3 +180,88 @@ fn explicit_volume_controls_cutoff_and_only_direct_z_is_capped() {
     records(&mut d, "MAXVALUE", &["TRANZ 1 1 2"]);
     assert!(graph(&d).unwrap_err().contains("MAXVALUE"));
 }
+
+// Transpose each horizontal plane. A 2x1 grid becomes 1x2, so the
+// column and layer numbers still map to global = column + 2*layer.
+fn transpose_throw(d: &mut Input) {
+    d.dims.swap(0, 1);
+    let coord = d.arrays.get_mut("COORD").unwrap();
+    let original = coord.clone();
+    for j in 0..2 {
+        for i in 0..3 {
+            let from = 6 * (i + 3 * j);
+            let to = 6 * (j + 2 * i);
+            for offset in [0, 3] {
+                coord[to + offset] = original[from + offset + 1];
+                coord[to + offset + 1] = original[from + offset];
+                coord[to + offset + 2] = original[from + offset + 2];
+            }
+        }
+    }
+    for slab in d.arrays.get_mut("ZCORN").unwrap().chunks_exact_mut(8) {
+        let old = slab.to_vec();
+        for j in 0..2 {
+            for i in 0..4 {
+                slab[j + 2 * i] = old[i + 4 * j];
+            }
+        }
+    }
+}
+
+#[test]
+fn oriented_fault_contacts_apply_cutoff_after_multipliers() {
+    use std::collections::BTreeMap;
+    const CONVERSION: f64 = 864. / 101325.;
+    for axis in [0, 1] {
+        for translate in [false, true] {
+            for (lateral, faulted, keep_cross) in [
+                (0.9e-6, false, false),
+                (1.1e-6, true, false),
+                (1.1e-6, false, true),
+            ] {
+                let mut d = deck(&[0., 0.5], 2);
+                if axis == 1 {
+                    transpose_throw(&mut d);
+                }
+                if translate {
+                    for point in d.arrays.get_mut("COORD").unwrap().chunks_exact_mut(3) {
+                        point[0] += 5000.;
+                        point[1] -= 1200.;
+                    }
+                }
+                // Half-height overlap on all three lateral contacts.
+                d.arrays
+                    .get_mut(["PERMX", "PERMY"][axis])
+                    .unwrap()
+                    .fill(2. * lateral / CONVERSION);
+                if faulted {
+                    let face = ["f 1 1 1 1 1 2 X", "f 1 1 1 1 1 2 Y"][axis];
+                    records(&mut d, "FAULTS", &[face]);
+                    records(&mut d, "MULTFLT", &["f 0.5"]);
+                }
+                let direct = if faulted { lateral * 0.5 } else { lateral };
+                let mut expected = BTreeMap::from([
+                    ((0, 1, axis), direct),
+                    ((2, 3, axis), direct),
+                    ((0, 2, 2), CONVERSION),
+                    ((1, 3, 2), CONVERSION),
+                ]);
+                if keep_cross {
+                    expected.insert((2, 1, axis), lateral);
+                }
+                for e in graph(&d).unwrap() {
+                    let t=expected.remove(&(e.a,e.b,e.axis))
+                        .unwrap_or_else(||panic!("unexpected or duplicate {e:?}, axis={axis}, fault={faulted}, T={lateral}"));
+                    assert!(
+                        (e.trans - t).abs() <= 64. * f64::EPSILON * t,
+                        "{e:?}, expected T={t}"
+                    );
+                }
+                assert!(
+                    expected.is_empty(),
+                    "missing {expected:?} for T={lateral}, translated={translate}"
+                );
+            }
+        }
+    }
+}
