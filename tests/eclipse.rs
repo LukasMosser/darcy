@@ -6,114 +6,11 @@ use darcy::{
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicUsize, Ordering},
 };
 
-struct Case(PathBuf);
-impl Case {
-    fn new() -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "darcy-ecl-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&dir).unwrap();
-        let deck = include_str!("corner.DATA")
-            .replace(
-                "METRIC",
-                "METRIC\nSTART\n 27 FEB 2000 /\nWELLDIMS\n 2 4 6 4 /\nTRACERS\n 1* 4 /",
-            )
-            .replace(
-                "PROPS",
-                "PROPS\nSCALECRS\n YES /\nTRACER\n DYE WAT /\n SEA WAT /\n/",
-            )
-            .replace("50 0 /", "50 0.001 /")
-            .replace(
-                "SCHEDULE\nEND",
-                "SCHEDULE
-WELSPECS
- P PROD 1 1 1* OIL /
- I INJ 2 1 1* WATER /
-/
-GRUPTREE
- PROD FIELD /
- INJ FIELD /
-/
-COMPDAT
- P 1 1 1 2 OPEN 1* 1.5 /
- I 2 1 2 3 OPEN 1* 1.5 /
-/
-WCONHIST
- P OPEN RESV 0.1 0.01 1 /
-/
-WCONINJE
- I WATER OPEN RATE 0.1 1* 80 /
-/
-WTRACER
- I SEA 0.25 /
- I DYE 0.125 /
-/
-DATES
- 28 FEB 2000 /
- 29 FEB 2000 /
-/
-WCONINJE
- I WATER OPEN RATE 0 1* 80 /
-/
-DATES
- 1 MAR 2000 /
-/
-WCONINJE
- I WATER OPEN RATE 0.1 1* 80 /
-/
-DATES
- 2 MAR 2000 /
-/
-END",
-            );
-        fs::write(dir.join("CASE.DATA"), deck).unwrap();
-        Self(dir)
-    }
-    fn deck(&self) -> PathBuf {
-        self.0.join("CASE.DATA")
-    }
-    fn export(&self, name: &str, n: usize) -> PathBuf {
-        let out = self.0.join(name);
-        run(
-            &self.deck(),
-            HistoryOptions {
-                checkpoint_at: Some(n),
-                unrst: Some(out.clone()),
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        out
-    }
-}
-impl Drop for Case {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-fn run(deck: &Path, mut options: HistoryOptions) -> Result<Solution, String> {
-    options.intervals = usize::MAX;
-    options.reports_only = true;
-    simulate(deck, &Options::default(), &options)
-}
-
-fn restart(path: &Path, n: usize) -> HistoryOptions {
-    HistoryOptions {
-        eclipse_restart: Some((path.to_owned(), n)),
-        ..Default::default()
-    }
-}
-
-fn offset(data: &[u8], name: &[u8; 8]) -> usize {
-    data.windows(8).position(|w| w == name).unwrap() + 24
-}
+#[path = "eclipse/fixture.rs"]
+mod fixture;
+use fixture::{offset, restart, run, Case};
 
 #[test]
 fn reads_the_selected_seqnum_restores_tracers_and_reopens() {
@@ -445,4 +342,122 @@ fn metric_dry_gas_conserves_components_and_resumes_from_native_checkpoint() {
         assert!(err.contains("PVDG"), "{err}");
         assert!(!out.exists());
     }
+}
+
+#[test]
+fn permuted_connections_continue_through_shut_in_and_reopening() {
+    let case = Case::new();
+    // Exercise an explicit shut-in in addition to the existing zero-rate case.
+    let deck = fs::read_to_string(case.deck()).unwrap();
+    fs::write(
+        case.deck(),
+        deck.replace("I WATER OPEN RATE 0 1* 80", "I WATER SHUT RATE 0 1* 80"),
+    )
+    .unwrap();
+    let original = case.export("ORIGINAL.UNRST", 1);
+    let swapped = case.permute_injector(&original);
+    let resume = |path: &Path| {
+        run(
+            &case.deck(),
+            HistoryOptions {
+                completion_history: true,
+                snapshots: true,
+                ..restart(path, 1)
+            },
+        )
+        .unwrap()
+    };
+    let baseline = resume(&original);
+    let result = resume(&swapped);
+    for solution in [&baseline, &result] {
+        assert_eq!(solution.steps.len(), 3);
+        assert_eq!(solution.snapshots.len(), 3);
+        assert!(solution.steps[0].injection[1] > 0.);
+        assert_eq!(solution.steps[1].shut_wells, ["I"]);
+        assert_eq!(solution.steps[1].injection[1], 0.);
+        assert!(solution.steps[2].injection[1] > 0.);
+    }
+    for (a, b) in baseline.steps.iter().zip(&result.steps) {
+        assert_eq!(a.day, b.day);
+        assert_eq!(a.wells.len(), b.wells.len());
+        for (x, y) in a.wells.iter().zip(&b.wells) {
+            assert_eq!(x.name, y.name);
+            assert!((x.bhp - y.bhp).abs() < 1e-4);
+        }
+        let left = a.completions.as_ref().unwrap();
+        let right = b.completions.as_ref().unwrap();
+        assert_eq!(left.len(), if a.day == 3. { 2 } else { 4 });
+        assert_eq!(left.len(), right.len());
+        for (x, y) in left.iter().zip(right) {
+            assert_eq!((&x.well, x.ijk), (&y.well, y.ijk));
+            assert!((x.pressure - y.pressure).abs() < 1e-4);
+            for (q, r) in x.rates.into_iter().zip(y.rates) {
+                assert!((q - r).abs() < 1e-5, "day {} {} {:?}", a.day, x.well, x.ijk);
+            }
+        }
+        for (x, y) in [
+            (&a.sea, &b.sea),
+            (&a.sea.others["DYE"], &b.sea.others["DYE"]),
+        ] {
+            assert!((x.inventory - y.inventory).abs() < 1e-8);
+            assert!((x.injected - y.injected).abs() < 1e-8);
+            assert!((x.produced - y.produced).abs() < 1e-8);
+            assert!(x.balance_error.abs() < 1e-12 && y.balance_error.abs() < 1e-12);
+        }
+    }
+    for ((day, left), (other, right)) in baseline.snapshots.iter().zip(&result.snapshots) {
+        assert_eq!(day, other);
+        assert_eq!((left.len(), right.len()), (6, 6));
+        for (x, y) in left.iter().zip(right) {
+            assert_eq!(x.global, y.global);
+            assert!((x.pressure - y.pressure).abs() < 1e-4);
+            for (a, b) in [
+                (x.sw, y.sw),
+                (x.sg, y.sg),
+                (x.rs, y.rs),
+                (x.rv, y.rv),
+                (x.sea, y.sea),
+            ] {
+                assert!((a - b).abs() < 1e-8, "day {day} cell {}", x.global);
+            }
+        }
+    }
+}
+
+#[test]
+fn invalid_active_connections_fail_before_the_first_continuation_report() {
+    let case = Case::new();
+    let original = case.export("ORIGINAL.UNRST", 1);
+    let bytes = fs::read(&original).unwrap();
+    let (ic, width) = fixture::injector_windows(&bytes, b"ICON    ", 32);
+    for (name, diagnostic) in [
+        ("duplicate", "ambiguous completion on I"),
+        ("inactive", "missing I completion [2, 1, 3]"),
+    ] {
+        let mut copy = bytes.clone();
+        let second = ic + width;
+        if name == "duplicate" {
+            copy.copy_within(ic + 4..ic + 16, second + 4);
+        } else {
+            copy[second + 20..second + 24].fill(0);
+        }
+        let input = case.0.join(format!("{name}.UNRST"));
+        let output = case.0.join(format!("{name}-next.UNRST"));
+        fs::write(&input, copy).unwrap();
+        let result = run(
+            &case.deck(),
+            HistoryOptions {
+                completion_history: true,
+                checkpoint_at: Some(2),
+                unrst: Some(output.clone()),
+                ..restart(&input, 1)
+            },
+        );
+        let Err(error) = result else {
+            panic!("accepted {name} connection")
+        };
+        assert!(error.contains(diagnostic), "{error}");
+        assert!(!output.exists(), "wrote a continuation for {name}");
+    }
+    assert_eq!(fs::read(original).unwrap(), bytes);
 }

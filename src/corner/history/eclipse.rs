@@ -3,6 +3,8 @@
 //! External simulators and Darcy exchange ordinary solution and well vectors.
 mod output;
 mod records;
+#[cfg(test)]
+mod tests;
 
 use super::{
     restart::Progress,
@@ -277,7 +279,7 @@ impl Exchange {
         p.day = step.days;
         self.restore_cells(m, &rec)?;
         m.wells.clone_from(&step.wells);
-        self.restore_wells(m, &rec, h, step)?;
+        self.restore_wells(&mut m.wells, &rec, h, step)?;
         let groups = size(h[20])?;
         let group_width = size(h[38])?;
         if groups > 0 && group_width >= 17 && rec.floats.contains_key("XGRP") {
@@ -427,7 +429,7 @@ impl Exchange {
 
     fn restore_wells(
         &mut self,
-        m: &mut Model,
+        wells: &mut [Well],
         r: &Report,
         h: &[i32],
         step: &Interval,
@@ -474,8 +476,7 @@ impl Exchange {
             if step.shut_wells.contains(name) {
                 continue;
             }
-            let well = m
-                .wells
+            let well = wells
                 .iter_mut()
                 .find(|w| &w.name == name)
                 .ok_or_else(|| format!("unexpected restart well {name}"))?;
