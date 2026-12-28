@@ -217,3 +217,60 @@ fn implicit_boundary_includes_pressure_and_capillary_derivatives() {
     assert_eq!(row[2], 0.);
     assert_eq!(aquifer.accepted.total, 0.);
 }
+
+#[test]
+fn weighted_contacts_exchange_water_even_at_zero_net_influx() {
+    use crate::fluid::{Fluid, State};
+    let mut d = crate::deck::read_deck("tests/aquifer.DATA").unwrap();
+    d.tops.push(d.tops[0]);
+    d.dz.push(d.dz[0]);
+    let f = Fluid::new(&d);
+    let water = |p| {
+        f.eval(
+            State {
+                p,
+                sw: 1.,
+                ..Default::default()
+            },
+            f64::INFINITY,
+        )
+    };
+    let initial = [water(1850.), water(2050.)];
+    let close = |x: f64, y: f64| assert!((x - y).abs() <= 1e-13 * (1. + y.abs()), "{x} vs {y}");
+    for connections in [vec![(0, 1.), (1, 3.)], vec![(1, 3.), (0, 1.)]] {
+        let spec = Aquifer {
+            id: 1,
+            connections,
+            kind: AquiferKind::Fetkovich {
+                depth: 5000.,
+                pressure: None,
+                storage: 100.,
+                productivity: 0.8,
+            },
+        };
+        let mut tank = Boundary::new(&d, &spec, &[0, 1], &initial).unwrap();
+        let original = tank.accepted;
+        assert_eq!(original.pressure, 2000.);
+        for x in [1e-14_f64, 0.999, 1., 1.001, 100.] {
+            let dt = 125. * x;
+            let g = 100. * (-(-x).exp_m1()) / dt;
+            for shift in [0., 40., -40.] {
+                let mut sys = System::new(vec![vec![], vec![]]);
+                tank.assemble(&[water(1850. + shift), water(2050.)], &mut sys, dt);
+                for (i, influx) in [(0, (37.5 - shift / 4.) * g), (1, -37.5 * g)] {
+                    close(sys.rhs[i].0[1], -influx);
+                    close(sys.a[sys.diag[i]].0[1].0[0], g * [0.25, 0.75][i]);
+                }
+                let trial = tank.candidate(dt).unwrap();
+                let net = -shift * g / 4.;
+                close(trial.rate, net);
+                // Roundoff in the two large opposing flows scales with
+                // their gross exchange even when the net is exactly zero.
+                let gross = (75. - shift / 4.) * g * dt;
+                assert!((trial.total - net * dt).abs() <= 16. * f64::EPSILON * gross);
+                close(trial.pressure, 2000. - net * dt / 100.);
+                assert_eq!(tank.accepted, original);
+            }
+        }
+    }
+}

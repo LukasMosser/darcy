@@ -432,6 +432,9 @@ impl Grid {
     }
 }
 
+#[cfg(test)]
+mod aquifer_rollback;
+
 impl<'a> Model<'a> {
     fn new(d: &'a Deck) -> Result<Self, String> {
         let fluid = Fluid::new(d);
