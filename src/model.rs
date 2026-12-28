@@ -77,6 +77,9 @@ impl Face {
     }
 }
 
+#[cfg(test)]
+mod phase_flux;
+
 /// Conservative two-point flux and both sides of its block Jacobian.
 pub(crate) fn fluxes<const METRIC: bool>(
     faces: &[Face],
