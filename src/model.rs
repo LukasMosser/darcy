@@ -852,3 +852,6 @@ mod tests {
         assert_eq!(m.faces.len(), 1);
     }
 }
+
+#[cfg(test)]
+mod diffusion;
