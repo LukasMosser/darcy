@@ -951,3 +951,118 @@ DATES
     }
     std::fs::remove_file(path).unwrap();
 }
+
+fn compacted_schedule(order: &str, first: &str) -> Result<Vec<Interval>, String> {
+    let schedule = format!(
+        "SCHEDULE
+WELSPECS
+ LEG FIELD 1 1 1* OIL /
+/
+COMPDAT
+ LEG {first} OPEN 1* 15 /
+ LEG 1 1 2 2 OPEN 1* 12 /
+ LEG 1 1 3 3 OPEN 1* 14 /
+/
+COMPORD
+ LEG {order} /
+/
+WCONHIST
+ LEG OPEN RESV 5 0 10 /
+/
+DATES
+ 2 JAN 2000 /
+/
+WELOPEN
+ LEG SHUT 3* 1 1 /
+/
+DATES
+ 3 JAN 2000 /
+/
+WELOPEN
+ LEG SHUT 1 1 3 /
+/
+DATES
+ 4 JAN 2000 /
+/
+COMPDAT
+ LEG 1 1 3 3 OPEN 1* 24 /
+/
+DATES
+ 5 JAN 2000 /
+/
+WELOPEN
+ LEG OPEN 3* 1 1 /
+/
+DATES
+ 6 JAN 2000 /
+/
+END"
+    );
+    let deck = include_str!("../../../tests/corner.DATA")
+        .replace("RUNSPEC", "RUNSPEC\nSTART\n 1 JAN 2000 /")
+        .replace(
+            "MINPV",
+            "ACTNUM\n 0 5*1 /\nPORV\n 3*160 50 100 160 /\nMINPV",
+        )
+        .replace("SCHEDULE\nEND", &schedule);
+    let path = std::env::temp_dir().join(format!(
+        "darcy-compacted-{}-{order}-{first}.DATA",
+        std::process::id()
+    ));
+    std::fs::write(&path, deck).unwrap();
+    let reservoir = Reservoir::read(&path).unwrap();
+    let steps = read_schedule(&path, &reservoir, 5);
+    std::fs::remove_file(path).unwrap();
+    let grid = &reservoir.grid;
+    assert_eq!(
+        grid.cells.iter().map(|c| c.global).collect::<Vec<_>>(),
+        [1, 2, 4, 5]
+    );
+    assert_eq!(grid.local, [usize::MAX, 0, 1, usize::MAX, 2, 3]);
+    assert_eq!((grid.removed, grid.removed_pv), (1, 50.));
+    assert_eq!(grid.cells[2].pv, 100.);
+    steps
+}
+
+#[test]
+fn compaction_preserves_declaration_ordinals_and_workover_identity() {
+    // Compare complete ordered lists, including depth and WI. The datum belongs
+    // to the first declaration even when that leg is shut or last in TRACK.
+    let top = (2, 105., 12.);
+    let bottom = (4, 115., 14.);
+    let revised = (4, 115., 24.);
+    let leg = (5, 118., 15.);
+    for (mode, initial, reopened) in [
+        ("TRACK", [top, bottom, leg], [top, revised, leg]),
+        ("INPUT", [leg, top, bottom], [leg, top, revised]),
+    ] {
+        let steps = compacted_schedule(mode, "2 1 3 3").unwrap();
+        let expected: [&[_]; 5] = [&initial, &[top, bottom], &[top], &[top, revised], &reopened];
+        assert_eq!(steps.len(), expected.len());
+        for (i, (step, want)) in steps.iter().zip(expected).enumerate() {
+            assert_eq!(step.wells.len(), 1);
+            let well = &step.wells[0];
+            assert_eq!(well.name, "LEG");
+            assert_eq!(well.datum, Some(118.), "{mode} step {i}");
+            // Independent inverse of the asserted ACTNUM/MINPV mapping.
+            let actual = well
+                .perf
+                .iter()
+                .map(|p| ([1, 2, 4, 5][p.cell], p.depth, p.wi))
+                .collect::<Vec<_>>();
+            assert_eq!(actual, want, "{mode} step {i}");
+        }
+    }
+}
+
+#[test]
+fn explicit_completions_cannot_alias_neighbors_removed_by_actnum_or_minpv() {
+    for first in ["1 1 1 1", "2 1 2 2"] {
+        let error =
+            compacted_schedule("TRACK", first).expect_err("removed completion was accepted");
+        assert!(
+            error.contains("inactive completion for LEG"),
+            "{first} {error}"
+        );
+    }
+}
