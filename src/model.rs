@@ -77,6 +77,9 @@ impl Face {
     }
 }
 
+#[cfg(test)]
+mod phase_flux;
+
 /// Conservative two-point flux and both sides of its block Jacobian.
 pub(crate) fn fluxes<const METRIC: bool>(
     faces: &[Face],
@@ -428,6 +431,9 @@ impl Grid {
         })
     }
 }
+
+#[cfg(test)]
+mod aquifer_rollback;
 
 impl<'a> Model<'a> {
     fn new(d: &'a Deck) -> Result<Self, String> {
@@ -852,3 +858,6 @@ mod tests {
         assert_eq!(m.faces.len(), 1);
     }
 }
+
+#[cfg(test)]
+mod diffusion;
